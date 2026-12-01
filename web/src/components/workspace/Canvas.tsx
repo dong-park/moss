@@ -104,6 +104,7 @@ export function Canvas() {
   const wallStrokeCount = useWallStrokeCount();
   useTouchCanvas(canvasRef, currentBoardId);
   const boardTransitioning = useWorkspace((s) => s.boardTransitioning);
+  const simpleMode = useWorkspace((s) => s.simpleMode);
   const viewport = useWorkspace((s) => s.viewport);
   const selectedIds = useWorkspace((s) => s.selectedIds);
   const editingId = useWorkspace((s) => s.editingId);
@@ -817,7 +818,8 @@ export function Canvas() {
       {/* FEAT-trash: 독 옆 휴지통 패널. */}
       <TrashPanel />
 
-      <ZoomBar />
+      {/* spec/simple-mode AC-1: 간편모드에서는 줌바를 그리지 않는다(휠·터치 줌은 그대로). */}
+      {!simpleMode && <ZoomBar />}
       <MobileCardActions canvasRef={canvasRef} />
     </div>
   );

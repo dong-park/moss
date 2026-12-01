@@ -188,6 +188,12 @@ export type CurrentBoardId = string;
 export type WorkspaceView = "canvas" | "table";
 
 /**
+ * spec/simple-mode: 간편모드 — 화면 고정 UI를 숨기고 메모지만 남긴다.
+ * 표 보기와 같이 켜지지 않는다(표로 바꾸면 풀린다). 저장하지 않는다.
+ */
+export type SimpleMode = boolean;
+
+/**
  * 캔버스 카드 종류.
  * 10종은 [[NoteKind]]와 동일 (FEAT-capture). storage 저장 시 그대로 매핑.
  */
@@ -605,6 +611,8 @@ interface WorkspaceState {
   bootstrapFailed: boolean;
   /** FEAT-memo-table-view: 현재 표시 모드. 기본 캔버스. */
   view: WorkspaceView;
+  /** spec/simple-mode: 간편모드. 켜면 도구 줄·경로·독·줌바·이름표를 숨긴다. */
+  simpleMode: SimpleMode;
   /**
    * FEAT-memo-table-view D1: 표 진입 시점의 보드. 행 클릭이 보드를 바꾼 뒤
    * 메모창을 닫거나 캔버스로 돌아갈 때 이 보드로 복원한다(뷰포트는
@@ -685,6 +693,9 @@ interface WorkspaceState {
   /* ─────────── FEAT-memo-table-view: 전체 메모 표 ─────────── */
   /** 캔버스 ↔ 표 전환. 표 진입 시 보드를 기억하고, 캔버스 복귀 시 복원한다(D1). */
   setView: (view: WorkspaceView) => void;
+  /** spec/simple-mode: 간편모드 켜기/끄기. */
+  setSimpleMode: (on: SimpleMode) => void;
+  toggleSimpleMode: () => void;
   /** 표 진입 시점 보드로 복원(메모창 닫힘·캔버스 복귀). 없으면 no-op. */
   restoreTableReturn: () => Promise<void>;
   /** P2-4: 캔버스가 자리 잡았음을 표시 — 재마운트 시 최초 fit을 건너뛰게 한다. */
@@ -2972,6 +2983,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   bootstrapComplete: false,
   bootstrapFailed: false,
   view: "canvas",
+  simpleMode: false,
   tableReturnBoardId: null,
   viewSettledBoardIds: [],
   templatePickerOpen: false,
@@ -3442,14 +3454,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  setSimpleMode: (on) => set({ simpleMode: on }),
+  toggleSimpleMode: () => set((s) => ({ simpleMode: !s.simpleMode })),
+
   setView: (view) => {
     if (view === "table") {
       // 표 진입 시점의 보드를 기억한다(D1). 이미 표면(=행 클릭으로 보드가 바뀐
       // 상태) 덮어쓰지 않는다.
+      // spec/simple-mode AC-7: 표는 화면 고정 UI가 인라인이라 간편모드를 풀고 들어간다.
       set((s) =>
         s.view === "table"
-          ? { view }
-          : { view, tableReturnBoardId: s.currentBoardId },
+          ? { view, simpleMode: false }
+          : { view, simpleMode: false, tableReturnBoardId: s.currentBoardId },
       );
       return;
     }

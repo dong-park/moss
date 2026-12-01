@@ -135,6 +135,10 @@
       "fit": "100%로 맞추기",
       "all": "전체 보기"
     },
+    "simpleMode": {
+      "on": "간편모드 켜기",
+      "off": "간편모드 끄기"
+    },
     "canvas": {
       "virtualization": {
         "toastTitle": "메모가 많아졌어요",

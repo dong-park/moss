@@ -11,6 +11,7 @@ import { SubcanvasUndoToast } from "@/components/workspace/SubcanvasUndoToast";
 import { MemoExpandDialog } from "@/components/workspace/cards/MemoExpandDialog";
 import { MemberDeleteConfirmDialog } from "@/components/workspace/MemberDeleteConfirmDialog";
 import { Dock } from "@/components/workspace/Dock";
+import { SimpleModeToggle } from "@/components/workspace/SimpleModeToggle";
 import { DockDragPreview } from "@/components/workspace/DockDragPreview";
 import { ShortcutsBinder } from "@/components/workspace/ShortcutsBinder";
 import { AICallPreview } from "@/components/privacy/AICallPreview";
@@ -170,6 +171,15 @@ export function WorkspaceShell() {
   const isCanvas = useWorkspace((s) => s.view) === "canvas";
   // first-wall n5: 저장소를 못 열면 빈 화면 대신 안내 + 다시 시도.
   const bootstrapFailed = useWorkspace((s) => s.bootstrapFailed);
+  // spec/simple-mode: 간편모드면 화면 고정 UI(도구 줄·경로·독)를 그리지 않는다.
+  const simpleMode = useWorkspace((s) => s.simpleMode);
+
+  // spec/simple-mode AC-1: 맥 앱은 `?simple=1` 주소로 연다. 처음 한 번만 읽는다 —
+  // `/`가 `/b/<id>`로 replace돼 주소가 바뀜도 켜진 상태를 유지한다.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("simple") === "1") useWorkspace.getState().setSimpleMode(true);
+  }, []);
 
   return (
     // FEAT-sticky-redesign n8: 사이드바 DOM 제거 — 캔버스가 화면 왼쪽 끝부터 시작한다(AC-1).
@@ -183,15 +193,17 @@ export function WorkspaceShell() {
           <>
             <RouteBoardSync boardId={boardId} />
             <div className={isCanvas ? "contents" : "flex min-h-0 flex-col"}>
-              <div data-workspace-editor-header data-testid="workspace-controls" className={isCanvas
-                ? "fixed top-3 right-3 z-[var(--z-panel)] flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-end gap-2"
-                : "flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-border p-3 [&_button]:min-h-11 [&_button]:min-w-11"}>
-                <SaveFeedback compactSaved />
-                <OfflineBadge />
-                <ShareControlMount />
-                <ViewToggle />
-                <AccountMenu />
-              </div>
+              {!simpleMode && (
+                <div data-workspace-editor-header data-testid="workspace-controls" className={isCanvas
+                  ? "fixed top-3 right-3 z-[var(--z-panel)] flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-end gap-2"
+                  : "flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-border p-3 [&_button]:min-h-11 [&_button]:min-w-11"}>
+                  <SaveFeedback compactSaved />
+                  <OfflineBadge />
+                  <ShareControlMount />
+                  <ViewToggle />
+                  <AccountMenu />
+                </div>
+              )}
               {isCanvas ? <Canvas /> : <MemoTable />}
             </div>
             <CollabSession />
@@ -199,14 +211,19 @@ export function WorkspaceShell() {
             {isCanvas && (
               <>
                 {/* FEAT-subcanvas: 서브 캔버스 경로 — 캔버스 좌상단 고정 오버레이(중첩 시에만 렌더). */}
-                <div data-workspace-editor-header className="fixed top-16 left-3 max-w-[calc(100vw-24px)] sm:top-3 sm:max-w-[calc(100vw-300px)] z-[var(--z-panel)]">
-                  <Breadcrumb />
-                </div>
-                <Dock
-                  onSignalsClick={() => setSignalsOpen((v) => !v)}
-                  signalsOpen={signalsOpen}
-                />
+                {!simpleMode && (
+                  <div data-workspace-editor-header className="fixed top-16 left-3 max-w-[calc(100vw-24px)] sm:top-3 sm:max-w-[calc(100vw-300px)] z-[var(--z-panel)]">
+                    <Breadcrumb />
+                  </div>
+                )}
+                {!simpleMode && (
+                  <Dock
+                    onSignalsClick={() => setSignalsOpen((v) => !v)}
+                    signalsOpen={signalsOpen}
+                  />
+                )}
                 <DockDragPreview />
+                <SimpleModeToggle />
                 <ShortcutsBinder />
               </>
             )}

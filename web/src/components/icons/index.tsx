@@ -243,6 +243,18 @@ export function ExpandIcon(props: IconProps) {
   );
 }
 
+/* Collapse — 대각선 화살표(간편모드 접기, 안쪽) */
+export function CollapseIcon(props: IconProps) {
+  return (
+    <Svg {...props} strokeWidth={1.8}>
+      <path d="M4 10 H10 V4" />
+      <path d="M20 14 H14 V20" />
+      <path d="M10 10 L3.5 3.5" />
+      <path d="M14 14 L20.5 20.5" />
+    </Svg>
+  );
+}
+
 /* Trash — 큰 휴지통 (박스 없이 단독) */
 export function TrashIcon(props: IconProps) {
   return (
