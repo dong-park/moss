@@ -110,6 +110,25 @@ pub fn ensure_simple_param(mut url: Url) -> Url {
     url
 }
 
+/// Strip the `desktop` query parameter so URLs opened in an external browser do not
+/// activate transparent desktop-overlay styling or hide browser chrome/toggles.
+pub fn url_for_external_browser(mut url: Url) -> Url {
+    let pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(k, _)| k != "desktop")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+
+    url.set_query(None);
+    if !pairs.is_empty() {
+        let mut serializer = url.query_pairs_mut();
+        for (k, v) in pairs {
+            serializer.append_pair(&k, &v);
+        }
+    }
+    url
+}
+
 /// Normalize `url` for the requested [`WindowMode`].
 ///
 /// - Preserves existing path and unrelated query parameters.
@@ -372,6 +391,7 @@ fn build_webview_window(
     let win = match mode {
         WindowMode::Desktop => {
             let win = builder
+                .visible(false)
                 .transparent(true)
                 .decorations(false)
                 .shadow(false)
@@ -739,7 +759,8 @@ pub fn run() {
                 let url = active_window(app)
                     .and_then(|win| win.url().ok())
                     .unwrap_or_else(|| app.state::<AppState>().base_url.clone());
-                open_externally(app, &url);
+                let browser_url = url_for_external_browser(url);
+                open_externally(app, &browser_url);
             }
             TRAY_MENU_QUIT => {
                 app.exit(0);
@@ -881,6 +902,21 @@ mod tests {
             &Url::parse("https://example.com/article").unwrap(),
             Some("moss.dongpark.dev")
         ));
+    }
+
+    #[test]
+    fn external_browser_url_strips_desktop_param_only() {
+        let stripped = url_for_external_browser(
+            Url::parse("https://moss.dongpark.dev/b/abc?simple=1&desktop=1&tab=notes").unwrap(),
+        );
+        assert_eq!(
+            stripped.as_str(),
+            "https://moss.dongpark.dev/b/abc?simple=1&tab=notes"
+        );
+
+        let only_desktop =
+            url_for_external_browser(Url::parse("https://moss.dongpark.dev/?desktop=1").unwrap());
+        assert_eq!(only_desktop.as_str(), "https://moss.dongpark.dev/");
     }
 
     #[test]

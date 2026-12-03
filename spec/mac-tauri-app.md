@@ -33,7 +33,7 @@ Started: 2026-12-03
 
 ## 검증
 
-- `cargo test` (`desktop/src-tauri`): 12/12 단위 테스트 통과 (URL/모드 파싱, 외부 링크 필터링, macOS `desktop_window_level` `kCGDesktopIconWindowLevel + 1 < kCGNormalWindowLevel`, `NSWindowCollectionBehavior` 플래그 검증), Rust 컴파일 경고 0개
+- `cargo test` (`desktop/src-tauri`): 13/13 단위 테스트 통과 (URL/모드/외부 브라우저 URL 파싱, 외부 링크 필터링, macOS `desktop_window_level` `kCGDesktopIconWindowLevel + 1 < kCGNormalWindowLevel`, `NSWindowCollectionBehavior` 플래그 검증), Rust 컴파일 경고 0개
 - `tauri build --bundles app`: `desktop/src-tauri/target/release/bundle/macos/Moss.app` 번들 생성 및 ad-hoc(`-`) 서명 완료
 - macOS 실행 확인 (`CGWindowListCopyWindowInfo` 실측):
   - 기본 실행(바탕화면 모드): `Moss` 창 `layer=-2147483602` (`kCGDesktopIconWindowLevel + 1`), `bounds={ X=0, Y=31, Width=1920, Height=1049 }` (주 모니터 `visibleFrame` 일치)

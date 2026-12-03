@@ -165,8 +165,8 @@ pub use macos::{
 };
 
 #[cfg(not(target_os = "macos"))]
-pub fn configure_desktop_window(_window: &WebviewWindow) -> tauri::Result<()> {
-    Ok(())
+pub fn configure_desktop_window(window: &WebviewWindow) -> tauri::Result<()> {
+    window.show()
 }
 
 #[cfg(not(target_os = "macos"))]
