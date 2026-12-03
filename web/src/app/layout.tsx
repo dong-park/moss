@@ -9,6 +9,7 @@ import { ToastContainer } from "@/components/notifications/ToastContainer";
 import { OfflineStrip } from "@/components/notifications/OfflineStrip";
 import { StorageBootstrap } from "@/components/notifications/StorageBootstrap";
 import { ServiceWorkerRegister } from "@/components/notifications/ServiceWorkerRegister";
+import { DESKTOP_BOOTSTRAP_SCRIPT } from "@/components/workspace/desktopMode";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -24,8 +25,12 @@ export default function RootLayout({
   return (
     <html
       lang="ko"
+      suppressHydrationWarning
       className={`${GeistMono.variable} h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: DESKTOP_BOOTSTRAP_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <I18nProvider locale="ko">
           <Providers>

@@ -613,6 +613,8 @@ interface WorkspaceState {
   view: WorkspaceView;
   /** spec/simple-mode: 간편모드. 켜면 도구 줄·경로·독·줌바·이름표를 숨긴다. */
   simpleMode: SimpleMode;
+  /** macOS 데스크톱 오버레이 모드(?desktop=1). 켜면 캔버스 배경을 투명하게 두고 간편모드를 함께 켠다. */
+  desktopMode: boolean;
   /**
    * FEAT-memo-table-view D1: 표 진입 시점의 보드. 행 클릭이 보드를 바꾼 뒤
    * 메모창을 닫거나 캔버스로 돌아갈 때 이 보드로 복원한다(뷰포트는
@@ -696,6 +698,8 @@ interface WorkspaceState {
   /** spec/simple-mode: 간편모드 켜기/끄기. */
   setSimpleMode: (on: SimpleMode) => void;
   toggleSimpleMode: () => void;
+  /** macOS 데스크톱 오버레이 모드 켜기/끄기. 켜면 간편모드도 함께 켠다. */
+  setDesktopMode: (on: boolean) => void;
   /** 표 진입 시점 보드로 복원(메모창 닫힘·캔버스 복귀). 없으면 no-op. */
   restoreTableReturn: () => Promise<void>;
   /** P2-4: 캔버스가 자리 잡았음을 표시 — 재마운트 시 최초 fit을 건너뛰게 한다. */
@@ -2984,6 +2988,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   bootstrapFailed: false,
   view: "canvas",
   simpleMode: false,
+  desktopMode: false,
   tableReturnBoardId: null,
   viewSettledBoardIds: [],
   templatePickerOpen: false,
@@ -3456,6 +3461,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setSimpleMode: (on) => set({ simpleMode: on }),
   toggleSimpleMode: () => set((s) => ({ simpleMode: !s.simpleMode })),
+  setDesktopMode: (on) =>
+    set((s) => ({
+      desktopMode: on,
+      simpleMode: on ? true : s.simpleMode,
+    })),
 
   setView: (view) => {
     if (view === "table") {

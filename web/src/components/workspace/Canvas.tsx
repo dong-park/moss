@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   useWorkspace,
   SYSTEM_BOARD_ID,
@@ -26,6 +26,8 @@ import { SystemBoard } from "./SystemBoard";
 import { SystemBoardEmpty } from "./cards/SystemBoardEmpty";
 import { isWallEmpty, useWallStrokeCount } from "./wallEmpty";
 import { ZoomBar } from "./ZoomBar";
+import { CanvasContextMenu } from "./CanvasContextMenu";
+import { clientToWorld, isEmptyCanvasTarget } from "./desktopMode";
 import { heldToolCursor } from "./markerCursor";
 import {
   WALL_DRAW_DBLCLICK_GUARD_MS,
@@ -92,6 +94,13 @@ export function Canvas() {
   const [spaceDown, setSpaceDown] = useState(false);
   const [panning, setPanning] = useState(false);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    screenX: number;
+    screenY: number;
+    worldX: number;
+    worldY: number;
+  } | null>(null);
+  const contextMenuOpen = contextMenu !== null;
   const [canvasRect, setCanvasRect] = useState<{
     left: number;
     top: number;
@@ -105,6 +114,7 @@ export function Canvas() {
   useTouchCanvas(canvasRef, currentBoardId);
   const boardTransitioning = useWorkspace((s) => s.boardTransitioning);
   const simpleMode = useWorkspace((s) => s.simpleMode);
+  const desktopMode = useWorkspace((s) => s.desktopMode);
   const viewport = useWorkspace((s) => s.viewport);
   const selectedIds = useWorkspace((s) => s.selectedIds);
   const editingId = useWorkspace((s) => s.editingId);
@@ -390,6 +400,8 @@ export function Canvas() {
     const isTyping = () => isTypingTarget(document.activeElement);
 
     const onDown = (e: KeyboardEvent) => {
+      // 빈 캔버스 우클릭 메뉴가 열려 있으면 Escape는 메뉴 닫기만 수행한다.
+      if (contextMenuOpen && e.key === "Escape") return;
       // FEAT-connectors: 연결 드래그 중이면 이 핸들러가 Escape를 먼저 잡아 부모 보드로
       // 튕기는 일이 없도록 모든 캔버스 단축키를 양보한다(dragSession이 취소를 처리).
       if (useWorkspace.getState().connectionDraft) return;
@@ -481,6 +493,7 @@ export function Canvas() {
     clearSelection,
     releaseTool,
     goToParent,
+    contextMenuOpen,
   ]);
 
   /* ─ 휠 줌 (캔버스 위에서 wheel은 항상 줌으로 처리) ─ */
@@ -697,6 +710,38 @@ export function Canvas() {
     window.addEventListener("mouseup", onUp);
   };
 
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+
+  /* ─ 데스크톱 오버레이·간편모드 빈 캔버스 우클릭 → 새 메모 추가 컨텍스트 메뉴 ─
+   * 기존 카드([data-card-id])나 편집 중인 에디터 위 우클릭은 가로채지 않는다. */
+  const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!(desktopMode || simpleMode)) return;
+    if (toolHeld || spaceDown) return;
+    if (!isEmptyCanvasTarget(e.target, e.currentTarget)) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.preventDefault();
+    const world = clientToWorld(
+      e.clientX,
+      e.clientY,
+      rect,
+      useWorkspace.getState().viewport,
+    );
+    setContextMenu({
+      screenX: e.clientX,
+      screenY: e.clientY,
+      worldX: world.x,
+      worldY: world.y,
+    });
+  };
+
+  const handleContextAddMemo = () => {
+    if (!contextMenu) return;
+    const { worldX, worldY } = contextMenu;
+    setContextMenu(null);
+    addCardAt("text", worldX, worldY);
+  };
+
   /* ─ FEAT-collab-auth n7: 커서 world 좌표를 Awareness로 (스토어가 스로틀) ─ */
   const onCanvasMouseMove = (e: React.MouseEvent) => {
     // 매 mousemove마다 getBoundingClientRect(강제 레이아웃)를 다시 재지 않는다 —
@@ -720,10 +765,12 @@ export function Canvas() {
     <div
       ref={canvasRef}
       data-canvas-root="true"
+      data-desktop-mode={desktopMode ? "true" : undefined}
       data-space-pan={spaceDown || undefined}
       onMouseDownCapture={onMouseDownCapture}
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}
+      onContextMenu={onContextMenu}
       // wall-marker n4: 벽 획 입력 — 포스트잇 위·캔버스 UI 위인지는 레이어가 가린다.
       onPointerDown={(e) => wallInputRef.current?.onPointerDown(e)}
       onPointerMove={(e) => wallInputRef.current?.onPointerMove(e)}
@@ -732,7 +779,7 @@ export function Canvas() {
       onMouseMove={onCanvasMouseMove}
       onDragOver={onCanvasDragOver}
       onDrop={onCanvasDrop}
-      className={`relative h-full overflow-clip bg-bg ${cursorClass}`}
+      className={`relative h-full overflow-clip ${desktopMode ? "bg-transparent" : "bg-bg"} ${cursorClass}`}
       style={{
         touchAction: heldTool ? "none" : "manipulation",
         ...(heldTool ? { cursor: heldToolCursor(heldTool) } : {}),
@@ -773,7 +820,7 @@ export function Canvas() {
       </div>
 
       <CardPrivacyControl />
-      {isWallEmpty(cards, wallStrokeCount) && (
+      {!desktopMode && isWallEmpty(cards, wallStrokeCount) && (
         <div
           className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"
           style={{ opacity: boardTransitioning ? 0 : 1 }}
@@ -820,6 +867,14 @@ export function Canvas() {
 
       {/* spec/simple-mode AC-1: 간편모드에서는 줌바를 그리지 않는다(휠·터치 줌은 그대로). */}
       {!simpleMode && <ZoomBar />}
+      {contextMenu && (desktopMode || simpleMode) && (
+        <CanvasContextMenu
+          x={contextMenu.screenX}
+          y={contextMenu.screenY}
+          onAddMemo={handleContextAddMemo}
+          onClose={closeContextMenu}
+        />
+      )}
       <MobileCardActions canvasRef={canvasRef} />
     </div>
   );

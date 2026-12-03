@@ -34,6 +34,15 @@ import {
 import { BoardAccessCard } from "./BoardAccessCard";
 import { StorageFailureNotice } from "./StorageFailureNotice";
 import { navigateAfterMemoClose } from "./cards/memoHistory";
+import {
+  applyDesktopDocumentFlag,
+  buildBoardUrl,
+  createNoteFromDesktop,
+  detectInitialDesktopMode,
+  MOSS_CREATE_NOTE_EVENT,
+  syncDesktopUrlParam,
+  type CreateNoteOptions,
+} from "./desktopMode";
 
 /** `/b/<id>` 경로에서 보드 id를 뽑는다. `/`거나 그 밖의 경로면 undefined. */
 export function parseBoardId(pathname: string | null | undefined): string | undefined {
@@ -70,8 +79,13 @@ export function RouteBoardSync({ boardId }: { boardId: string }) {
   useEffect(() => {
     setBoardNavigator((id) => {
       if (typeof window === "undefined") return;
-      const target = `/b/${id}`;
-      if (window.location.pathname === target) return;
+      const target = buildBoardUrl(
+        id,
+        window.location.search,
+        useWorkspace.getState().desktopMode,
+      );
+      const current = `${window.location.pathname}${window.location.search}`;
+      if (current === target) return;
       navigateAfterMemoClose(() => window.history.pushState(null, "", target));
     });
     return () => setBoardNavigator(null);
@@ -122,8 +136,13 @@ export function RootBoardRedirect() {
     if (!bootstrapComplete || migrationPending) return;
     const last = boards[0];
     if (!last) return;
-    const target = `/b/${last.id}`;
-    if (window.location.pathname === target) return;
+    const target = buildBoardUrl(
+      last.id,
+      window.location.search,
+      useWorkspace.getState().desktopMode,
+    );
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current === target) return;
     window.history.replaceState(null, "", target);
   }, [bootstrapComplete, migrationPending, boards]);
 
@@ -173,12 +192,55 @@ export function WorkspaceShell() {
   const bootstrapFailed = useWorkspace((s) => s.bootstrapFailed);
   // spec/simple-mode: 간편모드면 화면 고정 UI(도구 줄·경로·독)를 그리지 않는다.
   const simpleMode = useWorkspace((s) => s.simpleMode);
+  // macOS 데스크톱 오버레이 모드(?desktop=1): 캔버스 투명 + 간편모드 유지 + 구석 버튼 숨김.
+  const desktopMode = useWorkspace((s) => s.desktopMode);
 
-  // spec/simple-mode AC-1: 맥 앱은 `?simple=1` 주소로 연다. 처음 한 번만 읽는다 —
-  // `/`가 `/b/<id>`로 replace돼 주소가 바뀜도 켜진 상태를 유지한다.
+  // spec/simple-mode AC-1 + macOS desktop overlay:
+  // `?desktop=1`(또는 사전 주입 플래그)은 데스크톱 모드 + 간편모드를 함께 켠다.
+  // `?simple=1` 단독은 간편모드만 켠다.
   useEffect(() => {
+    if (detectInitialDesktopMode()) {
+      useWorkspace.getState().setDesktopMode(true);
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     if (params.get("simple") === "1") useWorkspace.getState().setSimpleMode(true);
+  }, []);
+
+  // `desktopMode` 상태를 `html[data-desktop="1"]` 속성과 동기화한다.
+  // 초기 마운트 직후 위 effect가 켠 값을 잠깐 지우지 않도록 최신 스토어 상태를 읽는다.
+  useEffect(() => {
+    applyDesktopDocumentFlag(useWorkspace.getState().desktopMode);
+  }, [desktopMode]);
+
+  useEffect(() => {
+    return () => applyDesktopDocumentFlag(false);
+  }, []);
+
+  // macOS 트레이·네이티브 메뉴 연동 브리지 (`window.__mossDesktop` + `moss:create-note`).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const bridge = {
+      createNote: (opts?: CreateNoteOptions) => createNoteFromDesktop(opts),
+      setDesktopMode: (enabled: boolean) => {
+        useWorkspace.getState().setDesktopMode(enabled);
+        applyDesktopDocumentFlag(enabled);
+        syncDesktopUrlParam(enabled);
+      },
+      isDesktopMode: () => useWorkspace.getState().desktopMode,
+    };
+    window.__mossDesktop = bridge;
+    const onCreateNote = (e: Event) => {
+      const detail = (e as CustomEvent<CreateNoteOptions | undefined>).detail;
+      createNoteFromDesktop(detail);
+    };
+    window.addEventListener(MOSS_CREATE_NOTE_EVENT, onCreateNote);
+    return () => {
+      window.removeEventListener(MOSS_CREATE_NOTE_EVENT, onCreateNote);
+      if (window.__mossDesktop === bridge) {
+        delete window.__mossDesktop;
+      }
+    };
   }, []);
 
   return (
@@ -223,7 +285,7 @@ export function WorkspaceShell() {
                   />
                 )}
                 <DockDragPreview />
-                <SimpleModeToggle />
+                {!desktopMode && <SimpleModeToggle />}
                 <ShortcutsBinder />
               </>
             )}

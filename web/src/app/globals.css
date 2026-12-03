@@ -201,6 +201,15 @@ body {
   line-height: 1.6;
 }
 
+/* macOS 데스크톱 오버레이 모드(?desktop=1):
+ * --color-bg 자체는 유지해 카드·메뉴·다이얼로그·토스트가 불투명하게 남고,
+ * html·body·캔버스 바탕만 투명하게 만들어 배경화면 위에 메모지만 띄운다. */
+html[data-desktop="1"],
+html[data-desktop="1"] body,
+html[data-desktop="1"] [data-canvas-root="true"] {
+  background: transparent;
+}
+
 * {
   box-sizing: border-box;
 }

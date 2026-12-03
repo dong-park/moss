@@ -143,6 +143,10 @@
       "virtualization": {
         "toastTitle": "메모가 많아졌어요",
         "toastBody": "화면 밖 메모는 잠시 숨겨 부드럽게 보여드려요."
+      },
+      "contextMenu": {
+        "label": "캔버스 메뉴",
+        "addMemo": "새 메모 추가"
       }
     },
     "connectors": {
