@@ -402,6 +402,11 @@ export const FRAME_MIN_WIDTH = 240;
 export const FRAME_MIN_HEIGHT = 160;
 
 /** 판 폭 한계: 최소 240, 최대는 max(1200, 지금 폭). 옛 세로 칸 판(최대 2400)이 줄어들지 않게 한다. */
+/** 바탕화면 오버레이나 앱 창 화면 잠금이면 줌·이동을 막는다. */
+export function isViewportLocked(s: { desktopMode: boolean; viewportLocked: boolean }): boolean {
+  return s.desktopMode || s.viewportLocked;
+}
+
 export function clampFrameWidth(currentWidth: number, nextWidth: number): number {
   return clamp(nextWidth, FRAME_MIN_WIDTH, Math.max(CARD_MAX_WIDTH, currentWidth));
 }
@@ -615,6 +620,8 @@ interface WorkspaceState {
   simpleMode: SimpleMode;
   /** macOS 데스크톱 오버레이 모드(?desktop=1). 켜면 캔버스 배경을 투명하게 두고 간편모드를 함께 켠다. */
   desktopMode: boolean;
+  /** 화면 잠금(데스크톱 앱 창): 줌·이동을 막고 카드를 보이는 화면 안에 붙잡는다. 바탕화면 오버레이는 desktopMode로 잠긴다. */
+  viewportLocked: boolean;
   /**
    * FEAT-memo-table-view D1: 표 진입 시점의 보드. 행 클릭이 보드를 바꾼 뒤
    * 메모창을 닫거나 캔버스로 돌아갈 때 이 보드로 복원한다(뷰포트는
@@ -700,6 +707,9 @@ interface WorkspaceState {
   toggleSimpleMode: () => void;
   /** macOS 데스크톱 오버레이 모드 켜기/끄기. 켜면 간편모드도 함께 켠다. */
   setDesktopMode: (on: boolean) => void;
+  setViewportLocked: (on: boolean) => void;
+  /** 화면 잠금: 화면 밖 카드를 주어진 좌표로 옮기고 저장한다. */
+  applyScreenClamp: (positions: Map<string, { x: number; y: number }>) => void;
   /** 표 진입 시점 보드로 복원(메모창 닫힘·캔버스 복귀). 없으면 no-op. */
   restoreTableReturn: () => Promise<void>;
   /** P2-4: 캔버스가 자리 잡았음을 표시 — 재마운트 시 최초 fit을 건너뛰게 한다. */
@@ -2989,6 +2999,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   view: "canvas",
   simpleMode: false,
   desktopMode: false,
+  viewportLocked: false,
   tableReturnBoardId: null,
   viewSettledBoardIds: [],
   templatePickerOpen: false,
@@ -3153,7 +3164,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       expandedCardMode: null,
       currentBoardId: id,
       lastNonSystemBoardId: lastNonSystem,
-      viewport: get().desktopMode ? { x: 0, y: 0, scale: 1 } : restored,
+      viewport: isViewportLocked(get()) ? { x: 0, y: 0, scale: 1 } : restored,
     });
     // cmd-z-undo n3: 새 보드 기록은 불러오기·정리가 끝나고 스토어를 바꾼 뒤 만든다.
     openBoardHistory(storageBid);
@@ -3467,6 +3478,25 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       simpleMode: on ? true : s.simpleMode,
       ...(on ? { viewport: { x: 0, y: 0, scale: 1 } } : {}),
     })),
+  setViewportLocked: (on) =>
+    set({ viewportLocked: on, ...(on ? { viewport: { x: 0, y: 0, scale: 1 } } : {}) }),
+  applyScreenClamp: (positions) => {
+    if (positions.size === 0) return;
+    const moved: Card[] = [];
+    set((s) => ({
+      cards: s.cards.map((c) => {
+        const p = positions.get(c.id);
+        if (!p) return c;
+        const next = { ...c, x: p.x, y: p.y };
+        moved.push(next);
+        return next;
+      }),
+    }));
+    const boardId = get().currentBoardId;
+    for (const card of moved) persistCardDebounced(card, boardId, { doc: false });
+    // 드래그 중이면 드롭 때 commitMove가 좌표를 문서에 쓴다.
+    if (get().draggingId === null) get().commitMove(moved.map((c) => c.id));
+  },
 
   setView: (view) => {
     if (view === "table") {
@@ -4906,14 +4936,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setPendingAIGate: (p) => set({ pendingAIGate: p }),
 
   panBy: (dx, dy) => {
-    if (get().desktopMode) return;
+    if (isViewportLocked(get())) return;
     set((s) => ({
       viewport: { ...s.viewport, x: s.viewport.x + dx, y: s.viewport.y + dy },
     }));
   },
 
   zoomAt: (factor, screenX, screenY) => {
-    if (get().desktopMode) return;
+    if (isViewportLocked(get())) return;
     set((s) => {
       const next = clamp(s.viewport.scale * factor, Math.min(s.viewport.scale, MIN_SCALE), MAX_SCALE);
       if (next === s.viewport.scale) return s;
@@ -4925,7 +4955,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   setScale: (scale) => {
-    if (get().desktopMode) return;
+    if (isViewportLocked(get())) return;
     set((s) => ({
       viewport: { ...s.viewport, scale: clamp(scale, Math.min(s.viewport.scale, MIN_SCALE), MAX_SCALE) },
     }));
@@ -5244,6 +5274,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // programmatic 이동도 "자리 잡음"으로 본다 — 재마운트 fit이 이 위치를 덮지 않게(P2-4).
     // 이 벽만이다 — 다른 벽의 최초 fit까지 막지 않는다.
     get().markViewSettled(get().currentBoardId);
+    if (isViewportLocked(get())) {
+      set({ selectedIds: [id] });
+      return;
+    }
     const v = get().viewport;
     // addCardAtViewportCenter와 동일한 화면 크기 폴백 규약(FEAT-sticky-redesign n8:
     // 사이드바가 걷혀 캔버스가 window 전체 폭이라 폭 차감 없음).
@@ -5266,7 +5300,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   // Explicit overview may zoom below MIN_SCALE; automatic fitting stays unchanged.
   fitAllCards: ({ width, height, insets = canvasControlInsets(width, height), contentOnly = false }) => {
-    if (get().desktopMode) return;
+    if (isViewportLocked(get())) return;
     const w = width - insets.left - insets.right;
     const h = height - insets.top - insets.bottom;
     if (w <= 0 || h <= 0) return;
@@ -5315,18 +5349,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       maxY = Math.max(maxY, c.y + (c.height ?? DEFAULT_H));
     }
 
-    if (get().desktopMode) {
+    if (isViewportLocked(get())) {
+      // 화면 잠금: 뷰포트는 (0,0,1) 고정. 화면 밖 카드는 Canvas가 화면 안으로 붙잡는다.
       get().markViewSettled(get().currentBoardId);
-      const alreadyVisible = minX >= 0 && minY >= 0 && maxX <= w && maxY <= h;
-      set({
-        viewport: alreadyVisible
-          ? { x: 0, y: 0, scale: 1 }
-          : {
-              x: Math.round(w / 2 - (minX + maxX) / 2),
-              y: Math.round(h / 2 - (minY + maxY) / 2),
-              scale: 1,
-            },
-      });
+      set({ viewport: { x: 0, y: 0, scale: 1 } });
       return;
     }
 

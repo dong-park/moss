@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   useWorkspace,
   SYSTEM_BOARD_ID,
@@ -8,7 +8,9 @@ import {
   PHOTO_DEFAULT_WIDTH,
   runAsUserAction,
   zoomTier,
+  isViewportLocked,
 } from "@/state/workspace";
+import { clampCardsToScreen } from "@/state/screenLock";
 import { useToasts } from "@/state/notifications";
 import { useT } from "@/i18n/Provider";
 import { useTouchCanvas } from "./touchCanvas";
@@ -126,6 +128,7 @@ export function Canvas() {
   const boardTransitioning = useWorkspace((s) => s.boardTransitioning);
   const simpleMode = useWorkspace((s) => s.simpleMode);
   const desktopMode = useWorkspace((s) => s.desktopMode);
+  const viewportLocked = useWorkspace(isViewportLocked);
   const viewport = useWorkspace((s) => s.viewport);
   const selectedIds = useWorkspace((s) => s.selectedIds);
   const editingId = useWorkspace((s) => s.editingId);
@@ -248,6 +251,19 @@ export function Canvas() {
     if (st.cards.length === 0) return;
     st.fitToCards({ width: canvasRect.width, height: canvasRect.height });
   }, [bootstrapComplete, currentBoardId, cards.length, canvasRect.width, canvasRect.height]);
+
+  /* ─ 화면 잠금: 보이는 화면 밖으로 나간 카드를 가장자리에 붙잡는다(그리기 전에) ─ */
+  useLayoutEffect(() => {
+    if (!viewportLocked || !bootstrapComplete || boardTransitioning) return;
+    const scale = viewport.scale > 0 ? viewport.scale : 1;
+    const positions = clampCardsToScreen(cards, {
+      left: 0 - viewport.x / scale,
+      top: 0 - viewport.y / scale,
+      width: canvasRect.width / scale,
+      height: canvasRect.height / scale,
+    });
+    if (positions.size > 0) useWorkspace.getState().applyScreenClamp(positions);
+  }, [viewportLocked, bootstrapComplete, boardTransitioning, cards, viewport, canvasRect.width, canvasRect.height]);
 
   /* ─ FEAT-canvas AC-3: 200 임계 도달 시 1회 안내 토스트 ─ */
   const toastFiredRef = useRef(false);
@@ -422,7 +438,7 @@ export function Canvas() {
       // FEAT-connectors: 연결 드래그 중이면 이 핸들러가 Escape를 먼저 잡아 부모 보드로
       // 튕기는 일이 없도록 모든 캔버스 단축키를 양보한다(dragSession이 취소를 처리).
       if (useWorkspace.getState().connectionDraft) return;
-      if (!desktopMode && e.code === "Space" && !isTyping()) {
+      if (!viewportLocked && e.code === "Space" && !isTyping()) {
         e.preventDefault();
         setSpaceDown(true);
         return;
@@ -511,15 +527,15 @@ export function Canvas() {
     releaseTool,
     goToParent,
     contextMenuOpen,
-    desktopMode,
+    viewportLocked,
   ]);
 
-  /* ─ 휠 줌 (desktopMode에서는 캔버스 1:1 고정: 일반 스크롤은 통과, 핀치·단축키 줌은 차단) ─ */
+  /* ─ 휠 줌 (화면 잠금에서는 캔버스 1:1 고정: 일반 스크롤은 통과, 핀치·단축키 줌은 차단) ─ */
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (desktopMode) {
+      if (viewportLocked) {
         if (e.ctrlKey) {
           e.preventDefault();
         }
@@ -535,7 +551,7 @@ export function Canvas() {
     };
     el.addEventListener("wheel", onWheel, { passive: false });
 
-    if (!desktopMode) {
+    if (!viewportLocked) {
       return () => el.removeEventListener("wheel", onWheel);
     }
 
@@ -558,11 +574,11 @@ export function Canvas() {
       el.removeEventListener("gesturechange", onGesture);
       window.removeEventListener("keydown", onZoomShortcut);
     };
-  }, [zoomAt, desktopMode]);
+  }, [zoomAt, viewportLocked]);
 
   /* ─ Space+drag / 미들 마우스 팬 — capture phase로 등록해 카드 위에서도 가로챔 ─ */
   useEffect(() => {
-    if (desktopMode) return;
+    if (viewportLocked) return;
     const el = canvasRef.current;
     if (!el) return;
 
@@ -594,7 +610,7 @@ export function Canvas() {
     el.addEventListener("mousedown", onMouseDownCapture, true);
     return () =>
       el.removeEventListener("mousedown", onMouseDownCapture, true);
-  }, [spaceDown, panBy, desktopMode]);
+  }, [spaceDown, panBy, viewportLocked]);
 
   /** T 배치로 textbox를 만든 시각 — 같은 두 번 누르기가 포스트잇까지 만들지 않게 한다. */
   const textPlacedAtRef = useRef(0);
@@ -1016,7 +1032,7 @@ export function Canvas() {
       <TrashPanel />
 
       {/* spec/simple-mode AC-1: 간편모드에서는 줌바를 그리지 않는다(휠·터치 줌은 그대로). */}
-      {!simpleMode && <ZoomBar />}
+      {!simpleMode && !viewportLocked && <ZoomBar />}
       {contextMenu && (desktopMode || simpleMode) && (
         <CanvasContextMenu
           key={`${contextMenu.screenX}:${contextMenu.screenY}:${contextMenu.openedAt}`}

@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from "react";
-import { MIN_SCALE, MAX_SCALE, useWorkspace } from "@/state/workspace";
+import { MIN_SCALE, MAX_SCALE, isViewportLocked, useWorkspace } from "@/state/workspace";
 
 import { activeResizePointerId, cancelActiveResize } from "./resizeSession";
 import { finishMobileConnection, useMobileCanvas } from "./mobileCanvas";
@@ -96,7 +96,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
         } else { drag?.move(e); return; }
       }
       const after = geometry();
-      if (useWorkspace.getState().desktopMode) return;
+      if (isViewportLocked(useWorkspace.getState())) return;
       const rect = root.getBoundingClientRect();
       const v = useWorkspace.getState().viewport;
       const scale = before.distance > 0 && after.distance > 0

@@ -28,6 +28,7 @@ import { AccountMenu } from "@/components/auth/AccountMenu";
 import { DesktopSettingsControl } from "@/components/workspace/DesktopSettingsDialog";
 import { OfflineBadge } from "@/components/presence/OfflineBadge";
 import { setBoardNavigator, useWorkspace } from "@/state/workspace";
+import { isMossDesktopHost } from "./desktopHost";
 import { useOnlineStatus } from "@/state/network";
 import { boardSavePhase, useSaveFeedback } from "@/state/saveFeedback";
 import { normalizeBoardId } from "@/state/boardIds";
@@ -211,6 +212,8 @@ export function WorkspaceShell() {
   // `?desktop=1`(또는 사전 주입 플래그)은 데스크톱 모드 + 간편모드를 함께 켠다.
   // `?simple=1` 단독은 간편모드만 켠다.
   useEffect(() => {
+    // 데스크톱 앱 창은 바탕화면 오버레이와 좌표를 맞추려고 줌·이동을 잠근다(임시).
+    if (isMossDesktopHost()) useWorkspace.getState().setViewportLocked(true);
     if (detectInitialDesktopMode()) {
       useWorkspace.getState().setDesktopMode(true);
       return;

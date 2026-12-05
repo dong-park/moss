@@ -56,6 +56,7 @@ beforeEach(() => {
     currentBoardId: "b1",
     simpleMode: false,
     desktopMode: false,
+    viewportLocked: false,
     heldTool: null,
     viewSettledBoardIds: ["b1"],
   });
@@ -63,6 +64,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   resetCollabStore();
   useWorkspace.setState({
     cards: [],
@@ -71,6 +73,8 @@ afterEach(() => {
     currentBoardId: SYSTEM_BOARD_ID,
     simpleMode: false,
     desktopMode: false,
+    viewportLocked: false,
+    bootstrapComplete: false,
     heldTool: null,
   });
 });
@@ -448,7 +452,7 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
     useWorkspace.getState().fitToCards({ width: 1200, height: 800 });
     expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale: 1 });
 
-    // 화면 밖 카드에 대한 fitToCards는 scale=1 고정 상태에서 중앙으로만 이동
+    // 화면 밖 카드가 있어도 fitToCards는 뷰포트를 옮기지 않는다 — 카드를 화면 안에 붙잡는다
     useWorkspace.setState({
       cards: [
         {
@@ -459,10 +463,7 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
       ],
     });
     useWorkspace.getState().fitToCards({ width: 1200, height: 800 });
-    const fitted = useWorkspace.getState().viewport;
-    expect(fitted.scale).toBe(1);
-    expect(fitted.x).toBe(1280);
-    expect(fitted.y).toBe(810);
+    expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale: 1 });
 
     // Space 키 팬 비활성화
     fireEvent.keyDown(window, { code: "Space", key: " " });
@@ -479,6 +480,45 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
       window.dispatchEvent(evt);
       expect(evt.defaultPrevented).toBe(true);
     }
+  });
+
+  it("앱 창 화면 잠금(viewportLocked)에서는 줌바를 숨기고 줌·이동을 막으며 화면 밖 카드를 화면 안에 붙잡는다", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, width: 1200, height: 800, right: 1200, bottom: 800, x: 0, y: 0,
+      toJSON: () => ({}),
+    });
+    useWorkspace.setState({
+      desktopMode: false,
+      simpleMode: false,
+      viewportLocked: true,
+      bootstrapComplete: true,
+      boardTransitioning: false,
+      draggingId: null,
+      viewport: { x: 0, y: 0, scale: 1 },
+      cards: [
+        { id: "inside", kind: "text", x: 100, y: 100, width: 200, height: 200, content: "", lastVisitedAt: 1 },
+        { id: "outside", kind: "text", x: 1500, y: -300, width: 200, height: 200, content: "", lastVisitedAt: 1 },
+      ],
+    });
+    const { container } = await renderCanvas();
+    const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
+
+    expect(container.querySelector('[data-canvas-control="zoom"]')).toBeNull();
+
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -120 });
+    fireEvent(root, wheel);
+    useWorkspace.getState().zoomAt(1.5, 300, 300);
+    useWorkspace.getState().panBy(80, -40);
+    useWorkspace.getState().panToCard("inside");
+    expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale: 1 });
+
+    const byId = new Map(useWorkspace.getState().cards.map((c) => [c.id, c]));
+    expect(byId.get("inside")).toMatchObject({ x: 100, y: 100 });
+    expect(byId.get("outside")).toMatchObject({ x: 1000, y: 0 });
+
+    act(() => useWorkspace.getState().moveCard("inside", 1150, 790));
+    const moved = useWorkspace.getState().cards.find((c) => c.id === "inside");
+    expect(moved).toMatchObject({ x: 1000, y: 600 });
   });
 
   it("일반 모드(desktopMode=false)에서는 기존 캔버스 휠 줌이 정상 동작한다", async () => {
