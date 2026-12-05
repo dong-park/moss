@@ -159,18 +159,18 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
           mask: MEMO_PAPER,
         }}
       />
-      {/* 2026-09-22 사용자 결정: 메모지 앞면은 제목 하나만 정가운데에 보여준다.
+      {/* 2026-12-05 사용자 결정: 메모지 앞면은 제목 하나만 왼쪽 위에 손글씨로 보여준다.
         * 본문·펜 overlay·백링크는 더블클릭으로 여는 메모 창이 맡는다. */}
       {/* 제목 글자 크기가 카드 폭(cqw)을 따르도록 크기 컨테이너로 둔다. */}
       <div
         data-memo-front-title=""
-        className="absolute inset-0 flex items-center justify-center"
-        style={{ containerType: "inline-size" }}
+        className="absolute inset-0 flex items-start justify-start"
+        style={{ containerType: "inline-size", padding: "9%" }}
       >
         <MemoTitleRow
           title={card.title ?? ""}
           editable={editing}
-          variant="center"
+          variant="front"
           placeholder={t("workspace.memo.placeholder.hint")}
           inputRef={titleInputRef}
           onCommit={(title) => setTitle(card.id, title)}

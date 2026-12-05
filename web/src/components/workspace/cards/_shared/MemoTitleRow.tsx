@@ -39,10 +39,10 @@ export function MemoTitleRow({
   autoFocus?: boolean;
   /**
    * `column`은 창에서 쓰는 720px 고정 컬럼 왼쪽 정렬이다.
-   * `center`는 앞면 메모지용 — 카드 폭에 맞춰 가운데 정렬한다(2026-09-22 사용자 결정).
+   * `front`는 앞면 메모지용 — 카드 폭에 맞춘 손글씨를 왼쪽 위부터 쓴다(2026-12-05 사용자 결정).
    */
-  variant?: "column" | "center";
-  /** center 변형에서 제목이 비었을 때 보여줄 흐린 글씨. */
+  variant?: "column" | "front";
+  /** front 변형에서 제목이 비었을 때 보여줄 흐린 글씨. */
   placeholder?: string;
   /** 앞면은 편집 진입 시 이 입력에 포커스를 박는다(FEAT-memo-front-title-only). */
   inputRef?: React.Ref<HTMLInputElement>;
@@ -56,37 +56,43 @@ export function MemoTitleRow({
 }) {
   // 한글 조합 중 blur면 조합이 끝난 뒤 알린다 — 제목이 확정된 글자로 저장된다(T11).
   const handleBlur = useImeSafeBlur<HTMLInputElement>((e) => onBlur?.(e.relatedTarget));
-  const centered = variant === "center";
+  const front = variant === "front";
   // 앞면 제목은 카드 폭(cqw)에 맞춰 커지고, 멀리 줌에서는 화면 기준 하한
   // (--memo-title-floor × 역배율, globals.css 줌 구간)보다 작아지지 않는다.
-  const centeredFontSize =
-    "max(clamp(15px, 8cqw, 60px), calc(var(--memo-title-floor, 0px) * var(--zoom-inv, 1)))";
-  const style: React.CSSProperties = centered
-    ? { width: "100%", height: MEMO_TITLE_ROW_HEIGHT, padding: "0 12px", textAlign: "center", fontSize: centeredFontSize }
+  // 손글씨는 같은 크기의 고딕보다 작아 보여 폭 비율을 크게 잡는다.
+  const frontFontSize =
+    "max(clamp(18px, 22cqw, 140px), calc(var(--memo-title-floor, 0px) * var(--zoom-inv, 1)))";
+  const frontFont: React.CSSProperties = {
+    fontFamily: "var(--font-memo-hand), var(--font-sans)",
+    fontSize: frontFontSize,
+    lineHeight: 1.15,
+    textAlign: "left",
+  };
+  const style: React.CSSProperties = front
+    ? // globals.css 의 `*:focus-visible` 링이 층 밖이라 focus-visible:outline-none 보다 이긴다.
+      { ...frontFont, width: "100%", height: "1.3em", padding: 0, outline: "none" }
     : { width: MEMO_CONTENT_WIDTH, height: MEMO_TITLE_ROW_HEIGHT, padding: "0 9px" };
 
   // AC-2: 컬럼 변형(창)은 빈 제목 줄을 그리지 않는다. 가운데 변형(앞면)은 빈
   // 메모도 흐린 안내 글씨를 보여준다 — 누를 자리가 있어야 제목을 만들 수 있다.
-  if (!editable && !title && !centered) return null;
+  if (!editable && !title && !front) return null;
 
   if (!editable) {
-    if (centered) {
-      // 앞면 읽기: 글자가 커져도 잘리지 않게 세 줄까지 감싼다.
+    if (front) {
+      // 앞면 읽기: 왼쪽 위부터 네 줄까지 감싼다.
       return (
         <div
           className={[
             // break-keep은 낱말 사이에서 줄을 바꾸고, 카드보다 긴 낱말("2,600,000원")은 잘라 넘긴다.
-            "moss-md select-none overflow-hidden break-keep [overflow-wrap:anywhere] font-bold leading-tight",
+            "moss-md select-none overflow-hidden break-keep [overflow-wrap:anywhere]",
             title ? "text-text" : "text-text-faint",
           ].join(" ")}
           style={{
+            ...frontFont,
             width: "100%",
-            padding: "0 10%",
-            textAlign: "center",
-            fontSize: centeredFontSize,
             display: "-webkit-box",
             WebkitBoxOrient: "vertical",
-            WebkitLineClamp: 3,
+            WebkitLineClamp: 4,
           }}
         >
           {title || placeholder}
@@ -113,16 +119,16 @@ export function MemoTitleRow({
       type="text"
       data-memo-title-input
       className={[
-        "moss-md w-full border-none bg-transparent font-bold text-text outline-none placeholder:text-text-faint",
-        centered ? "" : `text-[15px] ${styles.title}`,
+        "moss-md w-full border-none bg-transparent text-text outline-none placeholder:text-text-faint",
+        front ? "" : `font-bold text-[15px] ${styles.title}`,
         // 앞면은 포커스 링을 끈다 — globals.css의 `*:focus-visible` 라임 outline이
         // 카드 폭을 꽉 채운 줄 위아래로 초록 선 두 개로 보인다(좌우는 카드가 자름).
         // 깜빡이는 커서가 이미 "여기 치면 된다"를 말한다(2026-09-22 사용자 결정).
-        centered ? "focus-visible:outline-none" : "",
+        front ? "focus-visible:outline-none" : "",
       ].join(" ")}
       style={style}
       value={title}
-      // 앞면(center)은 읽기 상태와 같은 안내 글씨를 쓴다 — 고치기로 들어가도
+      // 앞면(front)은 읽기 상태와 같은 안내 글씨를 쓴다 — 고치기로 들어가도
       // 줄이 바뀌지 않고 깜빡이는 커서만 생긴다(2026-09-22 사용자 결정).
       placeholder={placeholder ?? t("workspace.memo.title.placeholder")}
       aria-label={t("workspace.memo.title.label")}
