@@ -622,6 +622,8 @@ interface WorkspaceState {
   desktopMode: boolean;
   /** 화면 잠금(데스크톱 앱 창): 줌·이동을 막고 카드를 보이는 화면 안에 붙잡는다. 바탕화면 오버레이는 desktopMode로 잠긴다. */
   viewportLocked: boolean;
+  /** 화면 잠금 중 고정할 뷰포트. 앱 창은 바탕화면 영역 전체가 창에 들어가게 축소한다. */
+  lockedViewport: Viewport;
   /**
    * FEAT-memo-table-view D1: 표 진입 시점의 보드. 행 클릭이 보드를 바꾼 뒤
    * 메모창을 닫거나 캔버스로 돌아갈 때 이 보드로 복원한다(뷰포트는
@@ -708,6 +710,7 @@ interface WorkspaceState {
   /** macOS 데스크톱 오버레이 모드 켜기/끄기. 켜면 간편모드도 함께 켠다. */
   setDesktopMode: (on: boolean) => void;
   setViewportLocked: (on: boolean) => void;
+  setLockedViewport: (v: Viewport) => void;
   /** 화면 잠금: 화면 밖 카드를 주어진 좌표로 옮기고 저장한다. */
   applyScreenClamp: (positions: Map<string, { x: number; y: number }>) => void;
   /** 표 진입 시점 보드로 복원(메모창 닫힘·캔버스 복귀). 없으면 no-op. */
@@ -3000,6 +3003,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   simpleMode: false,
   desktopMode: false,
   viewportLocked: false,
+  lockedViewport: { x: 0, y: 0, scale: 1 },
   tableReturnBoardId: null,
   viewSettledBoardIds: [],
   templatePickerOpen: false,
@@ -3164,7 +3168,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       expandedCardMode: null,
       currentBoardId: id,
       lastNonSystemBoardId: lastNonSystem,
-      viewport: isViewportLocked(get()) ? { x: 0, y: 0, scale: 1 } : restored,
+      viewport: isViewportLocked(get()) ? get().lockedViewport : restored,
     });
     // cmd-z-undo n3: 새 보드 기록은 불러오기·정리가 끝나고 스토어를 바꾼 뒤 만든다.
     openBoardHistory(storageBid);
@@ -3476,10 +3480,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       desktopMode: on,
       simpleMode: on ? true : s.simpleMode,
-      ...(on ? { viewport: { x: 0, y: 0, scale: 1 } } : {}),
+      ...(on ? { viewport: { x: 0, y: 0, scale: 1 }, lockedViewport: { x: 0, y: 0, scale: 1 } } : {}),
     })),
   setViewportLocked: (on) =>
-    set({ viewportLocked: on, ...(on ? { viewport: { x: 0, y: 0, scale: 1 } } : {}) }),
+    set((s) => ({ viewportLocked: on, ...(on ? { viewport: s.lockedViewport } : {}) })),
+  setLockedViewport: (v) => set({ lockedViewport: v, viewport: v }),
   applyScreenClamp: (positions) => {
     if (positions.size === 0) return;
     const moved: Card[] = [];
@@ -4961,7 +4966,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }));
   },
 
-  resetViewport: () => set({ viewport: { x: 0, y: 0, scale: 1 } }),
+  resetViewport: () =>
+    set((s) => ({ viewport: isViewportLocked(s) ? s.lockedViewport : { x: 0, y: 0, scale: 1 } })),
 
   /* ─────────── FEAT-subcanvas ─────────── */
 
@@ -5350,9 +5356,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
 
     if (isViewportLocked(get())) {
-      // 화면 잠금: 뷰포트는 (0,0,1) 고정. 화면 밖 카드는 Canvas가 화면 안으로 붙잡는다.
+      // 화면 잠금: 뷰포트는 lockedViewport 고정. 영역 밖 카드는 Canvas가 영역 안으로 붙잡는다.
       get().markViewSettled(get().currentBoardId);
-      set({ viewport: { x: 0, y: 0, scale: 1 } });
+      set({ viewport: get().lockedViewport });
       return;
     }
 

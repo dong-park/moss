@@ -56,3 +56,19 @@ export function clampCardsToScreen(
   }
   return out;
 }
+
+/** 바탕화면 영역(area)이 캔버스 안에 통째로 들어가게 축소하고 가운데에 둔다. 확대는 하지 않는다. */
+export function fitAreaViewport(
+  canvas: { width: number; height: number },
+  area: { width: number; height: number },
+): { x: number; y: number; scale: number } {
+  if (!(canvas.width > 0 && canvas.height > 0 && area.width > 0 && area.height > 0)) {
+    return { x: 0, y: 0, scale: 1 };
+  }
+  const scale = Math.min(1, canvas.width / area.width, canvas.height / area.height);
+  return {
+    x: Math.round((canvas.width - area.width * scale) / 2),
+    y: Math.round((canvas.height - area.height * scale) / 2),
+    scale,
+  };
+}

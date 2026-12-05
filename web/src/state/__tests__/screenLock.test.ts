@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampCardsToScreen } from "../screenLock";
+import { clampCardsToScreen, fitAreaViewport } from "../screenLock";
 
 const screen = { left: 0, top: 0, width: 1000, height: 800 };
 
@@ -62,5 +62,25 @@ describe("clampCardsToScreen", () => {
       { left: 0, top: 0, width: 0, height: 0 },
     );
     expect(out.size).toBe(0);
+  });
+});
+
+describe("fitAreaViewport", () => {
+  it("바탕화면 영역이 창보다 크면 통째로 들어가게 줄이고 가운데에 둔다", () => {
+    expect(fitAreaViewport({ width: 1120, height: 700 }, { width: 1512, height: 945 })).toEqual({
+      x: 0,
+      y: 0,
+      scale: 1120 / 1512,
+    });
+    const v = fitAreaViewport({ width: 1000, height: 800 }, { width: 2000, height: 1000 });
+    expect(v).toEqual({ x: 0, y: 150, scale: 0.5 });
+  });
+
+  it("창이 더 크면 확대하지 않고 가운데에 둔다", () => {
+    expect(fitAreaViewport({ width: 2000, height: 1200 }, { width: 1500, height: 900 })).toEqual({
+      x: 250,
+      y: 150,
+      scale: 1,
+    });
   });
 });

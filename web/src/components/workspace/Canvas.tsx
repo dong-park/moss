@@ -10,7 +10,7 @@ import {
   zoomTier,
   isViewportLocked,
 } from "@/state/workspace";
-import { clampCardsToScreen } from "@/state/screenLock";
+import { clampCardsToScreen, fitAreaViewport } from "@/state/screenLock";
 import { useToasts } from "@/state/notifications";
 import { useT } from "@/i18n/Provider";
 import { useTouchCanvas } from "./touchCanvas";
@@ -252,18 +252,28 @@ export function Canvas() {
     st.fitToCards({ width: canvasRect.width, height: canvasRect.height });
   }, [bootstrapComplete, currentBoardId, cards.length, canvasRect.width, canvasRect.height]);
 
-  /* ─ 화면 잠금: 보이는 화면 밖으로 나간 카드를 가장자리에 붙잡는다(그리기 전에) ─ */
+  /* ─ 화면 잠금: 바탕화면 영역 ─
+   * 오버레이는 캔버스가 곧 바탕화면이다. 앱 창은 메뉴 막대·Dock을 뺀 모니터 영역
+   * (오버레이 창과 같은 크기)을 창 안에 통째로 줄여 보여 줘 두 화면의 배치를 맞춘다. */
+  const lockArea = useMemo(() => {
+    if (desktopMode || typeof window === "undefined") {
+      return { width: canvasRect.width, height: canvasRect.height };
+    }
+    return { width: window.screen.availWidth, height: window.screen.availHeight };
+  }, [desktopMode, canvasRect.width, canvasRect.height]);
+
+  useLayoutEffect(() => {
+    if (!viewportLocked || desktopMode) return;
+    if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+    useWorkspace.getState().setLockedViewport(fitAreaViewport(canvasRect, lockArea));
+  }, [viewportLocked, desktopMode, canvasRect, lockArea]);
+
+  /* ─ 화면 잠금: 바탕화면 영역 밖으로 나간 카드를 가장자리에 붙잡는다(그리기 전에) ─ */
   useLayoutEffect(() => {
     if (!viewportLocked || !bootstrapComplete || boardTransitioning) return;
-    const scale = viewport.scale > 0 ? viewport.scale : 1;
-    const positions = clampCardsToScreen(cards, {
-      left: 0 - viewport.x / scale,
-      top: 0 - viewport.y / scale,
-      width: canvasRect.width / scale,
-      height: canvasRect.height / scale,
-    });
+    const positions = clampCardsToScreen(cards, { left: 0, top: 0, ...lockArea });
     if (positions.size > 0) useWorkspace.getState().applyScreenClamp(positions);
-  }, [viewportLocked, bootstrapComplete, boardTransitioning, cards, viewport, canvasRect.width, canvasRect.height]);
+  }, [viewportLocked, bootstrapComplete, boardTransitioning, cards, lockArea]);
 
   /* ─ FEAT-canvas AC-3: 200 임계 도달 시 1회 안내 토스트 ─ */
   const toastFiredRef = useRef(false);

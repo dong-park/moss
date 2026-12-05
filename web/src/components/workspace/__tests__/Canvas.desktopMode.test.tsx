@@ -57,6 +57,7 @@ beforeEach(() => {
     simpleMode: false,
     desktopMode: false,
     viewportLocked: false,
+    lockedViewport: { x: 0, y: 0, scale: 1 },
     heldTool: null,
     viewSettledBoardIds: ["b1"],
   });
@@ -482,7 +483,9 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
     }
   });
 
-  it("앱 창 화면 잠금(viewportLocked)에서는 줌바를 숨기고 줌·이동을 막으며 화면 밖 카드를 화면 안에 붙잡는다", async () => {
+  it("앱 창 화면 잠금(viewportLocked)에서는 바탕화면 영역을 창에 맞춰 줄여 고정하고 영역 밖 카드를 붙잡는다", async () => {
+    vi.spyOn(window.screen, "availWidth", "get").mockReturnValue(1600);
+    vi.spyOn(window.screen, "availHeight", "get").mockReturnValue(1000);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
       left: 0, top: 0, width: 1200, height: 800, right: 1200, bottom: 800, x: 0, y: 0,
       toJSON: () => ({}),
@@ -510,15 +513,17 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
     useWorkspace.getState().zoomAt(1.5, 300, 300);
     useWorkspace.getState().panBy(80, -40);
     useWorkspace.getState().panToCard("inside");
-    expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale: 1 });
+    useWorkspace.getState().fitToCards({ width: 1200, height: 800 });
+    // 1600x1000 바탕화면이 1200x800 창에 0.75배로 들어가고 위아래 가운데에 놓인다.
+    expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 25, scale: 0.75 });
 
     const byId = new Map(useWorkspace.getState().cards.map((c) => [c.id, c]));
     expect(byId.get("inside")).toMatchObject({ x: 100, y: 100 });
-    expect(byId.get("outside")).toMatchObject({ x: 1000, y: 0 });
+    expect(byId.get("outside")).toMatchObject({ x: 1400, y: 0 });
 
-    act(() => useWorkspace.getState().moveCard("inside", 1150, 790));
+    act(() => useWorkspace.getState().moveCard("inside", 1500, 900));
     const moved = useWorkspace.getState().cards.find((c) => c.id === "inside");
-    expect(moved).toMatchObject({ x: 1000, y: 600 });
+    expect(moved).toMatchObject({ x: 1400, y: 800 });
   });
 
   it("일반 모드(desktopMode=false)에서는 기존 캔버스 휠 줌이 정상 동작한다", async () => {
