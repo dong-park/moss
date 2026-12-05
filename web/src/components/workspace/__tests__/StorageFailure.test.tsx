@@ -4,6 +4,7 @@ import { I18nProvider } from "@/i18n/Provider";
 import { WorkspaceShell } from "@/components/workspace/WorkspaceShell";
 import { StorageBootstrap } from "@/components/notifications/StorageBootstrap";
 import { resetAuthStore } from "@/state/auth/store";
+import { useAuth } from "@/state/auth";
 import {
   SYSTEM_BOARD_ID,
   __resetBoardNavigatorForTest,
@@ -37,6 +38,12 @@ function mountApp() {
 beforeEach(async () => {
   window.history.replaceState(null, "", "/");
   resetAuthStore();
+  // 로그인 전에는 온보딩만 그리므로 로그인한 사용자 기준으로 본다.
+  useAuth.setState({
+    status: "authenticated",
+    hydrated: true,
+    user: { id: "u1", name: "동환", avatar: null },
+  });
   __resetBoardNavigatorForTest();
   await resetDB();
   useStorage.setState({ initialized: false, settings: null, quota: null });
