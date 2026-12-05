@@ -12,7 +12,7 @@ import { useMobileCanvas } from "./mobileCanvas";
 export function CardPrivacyControl({ placement = "canvas" }: { placement?: "canvas" | "toolbar" }) {
   const compact = useCompactControls();
   const card = useWorkspace(s => s.selectedIds.length === 1 ? s.cards.find(c => c.id === s.selectedIds[0]) : undefined);
-  const hidden = useWorkspace(s => !!s.editingId || !!s.expandedCardId || s.penMode);
+  const hidden = useWorkspace(s => !!s.editingId || !!s.expandedCardId || s.penMode || s.desktopMode);
   const operating = useMobileCanvas(s => s.operation.kind !== "idle");
   if ((placement === "canvas" && compact) || !card || hidden || operating) return null;
   return <Settings key={card.id} card={card} inline={placement === "toolbar"} />;

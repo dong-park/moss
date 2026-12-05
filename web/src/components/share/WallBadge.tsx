@@ -17,7 +17,7 @@ export function WallBadge({ boardId, action }: { boardId: string; action?: React
     <div
       data-testid="wall-badge"
       data-state={state}
-      className="flex items-center gap-1.5 rounded-full border border-black/[.06] bg-white/75 px-3 py-1.5 text-[13px] font-semibold text-[#444] backdrop-blur-[6px]"
+      className="flex h-[28px] items-center gap-1.5 text-[11.5px] font-normal tracking-[-0.01em] text-[#6e6e73]"
     >
       <span data-testid="wall-badge-label">{label(t, state)}</span>
       {action}

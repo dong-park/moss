@@ -29,6 +29,8 @@ type Props = {
   onCommitEdit: () => void;
 };
 
+const DRAG_CANCEL_THRESHOLD_PX = 4;
+
 type Row = { text: string; done: boolean };
 
 function serialize(rows: Row[]): string {
@@ -45,6 +47,7 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
   const itemRefs = useRef<(HTMLInputElement | null)[]>([]);
   // 줄을 더하거나 지운 뒤 다음 렌더에서 포커스할 항목 index.
   const focusNext = useRef<number | null>(null);
+  const mouseDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const rows: Row[] = items.map(({ text, done }) => ({ text, done }));
   const write = (next: Row[]) => setContent(card.id, serialize(next));
@@ -105,10 +108,33 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
           {rows.map((row, i) => (
             <li
               key={i}
-              className={row.done ? "edit on" : "edit"}
-              // 편집 전엔 줄 어디를 눌러도 토글 — 드래그도 시작하지 않는다.
-              data-todo-input={editing ? undefined : true}
-              onClick={editing ? undefined : () => toggle(i)}
+              className={[
+                row.done ? "edit on" : "edit",
+                !editing ? "cursor-grab active:cursor-grabbing" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onMouseDown={(e) => {
+                if (!editing && e.button === 0) {
+                  mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
+                }
+              }}
+              onClick={
+                editing
+                  ? undefined
+                  : (e) => {
+                      const down = mouseDownPosRef.current;
+                      mouseDownPosRef.current = null;
+                      if (
+                        down &&
+                        Math.hypot(e.clientX - down.x, e.clientY - down.y) >
+                          DRAG_CANCEL_THRESHOLD_PX
+                      ) {
+                        return;
+                      }
+                      toggle(i);
+                    }
+              }
             >
               <button
                 type="button"
@@ -116,6 +142,7 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
                 className="box"
                 aria-label={t("workspace.todo.toggle")}
                 aria-pressed={row.done}
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggle(i);
@@ -128,6 +155,7 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
                 data-todo-input={editing ? true : undefined}
                 readOnly={!editing}
                 tabIndex={editing ? 0 : -1}
+                className={!editing ? "cursor-grab active:cursor-grabbing" : undefined}
                 value={row.text}
                 placeholder={t("workspace.todo.itemPlaceholder")}
                 aria-label={t("workspace.todo.itemLabel")}

@@ -30,19 +30,23 @@ function initial(name: string): string {
   return name.trim().slice(0, 1) || "?";
 }
 
-/** 원형 아바타. 크기는 className으로 조절한다. */
+/** 원형 아바타. 크기는 className으로 조절한다. `monochrome`이면 단색 잉크(#141414)로 그린다. */
 export function MemberAvatar({
   member,
   className = "h-[22px] w-[22px] text-[10px]",
+  monochrome = false,
 }: {
   member: Pick<BoardMember, "id" | "name">;
   className?: string;
+  monochrome?: boolean;
 }) {
   return (
     <span
       aria-hidden
-      className={`inline-flex items-center justify-center rounded-full font-semibold text-white ${className}`}
-      style={{ background: colorForId(member.id) }}
+      className={`inline-flex items-center justify-center rounded-full ${
+        monochrome ? "font-medium" : "font-semibold"
+      } text-white ${className}`}
+      style={{ background: monochrome ? "#141414" : colorForId(member.id) }}
     >
       {initial(member.name)}
     </span>

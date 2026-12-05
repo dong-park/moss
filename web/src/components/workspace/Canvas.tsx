@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   useWorkspace,
   SYSTEM_BOARD_ID,
@@ -26,8 +26,18 @@ import { SystemBoard } from "./SystemBoard";
 import { SystemBoardEmpty } from "./cards/SystemBoardEmpty";
 import { isWallEmpty, useWallStrokeCount } from "./wallEmpty";
 import { ZoomBar } from "./ZoomBar";
-import { CanvasContextMenu } from "./CanvasContextMenu";
-import { clientToWorld, isEmptyCanvasTarget } from "./desktopMode";
+import {
+  CanvasContextMenu,
+  preloadRadialPaletteIcons,
+  type RadialPaletteItemId,
+} from "./CanvasContextMenu";
+import {
+  clientToWorld,
+  isEmptyCanvasTarget,
+  MOSS_OPEN_PALETTE_EVENT,
+  type CreateNoteOptions,
+} from "./desktopMode";
+import { useDesktopHitRegionSync } from "./desktopHitRegions";
 import { heldToolCursor } from "./markerCursor";
 import {
   WALL_DRAW_DBLCLICK_GUARD_MS,
@@ -42,7 +52,7 @@ import { useVirtualizedCards } from "./useVirtualizedCards";
 import { ConnectorLayer } from "./connectors/ConnectorLayer";
 import { ConnectionHandlesLayer } from "./connectors/ConnectionHandles";
 import { isUrlOnly } from "@/state/cardContent";
-import { createLinkMemo } from "./linkMemo";
+import { createLinkMemo, EMPTY_LINK_CONTENT } from "./linkMemo";
 import { handleUndoKeyDown, isTypingTarget, isUndoZKey } from "./undoKeys";
 import { serializeBlock } from "@/state/blocks";
 import {
@@ -99,6 +109,7 @@ export function Canvas() {
     screenY: number;
     worldX: number;
     worldY: number;
+    openedAt: number;
   } | null>(null);
   const contextMenuOpen = contextMenu !== null;
   const [canvasRect, setCanvasRect] = useState<{
@@ -119,6 +130,11 @@ export function Canvas() {
   const selectedIds = useWorkspace((s) => s.selectedIds);
   const editingId = useWorkspace((s) => s.editingId);
   const draggingId = useWorkspace((s) => s.draggingId);
+  const connectionDraft = useWorkspace((s) => s.connectionDraft);
+  const expandedCardId = useWorkspace((s) => s.expandedCardId);
+  const templatePickerOpen = useWorkspace((s) => s.templatePickerOpen);
+  const deleteDialogBoardId = useWorkspace((s) => s.deleteDialogBoardId);
+  const trashOpen = useWorkspace((s) => s.trashOpen);
   const selectMany = useWorkspace((s) => s.selectMany);
   const clearSelection = useWorkspace((s) => s.clearSelection);
   const removeSelected = useWorkspace((s) => s.removeSelected);
@@ -130,6 +146,7 @@ export function Canvas() {
   const addCardAt = useWorkspace((s) => s.addCardAt);
   // FEAT-photo-card: 이미지 드롭·붙여넣기는 메모 대신 사진 카드를 만든다.
   const addPhotoAt = useWorkspace((s) => s.addPhotoAt);
+  const addFrameAt = useWorkspace((s) => s.addFrameAt);
   // 무소속 토스트와 함께 임시 숨김(2026-09-22).
   // const promoteCardToNewBoard = useWorkspace((s) => s.promoteCardToNewBoard);
   const setContent = useWorkspace((s) => s.setContent);
@@ -405,7 +422,7 @@ export function Canvas() {
       // FEAT-connectors: 연결 드래그 중이면 이 핸들러가 Escape를 먼저 잡아 부모 보드로
       // 튕기는 일이 없도록 모든 캔버스 단축키를 양보한다(dragSession이 취소를 처리).
       if (useWorkspace.getState().connectionDraft) return;
-      if (e.code === "Space" && !isTyping()) {
+      if (!desktopMode && e.code === "Space" && !isTyping()) {
         e.preventDefault();
         setSpaceDown(true);
         return;
@@ -494,13 +511,20 @@ export function Canvas() {
     releaseTool,
     goToParent,
     contextMenuOpen,
+    desktopMode,
   ]);
 
-  /* ─ 휠 줌 (캔버스 위에서 wheel은 항상 줌으로 처리) ─ */
+  /* ─ 휠 줌 (desktopMode에서는 캔버스 1:1 고정: 일반 스크롤은 통과, 핀치·단축키 줌은 차단) ─ */
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      if (desktopMode) {
+        if (e.ctrlKey) {
+          e.preventDefault();
+        }
+        return;
+      }
       // pinch 트랙패드는 ctrlKey=true로 들어옴. 일반 휠도 줌으로.
       e.preventDefault();
       const rect = el.getBoundingClientRect();
@@ -510,11 +534,35 @@ export function Canvas() {
       zoomAt(factor, sx, sy);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [zoomAt]);
+
+    if (!desktopMode) {
+      return () => el.removeEventListener("wheel", onWheel);
+    }
+
+    const onGesture: EventListener = (e) => {
+      e.preventDefault();
+    };
+    const onZoomShortcut = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_" || e.key === "0") {
+        e.preventDefault();
+      }
+    };
+    el.addEventListener("gesturestart", onGesture, { passive: false });
+    el.addEventListener("gesturechange", onGesture, { passive: false });
+    window.addEventListener("keydown", onZoomShortcut);
+
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("gesturestart", onGesture);
+      el.removeEventListener("gesturechange", onGesture);
+      window.removeEventListener("keydown", onZoomShortcut);
+    };
+  }, [zoomAt, desktopMode]);
 
   /* ─ Space+drag / 미들 마우스 팬 — capture phase로 등록해 카드 위에서도 가로챔 ─ */
   useEffect(() => {
+    if (desktopMode) return;
     const el = canvasRef.current;
     if (!el) return;
 
@@ -546,7 +594,7 @@ export function Canvas() {
     el.addEventListener("mousedown", onMouseDownCapture, true);
     return () =>
       el.removeEventListener("mousedown", onMouseDownCapture, true);
-  }, [spaceDown, panBy]);
+  }, [spaceDown, panBy, desktopMode]);
 
   /** T 배치로 textbox를 만든 시각 — 같은 두 번 누르기가 포스트잇까지 만들지 않게 한다. */
   const textPlacedAtRef = useRef(0);
@@ -712,6 +760,74 @@ export function Canvas() {
 
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
+  /* ─ 데스크톱·간편모드 진입 시 원형 팔레트 SVG 아이콘을 미리 래스터화·디코딩 ─ */
+  useEffect(() => {
+    if (desktopMode || simpleMode) {
+      preloadRadialPaletteIcons();
+    }
+  }, [desktopMode, simpleMode]);
+
+  /* ─ 데스크톱 오버레이 자동 공존: 카드·팔레트·모달 사각형만 캡처하고 빈 바탕화면은 통과 ─ */
+  const forceDesktopCaptureAll =
+    draggingId !== null ||
+    connectionDraft !== null ||
+    contextMenuOpen ||
+    expandedCardId !== null ||
+    templatePickerOpen ||
+    deleteDialogBoardId !== null ||
+    trashOpen;
+
+  const hitRegionDepsKey = useMemo(() => {
+    const cardsSig = cards
+      .map(
+        (c) =>
+          `${c.id}:${Math.round(c.x)},${Math.round(c.y)},${Math.round(c.width)},${Math.round(c.height ?? 0)}`,
+      )
+      .join("|");
+    return `${viewport.x.toFixed(1)},${viewport.y.toFixed(1)},${viewport.scale.toFixed(3)}|${cardsSig}`;
+  }, [cards, viewport.x, viewport.y, viewport.scale]);
+
+  useDesktopHitRegionSync({
+    enabled: desktopMode,
+    forceCaptureAll: forceDesktopCaptureAll,
+    depsKey: hitRegionDepsKey,
+  });
+
+  /* ─ 네이티브 메뉴·브리지(`moss:open-palette`)로 원형 메모 팔레트 열기 ─ */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOpenPalette = (e: Event) => {
+      const ws = useWorkspace.getState();
+      if (!(ws.desktopMode || ws.simpleMode)) return;
+      const el = canvasRef.current;
+      const rect = el?.getBoundingClientRect() ?? {
+        left: 0,
+        top: 0,
+        width: window.innerWidth,
+        height: window.innerHeight,
+      };
+      const detail = (e as CustomEvent<CreateNoteOptions | undefined>).detail;
+      const screenX =
+        typeof detail?.clientX === "number" && Number.isFinite(detail.clientX)
+          ? detail.clientX
+          : rect.left + rect.width / 2;
+      const screenY =
+        typeof detail?.clientY === "number" && Number.isFinite(detail.clientY)
+          ? detail.clientY
+          : rect.top + rect.height / 2;
+      const world = clientToWorld(screenX, screenY, rect, ws.viewport);
+      setContextMenu({
+        screenX,
+        screenY,
+        worldX: world.x,
+        worldY: world.y,
+        openedAt: Date.now(),
+      });
+    };
+    window.addEventListener(MOSS_OPEN_PALETTE_EVENT, onOpenPalette);
+    return () => window.removeEventListener(MOSS_OPEN_PALETTE_EVENT, onOpenPalette);
+  }, []);
+
   /* ─ 데스크톱 오버레이·간편모드 빈 캔버스 우클릭 → 새 메모 추가 컨텍스트 메뉴 ─
    * 기존 카드([data-card-id])나 편집 중인 에디터 위 우클릭은 가로채지 않는다. */
   const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -732,14 +848,48 @@ export function Canvas() {
       screenY: e.clientY,
       worldX: world.x,
       worldY: world.y,
+      openedAt: Date.now(),
     });
   };
 
-  const handleContextAddMemo = () => {
+  const handleContextSelect = (itemId: RadialPaletteItemId) => {
     if (!contextMenu) return;
     const { worldX, worldY } = contextMenu;
     setContextMenu(null);
-    addCardAt("text", worldX, worldY);
+    switch (itemId) {
+      case "memo":
+        addCardAt("text", worldX, worldY);
+        break;
+      case "todo":
+        runAsUserAction(
+          () => {
+            const id = addCardAt("text", worldX, worldY);
+            setContent(id, "- [ ] ");
+            setEditing(id);
+          },
+          { creates: true },
+        );
+        break;
+      case "link":
+        runAsUserAction(
+          () => {
+            const id = addCardAt("text", worldX, worldY);
+            setContent(id, EMPTY_LINK_CONTENT);
+            setEditing(id);
+          },
+          { creates: true },
+        );
+        break;
+      case "photo":
+        addPhotoAt(worldX, worldY);
+        break;
+      case "textbox":
+        addCardAt("textbox", worldX, worldY);
+        break;
+      case "frame":
+        addFrameAt(worldX, worldY);
+        break;
+    }
   };
 
   /* ─ FEAT-collab-auth n7: 커서 world 좌표를 Awareness로 (스토어가 스로틀) ─ */
@@ -819,7 +969,7 @@ export function Canvas() {
         <RemoteCursorsLayer />
       </div>
 
-      <CardPrivacyControl />
+      {!desktopMode && <CardPrivacyControl />}
       {!desktopMode && isWallEmpty(cards, wallStrokeCount) && (
         <div
           className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"
@@ -869,9 +1019,10 @@ export function Canvas() {
       {!simpleMode && <ZoomBar />}
       {contextMenu && (desktopMode || simpleMode) && (
         <CanvasContextMenu
+          key={`${contextMenu.screenX}:${contextMenu.screenY}:${contextMenu.openedAt}`}
           x={contextMenu.screenX}
           y={contextMenu.screenY}
-          onAddMemo={handleContextAddMemo}
+          onSelect={handleContextSelect}
           onClose={closeContextMenu}
         />
       )}

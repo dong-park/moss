@@ -23,8 +23,23 @@ export function SaveFeedback({ explainClose = false, compactSaved = false }: { e
   const sharingLabel = error ? t("saveFeedback.syncError") : status === "connected"
     ? t("saveFeedback.syncConnected") : status === "connecting"
       ? t("saveFeedback.syncConnecting") : t("saveFeedback.syncDisconnected");
+  const inlineSaved = compactSaved && phase !== "error";
+  const isQuiet =
+    compactSaved &&
+    (phase === "saved" || phase === "unknown") &&
+    (!shared || (!error && status === "connected"));
   return (
-    <div data-save-feedback className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-white/90 px-2 py-1 text-[11px] text-text-soft">
+    <div
+      data-save-feedback
+      data-quiet={isQuiet ? "true" : "false"}
+      className={
+        inlineSaved
+          ? "flex min-w-0 items-center gap-1.5 bg-transparent px-0.5 py-0 text-[11px] tracking-[-0.01em] text-[#8e8e93]"
+          : `flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-white/90 px-2 py-1 text-[11px] ${
+              phase === "error" ? "text-[#c0392b]" : "text-text-soft"
+            }`
+      }
+    >
       {explainClose && <span>{t("saveFeedback.autosaveClose")}</span>}
       <span role="status" aria-live="polite" aria-atomic="true">
         {compactSaved && phase === "saved" && <span aria-hidden="true" className="sm:hidden">✓</span>}
@@ -35,9 +50,16 @@ export function SaveFeedback({ explainClose = false, compactSaved = false }: { e
         && <span>{t("saveFeedback.mirrorError")}</span>}
       {phase === "error" && <button type="button" className="min-h-11 shrink-0 cursor-pointer rounded px-2 underline"
         onClick={() => void retryBoardSave(boardId)}>{t("saveFeedback.retry")}</button>}
-      {shared && <span title={t("saveFeedback.serverUnconfirmed")}>
-        {sharingLabel}
-      </span>}
+      {shared && (
+        <>
+          {inlineSaved ? (
+            <span aria-hidden="true" className="text-black/20">
+              ·
+            </span>
+          ) : null}
+          <span title={t("saveFeedback.serverUnconfirmed")}>{sharingLabel}</span>
+        </>
+      )}
     </div>
   );
 }

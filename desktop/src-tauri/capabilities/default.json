@@ -2,9 +2,21 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for the Moss desktop window",
-  "windows": ["main*"],
+  "windows": ["app", "desktop", "main*"],
+  "remote": {
+    "urls": [
+      "https://moss.dongpark.dev/*",
+      "http://localhost:*/*",
+      "http://127.0.0.1:*/*"
+    ]
+  },
   "permissions": [
     "core:default",
-    "opener:default"
+    "opener:default",
+    "allow-update-desktop-hit-regions",
+    "allow-get-desktop-prefs",
+    "allow-update-desktop-prefs",
+    "allow-open-desktop-palette",
+    "allow-start-browser-google-auth"
   ]
 }

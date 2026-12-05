@@ -7,7 +7,15 @@ import { CollabSession } from "@/components/collab/CollabSession";
 import { resetAuthStore, useAuth, type AuthSession } from "@/state/auth";
 import { configureCollab, resetCollabStore, useCollab } from "@/state/collab";
 import { resetShareStore, useShare } from "@/state/share";
+import { MOSS_OPEN_DESKTOP_SETTINGS_EVENT } from "@/components/workspace/desktopHost";
 import { useWorkspace, SYSTEM_BOARD_ID } from "@/state/workspace";
+
+type DesktopMockWindow = Window & {
+  __MOSS_DESKTOP_HOST__?: boolean;
+  __TAURI_INTERNALS__?: {
+    invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+  };
+};
 
 const token = (() => {
   const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "");
@@ -37,12 +45,18 @@ function openMenu() {
 }
 
 beforeEach(() => {
+  const win = window as DesktopMockWindow;
+  delete win.__MOSS_DESKTOP_HOST__;
+  delete win.__TAURI_INTERNALS__;
   resetAuthStore();
   resetCollabStore();
   resetShareStore();
 });
 
 afterEach(() => {
+  const win = window as DesktopMockWindow;
+  delete win.__MOSS_DESKTOP_HOST__;
+  delete win.__TAURI_INTERNALS__;
   resetAuthStore();
   resetCollabStore();
   resetShareStore();
@@ -61,6 +75,26 @@ describe("AccountMenu", () => {
     openMenu();
     expect(await screen.findByText("동환")).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "로그아웃" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /앱 설정/ })).toBeNull();
+  });
+
+  it("데스크톱 호스트에서는 앱 설정 항목이 보이고 클릭 시 설정 이벤트를 보낸다", async () => {
+    const win = window as DesktopMockWindow;
+    win.__MOSS_DESKTOP_HOST__ = true;
+    win.__TAURI_INTERNALS__ = { invoke: vi.fn() };
+    const onOpenSettings = vi.fn();
+    window.addEventListener(MOSS_OPEN_DESKTOP_SETTINGS_EVENT, onOpenSettings);
+
+    try {
+      signIn();
+      mount();
+      openMenu();
+      const item = await screen.findByRole("menuitem", { name: /앱 설정/ });
+      fireEvent.click(item);
+      expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(MOSS_OPEN_DESKTOP_SETTINGS_EVENT, onOpenSettings);
+    }
   });
 
   it("로그아웃 한 번에 anonymous가 되고 공유 연결이 끊기며 보드는 남는다", async () => {

@@ -26,3 +26,26 @@ it("announces preview failure and keeps URL and exposes retry without bubbling c
   expect(parentAction).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("비공유(로컬) 보드에서는 .card.face.link 박스 내부에 .preview-act(미리보기 가져오기)가 렌더링된다", () => {
+  useShare.setState({ byBoard: {} });
+  const { container } = render(
+    <I18nProvider locale="ko">
+      <LinkFace
+        cardId="a"
+        face={{
+          t: "link",
+          url: "https://www.saramin.co.kr/zf_user/member/resume-manage/edit?res_idx=9729164",
+          title: "https://www.saramin.co.kr/zf_user/member/resume-manage/edit?res_idx=9729164",
+          site: "saramin.co.kr",
+        }}
+      />
+    </I18nProvider>,
+  );
+
+  const linkCard = container.querySelector(".card.face.link");
+  expect(linkCard).toBeTruthy();
+  const previewAct = linkCard?.querySelector(".preview-act");
+  expect(previewAct).toBeTruthy();
+  expect(screen.getByRole("button", { name: "미리보기 가져오기" })).toBeTruthy();
+});

@@ -64,6 +64,9 @@ export function ShareControl({
     ? { id: user.id, name: user.name, avatar: user.avatar, role }
     : null;
   const shownMembers = members ?? (status === "shared" && self ? [self] : []);
+  const otherMembers = user
+    ? shownMembers.filter((m) => m.id !== user.id)
+    : shownMembers;
   const invitePath =
     inviteToken && self ? buildInvitePath(inviteToken, boardName, self.name) : null;
 
@@ -146,18 +149,19 @@ export function ShareControl({
   }, [boardId, onLeaveBoard]);
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-3.5">
-      {status === "shared" ? <MemberAvatarRow members={shownMembers} /> : null}
+    <div ref={containerRef} data-share-root="" className="relative flex items-center gap-2">
+      {status === "shared" ? <MemberAvatarRow members={otherMembers} /> : null}
 
       <WallBadge
         boardId={boardId}
         action={
           <button
             type="button"
+            data-share-trigger=""
             aria-label={t("collab.share.aria")}
             aria-expanded={open}
             onClick={toggle}
-            className="ml-1.5 cursor-pointer rounded-full bg-[#1f2430] px-2.5 py-[3px] text-[13px] font-semibold text-white transition-opacity hover:opacity-85"
+            className="flex h-[24px] cursor-pointer items-center rounded-full bg-black/[0.055] px-2.5 text-[11.5px] font-medium text-[#111111] transition-colors hover:bg-black/[0.1]"
           >
             {t("wall.share.button")}
           </button>

@@ -388,8 +388,8 @@ describe("주소 → 보드 id (P1)", () => {
   });
 });
 
-describe("로그인 없이 /b/[boardId]를 연다 (local-promise T1)", () => {
-  it("로그인하지 않아도 그 주소의 보드를 열고 로그인 화면은 없다", async () => {
+describe("로그인 여부에 따라 /b/[boardId]를 가린다", () => {
+  it("로그인하지 않았으면 온보딩을 그리고 보드를 열지 않는다", async () => {
     await useStorage.getState().init();
     const id = await useWorkspace.getState().createBoard("A");
     useWorkspace.setState({
@@ -406,19 +406,24 @@ describe("로그인 없이 /b/[boardId]를 연다 (local-promise T1)", () => {
       </I18nProvider>,
     );
 
-    await waitFor(() => expect(useWorkspace.getState().currentBoardId).toBe(id));
-    expect(screen.queryByRole("button", { name: "Google 계정으로 로그인" })).toBeNull();
-    expect(useAuth.getState().status).toBe("anonymous");
+    expect(
+      screen.getByText("생각을 붙이면,\n연결이 보여요", { normalizer: (s) => s }),
+    ).toBeTruthy();
+    expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
   });
 
-  it("세션 복원 전에도 그 주소의 보드를 연다 — 복원을 기다리지 않는다", async () => {
+  it("로그인했으면 그 주소의 보드를 연다", async () => {
     await useStorage.getState().init();
     const id = await useWorkspace.getState().createBoard("A");
     useWorkspace.setState({
       currentBoardId: SYSTEM_BOARD_ID,
       bootstrapComplete: true,
     });
-    useAuth.setState({ status: "anonymous", hydrated: false });
+    useAuth.setState({
+      status: "authenticated",
+      hydrated: true,
+      user: { id: "u1", name: "동환", avatar: null },
+    });
 
     render(
       <I18nProvider locale="ko">

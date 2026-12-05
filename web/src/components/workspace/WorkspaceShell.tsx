@@ -25,8 +25,13 @@ import { CollabSession } from "@/components/collab/CollabSession";
 import { UploadChoiceDialog } from "@/components/collab/UploadChoiceDialog";
 import { ShareControlMount } from "@/components/share/ShareControlMount";
 import { AccountMenu } from "@/components/auth/AccountMenu";
+import { DesktopSettingsControl } from "@/components/workspace/DesktopSettingsDialog";
 import { OfflineBadge } from "@/components/presence/OfflineBadge";
 import { setBoardNavigator, useWorkspace } from "@/state/workspace";
+import { useOnlineStatus } from "@/state/network";
+import { boardSavePhase, useSaveFeedback } from "@/state/saveFeedback";
+import { normalizeBoardId } from "@/state/boardIds";
+import styles from "./canvasControls.module.css";
 import {
   resolveBoardAccess,
   type BoardAccess,
@@ -40,6 +45,7 @@ import {
   createNoteFromDesktop,
   detectInitialDesktopMode,
   MOSS_CREATE_NOTE_EVENT,
+  MOSS_OPEN_PALETTE_EVENT,
   syncDesktopUrlParam,
   type CreateNoteOptions,
 } from "./desktopMode";
@@ -194,6 +200,12 @@ export function WorkspaceShell() {
   const simpleMode = useWorkspace((s) => s.simpleMode);
   // macOS 데스크톱 오버레이 모드(?desktop=1): 캔버스 투명 + 간편모드 유지 + 구석 버튼 숨김.
   const desktopMode = useWorkspace((s) => s.desktopMode);
+  const currentBoardId = useWorkspace((s) => s.currentBoardId);
+  const savePhase = boardSavePhase(
+    useSaveFeedback((s) => s.boards[normalizeBoardId(currentBoardId)]),
+  );
+  const online = useOnlineStatus();
+  const forceExpandTopBar = savePhase === "error" || !online;
 
   // spec/simple-mode AC-1 + macOS desktop overlay:
   // `?desktop=1`(또는 사전 주입 플래그)은 데스크톱 모드 + 간편모드를 함께 켠다.
@@ -222,6 +234,13 @@ export function WorkspaceShell() {
     if (typeof window === "undefined") return;
     const bridge = {
       createNote: (opts?: CreateNoteOptions) => createNoteFromDesktop(opts),
+      openPalette: (opts?: CreateNoteOptions) => {
+        window.dispatchEvent(
+          new CustomEvent<CreateNoteOptions>(MOSS_OPEN_PALETTE_EVENT, {
+            detail: opts ?? {},
+          }),
+        );
+      },
       setDesktopMode: (enabled: boolean) => {
         useWorkspace.getState().setDesktopMode(enabled);
         applyDesktopDocumentFlag(enabled);
@@ -256,9 +275,16 @@ export function WorkspaceShell() {
             <RouteBoardSync boardId={boardId} />
             <div className={isCanvas ? "contents" : "flex min-h-0 flex-col"}>
               {!simpleMode && (
-                <div data-workspace-editor-header data-testid="workspace-controls" className={isCanvas
-                  ? "fixed top-3 right-3 z-[var(--z-panel)] flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-end gap-2"
-                  : "flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-border p-3 [&_button]:min-h-11 [&_button]:min-w-11"}>
+                <div
+                  data-workspace-editor-header
+                  data-testid="workspace-controls"
+                  data-expanded={isCanvas ? (forceExpandTopBar ? "true" : "false") : undefined}
+                  className={
+                    isCanvas
+                      ? `fixed top-3 right-3 z-[var(--z-panel)] max-w-[calc(100vw-24px)] ${styles.topBar}`
+                      : "flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-border p-3 [&_button]:min-h-11 [&_button]:min-w-11"
+                  }
+                >
                   <SaveFeedback compactSaved />
                   <OfflineBadge />
                   <ShareControlMount />
@@ -297,6 +323,7 @@ export function WorkspaceShell() {
             <SubcanvasUndoToast />
             <ExportModal />
             <ImportDialog />
+            <DesktopSettingsControl />
             <AuthSessionOverlay />
           </>
         ) : (

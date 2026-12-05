@@ -3,6 +3,7 @@
 import { useT } from "@/i18n/Provider";
 import type { MemoFace } from "@/state/memoFace";
 import { retryLinkPreview, useLinkPreviewStatus } from "../../linkMemo";
+import { LinkPreviewAction } from "./LinkPreviewAction";
 
 export function LinkFace({ cardId, face }: { cardId: string; face: Extract<MemoFace, { t: "link" }> }) {
   const t = useT();
@@ -18,6 +19,7 @@ export function LinkFace({ cardId, face }: { cardId: string; face: Extract<MemoF
           <small role="status">{t("reviewGuidance.link.failed")}</small>
           <button type="button" className="min-h-8 rounded px-2 text-xs underline" onClick={() => retryLinkPreview(cardId)}>{t("reviewGuidance.link.retry")}</button>
         </div>}
+        <LinkPreviewAction cardId={cardId} url={face.url} title={face.title} />
       </div>
     </div>
   );

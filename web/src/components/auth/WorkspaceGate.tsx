@@ -1,22 +1,45 @@
 "use client";
 
-import { useAuth } from "@/state/auth";
+import { useEffect } from "react";
+import { sendDesktopHitRegions } from "@/components/workspace/desktopHitRegions";
+import { type AuthStatus, useAuth } from "@/state/auth";
+import { useWorkspace } from "@/state/workspace";
 import { AccountOwnerGuard } from "./AccountOwnerGuard";
+import { LoginOnboarding } from "./LoginOnboarding";
+
+export type GateView = "loading" | "onboarding" | "workspace";
+
+export function gateView(status: AuthStatus, hydrated: boolean): GateView {
+  if (status === "authenticated" || status === "expired") return "workspace";
+  if (!hydrated) return "loading";
+  return "onboarding";
+}
 
 /**
- * 워크스페이스를 로그인 여부와 상관없이 연다 (local-promise D7, 원래 collab-auth D8
- * "혼자 쓸 때는 로그인 없음"). 세션 복원(AuthBootstrap)은 뒤에서 조용히 돌고, 복원 전이든
- * anonymous로 끝나든 화면은 기다리지 않는다 — 로그인은 공유·초대 순간에만 묻는다.
- *
- * 다른 계정 안내(AccountOwnerGuard)만 로그인 상태일 때 붙인다. 만료 카드는
- * `AuthSessionOverlay`가, 초대 카드는 `InviteRoute`가 따로 맡는다.
+ * 세션 복원(AuthBootstrap)이 끝난 뒤에만 워크스페이스를 보여 준다.
+ * - 로그인 전/로그아웃 후: 일반 웹·응용프로그램 창은 `<LoginOnboarding />`을 띄운다.
+ * - 바탕화면 오버레이(`desktopMode`)에서는 불투명 로그인 화면을 띄우지 않고 클릭을 통과시킨다.
  */
 export function WorkspaceGate({ children }: { children: React.ReactNode }) {
   const status = useAuth((s) => s.status);
+  const hydrated = useAuth((s) => s.hydrated);
+  const desktopMode = useWorkspace((s) => s.desktopMode);
 
+  const view = gateView(status, hydrated);
+
+  useEffect(() => {
+    if (desktopMode && view !== "workspace") {
+      sendDesktopHitRegions({ rects: [], captureAll: false });
+    }
+  }, [desktopMode, view]);
+
+  if (view === "loading") return null;
+  if (view === "onboarding") {
+    return desktopMode ? null : <LoginOnboarding />;
+  }
   return (
     <>
-      {status === "authenticated" ? <AccountOwnerGuard /> : null}
+      <AccountOwnerGuard />
       {children}
     </>
   );

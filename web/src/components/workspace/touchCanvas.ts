@@ -96,6 +96,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
         } else { drag?.move(e); return; }
       }
       const after = geometry();
+      if (useWorkspace.getState().desktopMode) return;
       const rect = root.getBoundingClientRect();
       const v = useWorkspace.getState().viewport;
       const scale = before.distance > 0 && after.distance > 0

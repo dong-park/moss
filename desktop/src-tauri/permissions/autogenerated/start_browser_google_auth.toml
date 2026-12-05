@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-browser-google-auth"
+description = "Enables the start_browser_google_auth command without any pre-configured scope."
+commands.allow = ["start_browser_google_auth"]
+
+[[permission]]
+identifier = "deny-start-browser-google-auth"
+description = "Denies the start_browser_google_auth command without any pre-configured scope."
+commands.deny = ["start_browser_google_auth"]

@@ -3153,7 +3153,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       expandedCardMode: null,
       currentBoardId: id,
       lastNonSystemBoardId: lastNonSystem,
-      viewport: restored,
+      viewport: get().desktopMode ? { x: 0, y: 0, scale: 1 } : restored,
     });
     // cmd-z-undo n3: 새 보드 기록은 불러오기·정리가 끝나고 스토어를 바꾼 뒤 만든다.
     openBoardHistory(storageBid);
@@ -3465,6 +3465,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       desktopMode: on,
       simpleMode: on ? true : s.simpleMode,
+      ...(on ? { viewport: { x: 0, y: 0, scale: 1 } } : {}),
     })),
 
   setView: (view) => {
@@ -4904,12 +4905,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setPendingAIGate: (p) => set({ pendingAIGate: p }),
 
-  panBy: (dx, dy) =>
+  panBy: (dx, dy) => {
+    if (get().desktopMode) return;
     set((s) => ({
       viewport: { ...s.viewport, x: s.viewport.x + dx, y: s.viewport.y + dy },
-    })),
+    }));
+  },
 
-  zoomAt: (factor, screenX, screenY) =>
+  zoomAt: (factor, screenX, screenY) => {
+    if (get().desktopMode) return;
     set((s) => {
       const next = clamp(s.viewport.scale * factor, Math.min(s.viewport.scale, MIN_SCALE), MAX_SCALE);
       if (next === s.viewport.scale) return s;
@@ -4917,12 +4921,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const x = screenX * (1 - ratio) + s.viewport.x * ratio;
       const y = screenY * (1 - ratio) + s.viewport.y * ratio;
       return { viewport: { x, y, scale: next } };
-    }),
+    });
+  },
 
-  setScale: (scale) =>
+  setScale: (scale) => {
+    if (get().desktopMode) return;
     set((s) => ({
       viewport: { ...s.viewport, scale: clamp(scale, Math.min(s.viewport.scale, MIN_SCALE), MAX_SCALE) },
-    })),
+    }));
+  },
 
   resetViewport: () => set({ viewport: { x: 0, y: 0, scale: 1 } }),
 
@@ -5259,6 +5266,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   // Explicit overview may zoom below MIN_SCALE; automatic fitting stays unchanged.
   fitAllCards: ({ width, height, insets = canvasControlInsets(width, height), contentOnly = false }) => {
+    if (get().desktopMode) return;
     const w = width - insets.left - insets.right;
     const h = height - insets.top - insets.bottom;
     if (w <= 0 || h <= 0) return;
@@ -5305,6 +5313,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       minY = Math.min(minY, c.y);
       maxX = Math.max(maxX, c.x + c.width);
       maxY = Math.max(maxY, c.y + (c.height ?? DEFAULT_H));
+    }
+
+    if (get().desktopMode) {
+      get().markViewSettled(get().currentBoardId);
+      const alreadyVisible = minX >= 0 && minY >= 0 && maxX <= w && maxY <= h;
+      set({
+        viewport: alreadyVisible
+          ? { x: 0, y: 0, scale: 1 }
+          : {
+              x: Math.round(w / 2 - (minX + maxX) / 2),
+              y: Math.round(h / 2 - (minY + maxY) / 2),
+              scale: 1,
+            },
+      });
+      return;
     }
 
     // 둘레 여백을 포함해 꽉 차게 맞추되, 100% 이상 확대는 막아 단일 메모 과확대를 방지.

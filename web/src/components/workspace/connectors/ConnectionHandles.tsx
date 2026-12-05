@@ -85,8 +85,9 @@ export function ConnectionHandlesLayer({ cards }: { cards: Card[] }) {
   const draft = useWorkspace((s) => s.connectionDraft);
   const toolHeld = useWorkspace((s) => s.heldTool !== null);
   const dragging = useWorkspace((s) => s.draggingId !== null);
+  const desktopMode = useWorkspace((s) => s.desktopMode);
 
-  if (toolHeld || dragging) return null;
+  if (toolHeld || dragging || desktopMode) return null;
 
   const ids = new Set<string>();
   if (hoveredCardId) ids.add(hoveredCardId);

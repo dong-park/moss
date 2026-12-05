@@ -7,11 +7,13 @@ export interface CreateNoteOptions {
 
 export interface MossDesktopBridge {
   createNote: (opts?: CreateNoteOptions) => string | null;
+  openPalette?: (opts?: CreateNoteOptions) => void;
   setDesktopMode: (enabled: boolean) => void;
   isDesktopMode: () => boolean;
 }
 
 export const MOSS_CREATE_NOTE_EVENT = "moss:create-note";
+export const MOSS_OPEN_PALETTE_EVENT = "moss:open-palette";
 
 declare global {
   interface Window {
