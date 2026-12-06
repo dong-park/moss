@@ -481,7 +481,7 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
     }
   });
 
-  it("일반 모드(desktopMode=false)에서는 기존 캔버스 휠 줌이 정상 동작한다", async () => {
+  it("일반 모드(desktopMode=false)에서는 ⌘+휠 줌이 정상 동작한다", async () => {
     useWorkspace.setState({
       desktopMode: false,
       simpleMode: false,
@@ -497,6 +497,7 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
       clientX: 400,
       clientY: 300,
       deltaY: -120,
+      metaKey: true,
     });
     fireEvent(root, evt);
     expect(evt.defaultPrevented).toBe(true);

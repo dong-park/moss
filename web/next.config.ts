@@ -22,6 +22,20 @@ const nextConfig: NextConfig = {
   // env is deliberately compiled into the route; runtime BUILD_SHA cannot relabel a build.
   env: { BUILD_SHA: buildSha },
   deploymentId: buildSha || undefined,
+  // The release host pulls this image over a slow link; ship only traced runtime files.
+  output: "standalone",
+  outputFileTracingRoot: path.join(__dirname, ".."),
+  // The release rehearsal runs its sync client with the image's own yjs and Hocuspocus packages.
+  outputFileTracingIncludes: {
+    "/*": [
+      "./node_modules/yjs/**",
+      "./node_modules/lib0/**",
+      "./node_modules/ws/**",
+      "./node_modules/@hocuspocus/provider/**",
+      "./node_modules/@hocuspocus/common/**",
+      "./node_modules/@lifeomic/attempt/**",
+    ],
+  },
   transpilePackages: ["@moss/doc-model"],
   // bun은 @moss/doc-model을 web 밖(../shared)을 가리키는 파일 심링크로 설치하고,
   // Turbopack은 그 심링크를 읽지 못한다. 루트를 저장소 최상위로 올리고 소스를 직접 가리킨다.
