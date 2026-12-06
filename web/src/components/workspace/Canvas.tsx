@@ -64,6 +64,12 @@ import {
   storePhoto,
   warnDropLimitExceeded,
 } from "./canvasCapture";
+import {
+  appendImagesToMemo,
+  handleCardCopy,
+  imagePasteTarget,
+  pasteCopiedCards,
+} from "./canvasClipboard";
 
 /** FEAT-home AC-2: 시스템 보드에서 빈 안내로 전환되는 메모 임계치. */
 const SYSTEM_EMPTY_THRESHOLD = 10;
@@ -279,6 +285,13 @@ export function Canvas() {
       if (active?.matches("input, textarea, [contenteditable='true']")) return;
 
       const imageFiles = extractImageFilesFromClipboard(e);
+      // 메모 1장만 고른 채(편집 아님) 이미지를 붙이면 그 메모 끝에 이미지 블록.
+      const memoTarget = imageFiles.length > 0 ? imagePasteTarget() : null;
+      if (memoTarget) {
+        e.preventDefault();
+        void appendImagesToMemo(memoTarget, imageFiles);
+        return;
+      }
       if (imageFiles.length > 0) {
         e.preventDefault();
         void (async () => {
@@ -309,14 +322,29 @@ export function Canvas() {
       }
 
       const text = e.clipboardData?.getData("text/plain") ?? "";
+      // ⌘C로 복사한 카드 그대로면 24px 비켜 복제한다.
+      if (pasteCopiedCards(text)) {
+        e.preventDefault();
+        return;
+      }
       // 주소 하나만 붙여넣으면 링크 메모. 허용 스킴 밖이면 일반 붙여넣기로 떨어뜨린다
       // (1단계 리뷰: javascript: 등 링크 저장형 XSS 차단, blocks.ts 참고).
       if (!isUrlOnly(text.trim()) || !serializeBlock({ type: "link", url: text.trim() })) return;
       e.preventDefault();
       createLinkMemo(text, { centerSize: centerSize() });
     };
+    // ⌘C — 고른 카드의 글을 시스템 클립보드에 쓴다(남은 이미지가 다시 붙지 않게).
+    const onCopy = (e: ClipboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.matches("input, textarea, [contenteditable='true']")) return;
+      handleCardCopy(e);
+    };
     window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
+    window.addEventListener("copy", onCopy);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("copy", onCopy);
+    };
   }, [canvasRect, addPhotoAt]);
 
   /* ─ 캔버스 파일 드롭(FEAT-sticky-redesign n6, spec AC-6·AC-7·§4):

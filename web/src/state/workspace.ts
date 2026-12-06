@@ -732,6 +732,12 @@ interface WorkspaceState {
     /** ref가 없으면 빈 사진 카드 — 카드를 눌러 사진을 고른다(spec/card-faces.md). */
     opts?: { ref: string; mediaType?: string; naturalW?: number; naturalH?: number },
   ) => string;
+  /**
+   * 카드 복제(⌘C → ⌘V). source 카드마다 새 id로 (dx, dy)만큼 비켜 만들고 복제본을 고른다.
+   * 함 카드(kind "board")는 서브 보드를 둘이 가리키게 되므로 건너뛴다. 연결선은 복제하지 않는다.
+   * 소속 판은 복제본 자리로 다시 정한다. 만든 id 목록을 돌려준다.
+   */
+  duplicateCards: (source: readonly Card[], dx: number, dy: number) => string[];
   /** 화면 중앙의 world 좌표에 카드 생성 (단축키 진입). viewport 크기는 인자로 주입. */
   addCardAtViewportCenter: (
     toolId: ToolId,
@@ -3617,6 +3623,37 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return id;
   },
 
+  duplicateCards: (source, dx, dy) => {
+    const frames = get().cards.filter((c) => c.kind === "frame");
+    const now = Date.now();
+    const copies: Card[] = source
+      .filter((c) => c.kind !== "board")
+      .map((c) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { frameId: _frameId, boardRef: _boardRef, ...rest } = c;
+        const copy: Card = { ...rest, id: nextId(), x: c.x + dx, y: c.y + dy, lastVisitedAt: now };
+        if (copy.kind !== "frame") {
+          const owner = findOwningFrame(frames, cardCenter(copy));
+          if (owner) copy.frameId = owner.id;
+        }
+        return copy;
+      });
+    if (copies.length === 0) return [];
+    set((s) => ({
+      cards: [...s.cards, ...copies],
+      selectedIds: copies.map((c) => c.id),
+      selectedConnectionId: null,
+      editingId: null,
+    }));
+    const boardId = get().currentBoardId;
+    for (const card of copies) {
+      const { item } = captureUndoStep(() => persistCard(card, boardId));
+      // 사진·판 배경 파일은 원본과 같이 쓴다 — 생성 단계가 ref를 쥐어 다시 실행이 되살린다.
+      if (item) addFileStep(item, [card.attachmentRef]);
+    }
+    return copies.map((c) => c.id);
+  },
+
   addCardAtViewportCenter: (toolId, viewportSize) => {
     const v = get().viewport;
     const { sx, sy } = viewportCenterScreenPoint(viewportSize);
@@ -5354,6 +5391,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 const CREATING_ACTIONS = [
   "addCardAt",
   "addPhotoAt",
+  "duplicateCards",
   "addFrameAt",
   "addCardAtViewportCenter",
   "addFrameAtViewportCenter",
