@@ -62,7 +62,6 @@ afterEach(async () => {
     templatePickerOpen: false,
     viewport: { x: 0, y: 0, scale: 1 },
     lastToolId: "text",
-    textPlacementArmed: false,
     expandedCardId: null,
   });
   if (originalStorage) {
@@ -112,7 +111,7 @@ describe("FEAT-card-flow · useCardFlowShortcuts", () => {
     expect(useWorkspace.getState().cards.find((c) => c.id === "A")?.title).toBe("회");
   });
 
-  it("P1-2: 선택된 메모에서 T는 배치 모드가 아니라 제목 편집으로 간다", () => {
+  it("P1-2: 선택된 메모에서 T는 텍스트 도구가 아니라 제목 편집으로 간다", () => {
     useWorkspace.setState({
       cards: [makeCard({ id: "A", kind: "text" })],
       selectedIds: ["A"],
@@ -121,7 +120,7 @@ describe("FEAT-card-flow · useCardFlowShortcuts", () => {
     render(<MountBoth />);
 
     fireEvent.keyDown(window, { key: "t", code: "KeyT" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
+    expect(useWorkspace.getState().cards.filter((c) => c.kind === "textbox")).toHaveLength(0);
     expect(useWorkspace.getState().editingId).toBe("A");
     expect(useWorkspace.getState().cards.find((c) => c.id === "A")?.title).toBe("t");
   });

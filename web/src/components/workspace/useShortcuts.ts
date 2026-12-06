@@ -57,18 +57,9 @@ export function useShortcuts(): void {
           if (isModalOpen(store)) return;
           e.preventDefault();
           e.stopImmediatePropagation();
-          if (store.textPlacementArmed) store.disarmTextPlacement();
           createToolAtCenter(tool);
           return;
         }
-      }
-      // 배치 모드 취소 — 캔버스의 Esc(선택 해제·상위 이동)보다 먼저 소비한다.
-      if (e.key === "Escape" && store.textPlacementArmed) {
-        if (isTyping()) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        store.disarmTextPlacement();
-        return;
       }
 
       if (!mod) return;

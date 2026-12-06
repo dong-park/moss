@@ -88,7 +88,6 @@ export function wheelPixels(delta: number, deltaMode: number): number {
   return delta;
 }
 const MARQUEE_THRESHOLD = 4; // px — 박스로 인식할 최소 드래그 거리
-const TEXT_PLACEMENT_DBLCLICK_GUARD_MS = 500; // T 배치 직후 이 시간 안의 dblclick은 무시
 
 interface Marquee {
   startX: number;
@@ -166,9 +165,6 @@ export function Canvas() {
   // const promoteCardToNewBoard = useWorkspace((s) => s.promoteCardToNewBoard);
   const setContent = useWorkspace((s) => s.setContent);
   const setEditing = useWorkspace((s) => s.setEditing);
-  // FEAT-text-tool AC-2: T 배치 모드 — 캔버스 클릭 지점에 textbox를 만든다.
-  const textPlacementArmed = useWorkspace((s) => s.textPlacementArmed);
-  const disarmTextPlacement = useWorkspace((s) => s.disarmTextPlacement);
   // wall-marker n2: 손에 든 마카·천 — 벽 위 포인터 모양 + Esc 내려놓기·⌘Z 되돌리기.
   const heldTool = useWorkspace((s) => s.heldTool);
   const toolHeld = heldTool !== null;
@@ -639,54 +635,14 @@ export function Canvas() {
       el.removeEventListener("mousedown", onMouseDownCapture, true);
   }, [spaceDown, panBy, desktopMode]);
 
-  /** T 배치로 textbox를 만든 시각 — 같은 두 번 누르기가 포스트잇까지 만들지 않게 한다. */
-  const textPlacedAtRef = useRef(0);
-
-  /* ─ FEAT-text-tool AC-2: 배치 모드는 capture 단계에서 잡는다 ─
-   * 카드(메모판 포함)의 onMouseDown이 stopPropagation으로 버블을 막아, 판 위 클릭은
-   * 버블 onMouseDown까지 오지 않는다. 배치 모드일 때만 capture에서 먼저 처리한다.
-   * 판(frame)·빈 영역 위 클릭은 클릭 지점에 textbox를 만들고(판이면 frameId 소속),
-   * 메모·함 카드 위 클릭은 모드만 풀고 그 카드 기본 동작에 양보한다(P1-3). */
-  const onMouseDownCapture = (e: React.MouseEvent) => {
-    if (!textPlacementArmed || e.button !== 0 || spaceDown) return;
-    const target = e.target as HTMLElement;
-    if (target.matches?.("input, textarea, [contenteditable='true']")) return;
-    const cardEl = target.closest<HTMLElement>("[data-card-id]");
-    if (cardEl) {
-      const card = useWorkspace
-        .getState()
-        .cards.find((c) => c.id === cardEl.dataset.cardId);
-      if (!card || card.kind !== "frame") {
-        // 메모·함 등 카드 위 — 배치 대신 모드를 풀고 카드 기본 동작 유지.
-        disarmTextPlacement();
-        return;
-      }
-    } else if (target !== e.currentTarget) {
-      // 캔버스 UI(검색·툴바 등) 위 — 배치 대상이 아니다.
-      return;
-    }
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const v = useWorkspace.getState().viewport;
-    const wx = (e.clientX - rect.left - v.x) / v.scale;
-    const wy = (e.clientY - rect.top - v.y) / v.scale;
-    addCardAt("textbox", wx, wy);
-    textPlacedAtRef.current = Date.now();
-    disarmTextPlacement();
-  };
-
   /* ─ FEAT-first-wall n4: 빈 곳 두 번 누르기 → 그 자리에 기본 노랑 포스트잇 ─
    * 카드·UI 위는 target이 캔버스 바탕이 아니라 걸러진다(마카 모드는 D7: 만들지 않는다).
    * 색은 저장하지 않는다 — 빈 값이 기본 노랑이다. 빈 채로 떠나도 남긴다(D6). */
   const onDoubleClick = (e: React.MouseEvent) => {
     if (e.target !== e.currentTarget) return;
-    if (toolHeld || spaceDown || textPlacementArmed) return;
+    if (toolHeld || spaceDown) return;
     // 펜으로 방금 두 번 찍었다면(D5) 그건 점 두 개지 포스트잇 만들기가 아니다.
     if (Date.now() - (wallInputRef.current?.lastDrawAt() ?? 0) < WALL_DRAW_DBLCLICK_GUARD_MS) return;
-    // 방금 T 배치로 만든 textbox 곁에서 같은 두 번 누르기가 포스트잇을 또 만들지 않는다.
-    if (Date.now() - textPlacedAtRef.current < TEXT_PLACEMENT_DBLCLICK_GUARD_MS) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     e.preventDefault();
@@ -950,9 +906,7 @@ export function Canvas() {
     ? "cursor-grabbing"
     : spaceDown
       ? "cursor-grab"
-      : textPlacementArmed
-        ? "cursor-text"
-        : "cursor-default";
+      : "cursor-default";
 
   return (
     <div
@@ -960,7 +914,6 @@ export function Canvas() {
       data-canvas-root="true"
       data-desktop-mode={desktopMode ? "true" : undefined}
       data-space-pan={spaceDown || undefined}
-      onMouseDownCapture={onMouseDownCapture}
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
@@ -998,7 +951,7 @@ export function Canvas() {
         <WallStrokeLayer
           ref={wallInputRef}
           hostRef={canvasRef}
-          suspended={spaceDown || textPlacementArmed}
+          suspended={spaceDown}
         />
         {visibleCards.map((card) => (
           <DraggableCard key={card.id} card={card} />

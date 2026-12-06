@@ -841,13 +841,6 @@ interface WorkspaceState {
   snapCardId: string | null;
   clearSnapCard: () => void;
   /**
-   * FEAT-text-tool AC-2: T 키 텍스트 배치 모드. 켜지면 캔버스 커서가 바뀌고
-   * 다음 캔버스 클릭에서 textbox를 만든 뒤 한 번만 풀린다(1회성).
-   */
-  textPlacementArmed: boolean;
-  armTextPlacement: () => void;
-  disarmTextPlacement: () => void;
-  /**
    * FEAT-text-tool AC-6: 편집 종료 시 비어 있는 textbox를 휴지통 없이 즉시 삭제.
    * 휴지통·되돌리기를 우회한다(스펙 §2 "되돌리기 대상 아님").
    */
@@ -4217,13 +4210,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   snapCardId: null,
   clearSnapCard: () => set({ snapCardId: null }),
 
-  textPlacementArmed: false,
-  armTextPlacement: () => {
-    // 마카·천·글 편집·벽 획 묶음과 상호배타 — 진입은 enterMode(W8) 한 곳이 정한다.
-    set(enterMode({ enter: "textPlacement" }, get()));
-  },
-  disarmTextPlacement: () => set({ textPlacementArmed: false }),
-
   hardDeleteNote: (id) => {
     // FEAT-text-tool AC-6: 휴지통·되돌리기 우회 삭제. 빈 textbox 전용이라
     // 다른 kind가 이 경로로 들어오면 지우지 않는다(휴지통 경로를 써야 한다).
@@ -5448,7 +5434,7 @@ const UNTRACKED_ACTIONS = {
 }
 
 /* cmd-z-undo n3: 펜 묶음은 penMode 상태를 따른다. setPenMode만이 아니라
- * armTextPlacement처럼 penMode를 바로 끄는 길도 덮으려고 액션이 아니라 구독으로 건다. */
+ * 다른 진입 액션처럼 penMode를 바로 끄는 길도 덮으려고 액션이 아니라 구독으로 건다. */
 useWorkspace.subscribe((s, prev) => {
   if (s.penMode === prev.penMode) return;
   if (s.penMode) {

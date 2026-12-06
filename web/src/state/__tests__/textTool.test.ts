@@ -41,7 +41,6 @@ afterEach(async () => {
     cards: [],
     selectedIds: [],
     editingId: null,
-    textPlacementArmed: false,
     boards: [],
     currentBoardId: SYSTEM_BOARD_ID,
     viewportByBoard: {},
@@ -98,14 +97,6 @@ describe("FEAT-text-tool: textbox 생성·스토어", () => {
     const id = useWorkspace.getState().addCardAt("textbox", 40, 40);
     const card = useWorkspace.getState().cards.find((c) => c.id === id);
     expect(card?.frameId).toBe(frameId);
-  });
-
-  it("T 배치 모드 — arm/disarm (AC-2)", () => {
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
-    useWorkspace.getState().armTextPlacement();
-    expect(useWorkspace.getState().textPlacementArmed).toBe(true);
-    useWorkspace.getState().disarmTextPlacement();
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
   });
 
   it("setTextStyle — 크기·색 변경 후 새로고침 유지 (AC-5)", async () => {

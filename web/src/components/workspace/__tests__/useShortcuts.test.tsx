@@ -37,7 +37,6 @@ afterEach(async () => {
     editingId: null,
     pendingAIGate: null,
     lastToolId: "text",
-    textPlacementArmed: false,
     expandedCardId: null,
   });
   if (originalStorage) {
@@ -151,7 +150,6 @@ describe("moss/110: 도크 도구 글자 키", () => {
       expect(r.last.kind, code).toBe(kind);
       if (content !== undefined) expect(r.last.content ?? "", code).toBe(content);
     }
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
     const evt = press({ key: "b", code: "KeyB" });
     expect(evt.defaultPrevented).toBe(true);
     expect(createBoard).toHaveBeenCalledTimes(1);
@@ -270,12 +268,5 @@ describe("moss/110: 도크 도구 글자 키", () => {
     await new Promise((r) => setTimeout(r, 5));
     expect(useWorkspace.getState().cards.length).toBe(before);
     expect(createBoard).not.toHaveBeenCalled();
-  });
-
-  it("Esc 는 남아 있는 텍스트 배치 모드를 끈다", () => {
-    useWorkspace.setState({ textPlacementArmed: true });
-    render(<Mount />);
-    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
   });
 });

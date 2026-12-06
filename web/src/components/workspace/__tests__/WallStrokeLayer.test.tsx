@@ -48,7 +48,6 @@ beforeEach(async () => {
     lastMarkerColor: "black",
     markerUndoStack: [],
     markerRedoStack: [],
-    textPlacementArmed: false,
     viewport: { x: 0, y: 0, scale: 1 },
   });
 });
