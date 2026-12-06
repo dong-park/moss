@@ -31,10 +31,10 @@ it.each([
   { kind: "text", content: "- [ ] one" },
   { kind: "text", content: serializeBlock({ type: "link", url: "https://example.com", title: "title" })! },
   { kind: "textbox", content: "words" },
-] as const)("$kind $content uses a single right width handle in mobile mode", (overrides) => {
+] as const)("$kind $content uses a single free-size corner handle in mobile mode", (overrides) => {
   const c: Card = { id: "a", x: 0, y: 0, width: 240, ...overrides };
   const { container } = render(<ResizeHandles card={c} measuredHeight={80} mobile />);
-  expect([...container.querySelectorAll<HTMLElement>("[data-resize-handle]")].map((h) => h.dataset.resizeHandle)).toEqual(["e"]);
+  expect([...container.querySelectorAll<HTMLElement>("[data-resize-handle]")].map((h) => h.dataset.resizeHandle)).toEqual(["se"]);
 });
 it.each(["touch", "mouse"])("%s pointer events resize once; compatibility mousedown cannot restart the action", async (pointerType) => {
   const b = await bootBoard();

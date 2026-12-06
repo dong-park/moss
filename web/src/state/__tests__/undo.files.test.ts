@@ -315,7 +315,7 @@ describe("T16 지운 판을 되돌리면 판, 멤버 소속, 배경 사진이 �
     const v = await bootBoard("V");
     spyPurge();
     const f = frameWith(A);
-    ws().resizeFrame(f, { width: 1000, height: 1000, baseWidth: 1000 });
+    ws().resizeFrame(f, { width: 1000, height: 1000 });
     const m1 = addMemo(100, 100);
     const m2 = addMemo(500, 100);
     ws().resolveMembership([m1, m2]);

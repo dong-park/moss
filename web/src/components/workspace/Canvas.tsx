@@ -88,6 +88,19 @@ export function wheelPixels(delta: number, deltaMode: number): number {
   if (deltaMode === 2) return delta * (typeof window === "undefined" ? 800 : window.innerHeight);
   return delta;
 }
+
+/** 높이를 정한 카드 안에서, 휠 방향으로 아직 더 스크롤할 칸이 있는가. */
+export function canScrollInFixedCard(target: EventTarget | null, deltaY: number): boolean {
+  if (!(target instanceof Element) || deltaY === 0) return false;
+  const card = target.closest("[data-fixed-height]");
+  for (let el: Element | null = target; el && card && card.contains(el); el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if (overflowY !== "auto" && overflowY !== "scroll") continue;
+    const room = deltaY > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+    if (room > 0) return true;
+  }
+  return false;
+}
 const MARQUEE_THRESHOLD = 4; // px — 박스로 인식할 최소 드래그 거리
 
 interface Marquee {
@@ -559,9 +572,9 @@ export function Canvas() {
         }
         return;
       }
-      e.preventDefault();
       // spec 030: 오므리기(트랙패드 핀치는 ctrlKey=true)와 ⌘+휠만 확대·축소.
       if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
         const rect = el.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
@@ -569,6 +582,9 @@ export function Canvas() {
         zoomAt(factor, sx, sy);
         return;
       }
+      // 높이를 정한 카드의 넘친 글은 그 칸이 스크롤한다 — 더 갈 수 없을 때만 판을 옮긴다.
+      if (canScrollInFixedCard(e.target, e.deltaY)) return;
+      e.preventDefault();
       // 두 손가락 쓸기·마우스 휠은 판 이동 — 트랙패드와 마우스를 가르지 않는다(주인 결정).
       // 쓸어 올리면(deltaY>0) 판 아래쪽이 보이게 판을 위로 옮긴다. 배율은 그대로.
       panBy(-wheelPixels(e.deltaX, e.deltaMode), -wheelPixels(e.deltaY, e.deltaMode));

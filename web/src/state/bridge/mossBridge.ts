@@ -465,8 +465,8 @@ export async function dispatchOp(
       }
       if (moves) {
         const w = width ?? note.width;
-        // 메모(text)는 정사각형 — 폭을 바꾸면 높이도 같이 맞춘다.
-        const h = note.kind === "text" && width !== undefined ? width : (height ?? note.height);
+        // 메모(text)는 정사각형 — 폭을 바꾸면 높이도 같이 맞춘다. 높이를 정한 메모(fixedHeight)는 그대로 둔다.
+        const h = note.kind === "text" && width !== undefined && !note.fixedHeight ? width : (height ?? note.height);
         const saved = await useStorage.getState().saveNote({
           id,
           ...(x !== undefined ? { x } : {}),

@@ -311,7 +311,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     [card.kind, card.content],
   );
   // T(textbox)도 높이를 저장하지 않는 auto-grow다. 흰 카드 앞면은 저장된 height를 그리는 데 쓰지 않는다.
-  const cardHeight = faceCard ? undefined : card.kind === "text" ? card.width : card.height;
+  // 손잡이로 높이를 정한 메모·텍스트(fixedHeight)만 저장된 height를 그린다 — 넘친 글은 칸 안에서 스크롤된다.
+  const fixedHeight = card.fixedHeight === true && card.height !== undefined && (card.kind === "text" || card.kind === "textbox");
+  const cardHeight = fixedHeight ? card.height : faceCard ? undefined : card.kind === "text" ? card.width : card.height;
   const setFaceHeight = useWorkspace((s) => s.setFaceHeight);
   useLayoutEffect(() => {
     if (cardHeight !== undefined) return; // 명시 높이 있으면 측정 불필요
@@ -1100,6 +1102,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         if (ws.hoveredCardId === card.id) ws.setHoveredCard(null);
       }}
       data-card-id={card.id}
+      data-fixed-height={fixedHeight ? "true" : undefined}
       className={[
         "group absolute select-none",
         toolHeld

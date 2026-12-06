@@ -8,24 +8,35 @@ import { memoFace } from "./cards/text/face";
 
 export type ResizeDirection = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 type Dimensions = { width: number; height?: number };
-type Resize = Dimensions & { x?: number; y?: number; baseWidth?: number };
+/** fixHeight: 손잡이로 바꾼 크기 — 메모·텍스트가 폭과 높이를 따로 갖는다. */
+type Resize = Dimensions & { x?: number; y?: number; fixHeight?: boolean };
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
 export function isAutoHeightCard(card: Card): boolean {
+  if (card.fixedHeight) return false;
   return card.kind === "textbox" || (card.kind === "text" && memoFace(card.content).t !== "paper");
+}
+
+/** 손잡이로 폭과 높이를 따로 바꾸는 카드 — 메모와 텍스트. 인덱스 메모는 책갈피 높이라 뺀다. */
+export function isFreeSizeCard(card: Card): boolean {
+  return card.kind === "textbox" || (card.kind === "text" && memoFace(card.content).t !== "index");
 }
 
 /** The same finite, clamp and shape rules serve pointer drags and discrete controls. */
 function dimensions(card: Card, next: Resize): Dimensions | undefined {
   if (!Number.isFinite(next.width) || (next.height !== undefined && !Number.isFinite(next.height))) return;
   if (card.kind === "frame") {
-    const width = clampFrameWidth(next.baseWidth ?? card.width, next.width);
+    const width = clampFrameWidth(next.width);
     const bg = card.attachmentRef ? normalizeFrameBg(readFrameContent(card.content).bg) : undefined;
     return {
       width,
-      height: bg ? clamp(Math.round(width * bg.h / bg.w), FRAME_MIN_HEIGHT, CARD_MAX_HEIGHT)
-        : clamp(next.height ?? card.height ?? FRAME_MIN_HEIGHT, FRAME_MIN_HEIGHT, CARD_MAX_HEIGHT),
+      height: Math.max(FRAME_MIN_HEIGHT, bg ? Math.round(width * bg.h / bg.w) : next.height ?? card.height ?? FRAME_MIN_HEIGHT),
     };
+  }
+  if ((next.fixHeight || card.fixedHeight) && isFreeSizeCard(card)) {
+    const height = next.height ?? card.height;
+    if (height === undefined) return;
+    return { width: clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH), height: clamp(height, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT) };
   }
   if (isAutoHeightCard(card)) return { width: clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH) };
   const ratio = card.kind === "photo" && card.height && card.height > 0
@@ -60,8 +71,8 @@ export function applyCardResize(id: string, next: Resize): boolean {
   const y = next.y ?? card.y;
   if (size.width === card.width && (size.height === undefined || size.height === card.height) && x === card.x && y === card.y) return false;
   if (card.kind === "frame") {
-    state.resizeFrame(id, { ...size, height: size.height!, x, y, baseWidth: next.baseWidth });
-  } else if (card.kind === "textbox") {
+    state.resizeFrame(id, { ...size, height: size.height!, x, y });
+  } else if (card.kind === "textbox" && !next.fixHeight && !card.fixedHeight) {
     if (size.width !== card.width) state.setTextWidth(id, size.width);
     if (x !== card.x || y !== card.y) {
       state.moveCard(id, x, y);
@@ -69,7 +80,7 @@ export function applyCardResize(id: string, next: Resize): boolean {
     }
   } else {
     // Auto-height faces keep the current measured height; their content measures again after width changes.
-    state.resizeCard(id, { width: size.width, height: size.height ?? card.height ?? CARD_MIN_HEIGHT, x, y });
+    state.resizeCard(id, { width: size.width, height: size.height ?? card.height ?? CARD_MIN_HEIGHT, x, y, fixHeight: next.fixHeight });
   }
   return true;
 }
@@ -97,6 +108,7 @@ export function resizeCardDimensions(id: string, next: Dimensions): Dimensions |
 
 /** Opposite edges stay anchored to the drag-start geometry, including at clamp limits. */
 export function resizeFromHandle(card: Card, measuredHeight: number, dir: ResizeDirection, dx: number, dy: number): Resize {
+  if (isFreeSizeCard(card)) return freeResize(card, measuredHeight, dir, dx, dy);
   const autoHeight = isAutoHeightCard(card);
   const height = card.kind === "text" && !autoHeight ? card.width : (card.height ?? measuredHeight);
   let width = dir.includes("w") ? card.width - dx : card.width + dx;
@@ -109,12 +121,27 @@ export function resizeFromHandle(card: Card, measuredHeight: number, dir: Resize
     const ratio = card.kind === "photo" && card.height ? card.width / card.height : aspectForKind(card.kind);
     width = (height + (dir === "s" ? dy : -dy)) * ratio;
   }
-  const size = dimensions(card, { width, height: nextHeight, baseWidth: card.width });
+  const size = dimensions(card, { width, height: nextHeight });
   if (!size) return { width: NaN };
   return {
     ...size,
     x: card.x + (dir.includes("w") ? card.width - size.width : 0),
     y: card.y + (!autoHeight && dir.includes("n") ? height - size.height! : 0),
-    baseWidth: card.width,
+  };
+}
+
+/** 메모·텍스트: 변마다 그 축만 바꾸고, 어느 변을 끌어도 높이를 고정한다. */
+function freeResize(card: Card, measuredHeight: number, dir: ResizeDirection, dx: number, dy: number): Resize {
+  const height = card.fixedHeight && card.height !== undefined ? card.height
+    : isAutoHeightCard(card) ? measuredHeight : card.width;
+  const width = card.width + (dir.includes("e") ? dx : dir.includes("w") ? -dx : 0);
+  const nextHeight = height + (dir.includes("s") ? dy : dir.includes("n") ? -dy : 0);
+  const size = dimensions(card, { width, height: nextHeight, fixHeight: true });
+  if (!size) return { width: NaN };
+  return {
+    ...size,
+    x: card.x + (dir.includes("w") ? card.width - size.width : 0),
+    y: card.y + (dir.includes("n") ? height - size.height! : 0),
+    fixHeight: true,
   };
 }
