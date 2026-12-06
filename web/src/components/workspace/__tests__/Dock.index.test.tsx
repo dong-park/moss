@@ -8,7 +8,7 @@ import { INDEX_CONTENT, INDEX_HEIGHT, INDEX_WIDTH } from "@/state/indexContent";
 import { useStorage } from "@/state/storage";
 import { resetDB } from "@/state/db/schema";
 
-/* moss/070 — 도크 인덱스 버튼과 ⌘8. */
+/* moss/070 — 도크 인덱스 버튼과 글자 키 I(main moss/110 이 ⌘숫자를 글자 키로 바꿔 ⌘8 대신 I). */
 
 let originalStorage: PropertyDescriptor | undefined;
 
@@ -74,12 +74,11 @@ function expectFreshIndex() {
 }
 
 describe("도크 인덱스", () => {
-  it("도크에 텍스트와 폴더 사이에 인덱스 버튼이 있고 이름표 단축키는 ⌘8이다", () => {
+  it("도크에 텍스트와 폴더 사이에 인덱스 버튼이 있고 이름표 단축키는 I다", () => {
     renderDock();
     const ids = [...document.querySelectorAll<HTMLElement>("button[data-dock-id]")].map((b) => b.dataset.dockId);
     expect(ids.slice(ids.indexOf("textbox"), ids.indexOf("board") + 1)).toEqual(["textbox", "index", "board"]);
-    // 맥은 Meta+8, 그 밖(jsdom 포함)은 Control+8.
-    expect(screen.getByLabelText("인덱스").getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+8$/);
+    expect(screen.getByLabelText("인덱스").getAttribute("aria-keyshortcuts")).toBe("I");
   });
 
   it("누르면 화면 가운데에 130×34 인덱스 메모지를 만들고 제목 입력 상태로 둔다", () => {
@@ -88,17 +87,17 @@ describe("도크 인덱스", () => {
     expectFreshIndex();
   });
 
-  it("⌘8이 인덱스 메모지를 만들고 ⌘1~7은 그대로다", () => {
+  it("글자 키 I(한글 자판 ㅑ도 같은 자리)가 인덱스 메모지를 만들고 M은 그대로 메모다", () => {
     renderDock();
     const before = useWorkspace.getState().cards.length;
-    const evt = new KeyboardEvent("keydown", { key: "8", code: "Digit8", metaKey: true, bubbles: true, cancelable: true });
+    const evt = new KeyboardEvent("keydown", { key: "ㅑ", code: "KeyI", bubbles: true, cancelable: true });
     window.dispatchEvent(evt);
     expect(evt.defaultPrevented).toBe(true);
     expect(useWorkspace.getState().cards.length).toBe(before + 1);
     expectFreshIndex();
 
-    useWorkspace.setState({ editingId: null });
-    fireEvent.keyDown(window, { key: "1", code: "Digit1", metaKey: true });
+    useWorkspace.setState({ editingId: null, selectedIds: [] });
+    fireEvent.keyDown(window, { key: "m", code: "KeyM" });
     expect(lastCard()?.content).toBe("");
   });
 });

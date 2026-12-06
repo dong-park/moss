@@ -28,7 +28,6 @@ const RESET = {
   lastMarkerColor: "black" as const,
   markerUndoStack: [],
   markerRedoStack: [],
-  textPlacementArmed: false,
   viewport: { x: 0, y: 0, scale: 1 },
 };
 

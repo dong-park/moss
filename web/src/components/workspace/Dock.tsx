@@ -7,7 +7,7 @@ import { useTouchControls } from "./useTouchControls";
 import { useMobileCanvas, linkUrl } from "./mobileCanvas";
 import { MobileCardControls } from "./MobileCardControls";
 import styles from "./canvasControls.module.css";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   motion,
   useMotionValue,
@@ -31,7 +31,7 @@ import {
   createDockOnly,
   createToolAtCenter,
   isDockOnly,
-  shortcutDigitOf,
+  shortcutLetterOf,
   type DockToolId,
 } from "./dockTools";
 import { MarkerTray } from "./MarkerTray";
@@ -93,7 +93,7 @@ const DOCK_ITEMS: DockItem[] = [
   { toolId: "linkMemo", icon: "/icons/dock/mac/link.svg", labelKey: "workspace.tool.link", draggable: true },
   { toolId: "photo", icon: "/icons/dock/mac/photo.svg", labelKey: "workspace.tool.photo", draggable: true },
   { toolId: "textbox", icon: "/icons/dock/mac/text.svg", labelKey: "workspace.tool.textbox", draggable: true },
-  // moss/070: 인덱스 메모지 — 판을 구역으로 나누는 책갈피 색 메모지. ⌘8.
+  // moss/070: 인덱스 메모지 — 판을 구역으로 나누는 책갈피 색 메모지. 글자 키 I.
   { toolId: "index", icon: "/icons/dock/mac/index.svg", labelKey: "workspace.tool.index", draggable: true },
   { toolId: "board", icon: "/icons/dock/mac/folder.svg", labelKey: "workspace.tool.board", draggable: true },
   { toolId: "signals", icon: "/icons/sidebar/signals-v2.png", labelKey: "signals.sidebar.label", draggable: false },
@@ -116,22 +116,9 @@ export function magnifiedSize(distance: number): number {
   return base + (hover - base) * tt;
 }
 
-const noSubscribe = () => () => {};
-/** 맥은 ⌘, 그 밖은 Ctrl+. 서버 렌더는 ⌘로 맞춘다. */
-function clientModKey(): string {
-  const platform = navigator.platform || navigator.userAgent;
-  return /Mac|iPhone|iPad|iPod/i.test(platform) ? "⌘" : "Ctrl+";
-}
-
-/** 도구의 단축키 표기 — ⌘1~8 대상이 아니면 undefined. */
-function shortcutText(id: DockToolId, modKey: string): string | undefined {
-  const digit = shortcutDigitOf(id);
-  return digit === null ? undefined : `${modKey}${digit}`;
-}
-
-/** "⌘3" → "Meta+3", "Ctrl+3" → "Control+3" (aria-keyshortcuts 꼴). */
-function keyshortcutsOf(shortcut: string): string {
-  return shortcut.startsWith("⌘") ? `Meta+${shortcut.slice(1)}` : `Control+${shortcut.slice(5)}`;
+/** 도구의 단축키 표기 — 글자 키 하나("M"). 배정이 없으면 undefined. moss/110 */
+function shortcutText(id: DockToolId): string | undefined {
+  return shortcutLetterOf(id) ?? undefined;
 }
 
 type Centers = Partial<Record<DockToolId, number>>;
@@ -183,7 +170,6 @@ export function Dock({
   // 이름표를 보여줄 아이콘 — 바뀔 때만 setState(렌더). 크기는 아래 MotionValue가 맡는다.
   const [hoveredId, setHoveredId] = useState<DockToolId | null>(null);
   // spec 030: 이름표 옆 단축키 표기. 맥은 ⌘, 그 밖은 Ctrl+. 하이드레이션은 ⌘로 맞추고 마운트 뒤 반영한다.
-  const modKey = useSyncExternalStore(noSubscribe, clientModKey, () => "⌘");
   const hoveredRef = useRef<DockToolId | null>(null);
   /** 커서 x(화면 좌표). 독 밖·확대 꺼짐이면 Infinity → 모든 아이콘 기본 크기. */
   const mouseX = useMotionValue(Infinity);
@@ -489,7 +475,7 @@ export function Dock({
           centers={centers}
           registerSize={registerSize}
           showLabel={compact || hoveredId === item.toolId}
-          shortcut={compact ? undefined : shortcutText(item.toolId, modKey)}
+          shortcut={compact ? undefined : shortcutText(item.toolId)}
           description={t(`reviewCanvas.descriptions.${item.toolId}`)}
           reducedMotion={reducedMotion}
           onDragStart={(screenX, screenY) =>
@@ -603,7 +589,7 @@ function DockButton({
   registerSize: (id: DockToolId, mv: MotionValue<number> | null) => void;
   showLabel: boolean;
   description?: string;
-  /** 이름표 옆에 보일 단축키(예: "⌘1"). 없으면 이름만. */
+  /** 이름표 옆에 보일 단축키(예: "T"). 없으면 이름만. */
   shortcut?: string;
   reducedMotion: boolean;
   pressed?: boolean;
@@ -705,7 +691,7 @@ function DockButton({
       onBlur={() => setFocused(false)}
       title={[shortcut ? `${label} ${shortcut}` : label, description].filter(Boolean).join(" · ")}
       aria-label={label}
-      aria-keyshortcuts={shortcut ? keyshortcutsOf(shortcut) : undefined}
+      aria-keyshortcuts={shortcut}
       aria-pressed={pressed}
       className={[
         "group relative flex flex-col items-center justify-center outline-none focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-accent-blue",

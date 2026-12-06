@@ -1,9 +1,10 @@
 /**
- * 도크 도구 생성 — 도크 버튼 클릭과 ⌘1~8 단축키가 같은 길로 카드를 만든다.
+ * 도크 도구 생성 — 도크 버튼 클릭과 글자 키 단축키가 같은 길로 카드를 만든다.
  *
- * spec 030(트랙패드·단축키): ⌘1 메모 · ⌘2 할 일 · ⌘3 링크 · ⌘4 사진 · ⌘5 텍스트 ·
- * ⌘6 메모판(보드) · ⌘7 파일함(폴더). 사진은 도크 사진 버튼처럼 빈 사진 카드를 놓는다.
- * moss/070: ⌘8 인덱스 메모지. ⌘1~7 자리는 그대로 두고 뒤에 붙인다.
+ * moss/110: 수식키 없는 글자 키 하나(Figma·Miro 관례). ⌘1~7은 Chrome 맥이 탭 전환에 써서
+ * 페이지에 오지 않는다. M 메모 · D 할 일 · L 링크 · P 사진 · T 텍스트 · F 메모판 · B 파일함.
+ * 사진은 도크 사진 버튼처럼 빈 사진 카드를 놓는다.
+ * moss/070: I 인덱스 메모지(스펙의 ⌘8은 ⌘1~7과 같은 까닭으로 Chrome 맥에서 페이지에 오지 않아 글자 키로 옮겼다).
  */
 import { PHOTO_DEFAULT_WIDTH, runAsUserAction, useWorkspace, type ToolId } from "@/state/workspace";
 import { EMPTY_LINK_CONTENT } from "./linkMemo";
@@ -17,22 +18,35 @@ export const DOCK_ONLY: readonly DockOnlyId[] = ["todo", "linkMemo", "photo", "i
 export const isDockOnly = (id: DockToolId): id is DockOnlyId =>
   (DOCK_ONLY as readonly string[]).includes(id);
 
-/** ⌘1~8 순서. 인덱스 0 = ⌘1. */
-export const SHORTCUT_TOOLS = [
-  "text",
-  "todo",
-  "linkMemo",
-  "photo",
-  "textbox",
-  "frame",
-  "board",
-  "index",
-] as const satisfies readonly DockToolId[];
+/**
+ * 도구 → 자판 위치(`KeyboardEvent.code`). 한글 자판에서도 같은 자리를 누르면 같은 도구다.
+ * 배정: 영어 이름 첫 글자(Memo·to-Do·Link·Photo·Text·Frame·Board·Index). T·F는 Figma 와 같다.
+ * 이미 쓰는 수식키 없는 키(Space 이동·Delete·Esc·Tab)와 겹치지 않는다.
+ * 겹치는 것: ⌘B·⌘F·⌘P 등은 수식키가 있어 다른 훅 몫이다.
+ */
+export const TOOL_KEYS = {
+  text: "KeyM",
+  todo: "KeyD",
+  linkMemo: "KeyL",
+  photo: "KeyP",
+  textbox: "KeyT",
+  frame: "KeyF",
+  board: "KeyB",
+  index: "KeyI",
+} as const satisfies Partial<Record<DockToolId, string>>;
 
-/** 도구의 단축키 숫자(1~8). 없으면 null. */
-export function shortcutDigitOf(id: DockToolId): number | null {
-  const i = (SHORTCUT_TOOLS as readonly DockToolId[]).indexOf(id);
-  return i < 0 ? null : i + 1;
+type KeyedTool = keyof typeof TOOL_KEYS;
+
+/** 도구의 단축키 글자("M"). 없으면 null. */
+export function shortcutLetterOf(id: DockToolId): string | null {
+  const code = (TOOL_KEYS as Partial<Record<DockToolId, string>>)[id];
+  return code ? code.slice(3) : null;
+}
+
+/** 자판 위치 → 도구. 배정이 없으면 null. */
+export function toolForCode(code: string): KeyedTool | null {
+  for (const [id, c] of Object.entries(TOOL_KEYS)) if (c === code) return id as KeyedTool;
+  return null;
 }
 
 export interface CreateOptions {

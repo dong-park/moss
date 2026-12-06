@@ -148,12 +148,6 @@ describe("손에 든 도구 — 상태 전이", () => {
     useWorkspace.getState().setMarkerWidth("huge" as never);
     expect(useWorkspace.getState().markerWidth).toBe("thin");
   });
-
-  it("텍스트 배치 모드를 켜면 든 마카를 내려놓는다", () => {
-    useWorkspace.getState().holdMarker("blue");
-    useWorkspace.getState().armTextPlacement();
-    expect(useWorkspace.getState().heldTool).toBeNull();
-  });
 });
 
 describe("drawingToolFor — 입력 장치별 그릴 도구 (D5=A)", () => {
