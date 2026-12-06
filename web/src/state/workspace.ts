@@ -258,6 +258,10 @@ export interface Card {
   color?: string;
   /** FEAT-text-tool: textbox 글자 크기. 없으면 "m". */
   textSize?: TextSize;
+  /** textbox 글자 크기 px(8~120). 있으면 textSize보다 먼저 쓴다. */
+  textSizePx?: number;
+  /** textbox 칸의 최소 높이. 새 텍스트는 130으로 시작하고 넘치면 높이만 는다. */
+  minHeight?: number;
   /**
    * FEAT-text-tool: textbox 폭 모드. true(기본)면 width는 측정값 캐시,
    * false면 사용자 고정 폭. 다른 kind에는 의미 없다.
@@ -480,11 +484,35 @@ export const TEXT_SIZE_PX: Record<TextSize, number> = {
 /** textbox 기본 글자 크기. */
 export const TEXT_DEFAULT_SIZE: TextSize = "m";
 
-/**
- * FEAT-text-tool: textbox 생성 시 자동 폭의 시작 폭. 내용이 없을 때 커서가 설
- * 최소 자리 — 편집하며 측정 폭으로 늘어난다. 고정 폭 핸들의 하한은 CARD_MIN_WIDTH.
- */
-export const TEXTBOX_DEFAULT_WIDTH = 60;
+/** textbox 글자 크기 px 입력 범위. */
+export const TEXT_PX_MIN = 8;
+export const TEXT_PX_MAX = 120;
+
+/** px 입력을 정수로 반올림해 8~120에 맞춘다. 숫자가 아니면 undefined. */
+export function clampTextPx(px: number): number | undefined {
+  if (!Number.isFinite(px)) return undefined;
+  return Math.min(TEXT_PX_MAX, Math.max(TEXT_PX_MIN, Math.round(px)));
+}
+
+/** px에 가장 가까운 단계 — 옛 클라이언트가 textSize만 읽어도 비슷하게 보이게. */
+export function nearestTextSize(px: number): TextSize {
+  let best: TextSize = "m";
+  for (const size of Object.keys(TEXT_SIZE_PX) as TextSize[]) {
+    if (Math.abs(TEXT_SIZE_PX[size] - px) < Math.abs(TEXT_SIZE_PX[best] - px)) best = size;
+  }
+  return best;
+}
+
+/** textbox가 그릴 글자 px. textSizePx가 먼저, 없으면 옛 textSize 단계. */
+export function textboxFontPx(card: { textSize?: TextSize; textSizePx?: number }): number {
+  const px = card.textSizePx === undefined ? undefined : clampTextPx(card.textSizePx);
+  return px ?? TEXT_SIZE_PX[card.textSize ?? TEXT_DEFAULT_SIZE];
+}
+
+/** 도크에서 새로 만드는 텍스트 칸 — 고정 폭 220, 최소 높이 130(시안 값). */
+export const TEXTBOX_NEW_WIDTH = 220;
+export const TEXTBOX_NEW_HEIGHT = 130;
+
 
 /**
  * textbox 자동 폭의 하한(px) — 한 글자만 있어도 담기는 작은 값. 짧은 라벨을
@@ -811,12 +839,18 @@ interface WorkspaceState {
 
   /* ─────────── FEAT-text-tool: 평문 텍스트(textbox) ─────────── */
   /** textbox 글자 크기·색 변경. 지정한 항목만 갱신한다(AC-5). */
-  setTextStyle: (id: string, style: { textSize?: TextSize; color?: string }) => void;
+  /** textSize를 고르면 그 단계 px로, textSizePx를 주면 8~120으로 맞춰 저장한다. */
+  setTextStyle: (id: string, style: { textSize?: TextSize; textSizePx?: number; color?: string }) => void;
   /**
    * 메모(kind "text") 색을 바꾼다 (spec/memo-color.md). null이면 기본 노랑으로 되돌린다.
    * 메모가 아닌 카드와 이미 그 색인 메모는 건드리지 않는다.
    */
   setMemoColor: (ids: string[], color: MemoColor | null) => void;
+  /**
+   * 040: 고른 카드(2장 이상)를 한 변에 맞춘다. 기록 1단계 — ⌘Z 한 번에 모두 돌아간다.
+   * 판을 옮기면 고르지 않은 멤버도 같은 만큼 따라간다(moveSelectedBy와 같다).
+   */
+  alignSelected: (edge: AlignEdge) => void;
   /** 카드 기울기를 저장한다(도, ±10으로 자른다). 0이면 id 해시 각도로 돌아간다. 메모판은 기울이지 않는다. */
   setCardRotation: (id: string, deg: number) => void;
   /**
@@ -1187,7 +1221,7 @@ export function widthForKind(kind: CardKind): number {
       return FRAME_DEFAULT_WIDTH;
     // FEAT-text-tool: 자동 폭 시작 폭 — 내용이 없을 때의 최소 자리.
     case "textbox":
-      return TEXTBOX_DEFAULT_WIDTH;
+      return TEXTBOX_NEW_WIDTH;
     // FEAT-photo-card: 새 사진 카드 폭(spec 성공 기준 3). 높이는 원본 비율로 계산.
     case "photo":
       return PHOTO_DEFAULT_WIDTH;
@@ -1403,6 +1437,8 @@ function decodeNoteToCard(note: Note): Card {
     // FEAT-text-tool: textbox 색·크기·폭 모드. 다른 kind는 이 칸을 쓰지 않는다.
     color: note.color,
     textSize: note.textSize,
+    textSizePx: note.textSizePx,
+    minHeight: note.minHeight,
     autoWidth: note.autoWidth,
     attachmentRef: note.attachmentRef,
     mediaType: note.mediaType,
@@ -1441,6 +1477,40 @@ export function pruneEmptyTextboxes(cards: Card[]): {
     return true;
   });
   return { cards: kept, removedIds };
+}
+
+/** 040: 정렬 막대의 네 변. 가운데 맞춤과 간격 고르기는 범위 밖이다. */
+export type AlignEdge = "left" | "right" | "top" | "bottom";
+
+/** 정렬에 쓰는 카드 높이. 미측정이면 판 소속 판정과 같은 근사값. */
+export function alignHeight(card: Card): number {
+  return card.height ?? FRAME_MEMBERSHIP_DEFAULT_HEIGHT;
+}
+
+/**
+ * 040: 카드들을 한 변에 맞춘 새 좌표. 왼쪽은 가장 왼쪽 x, 오른쪽은 가장 오른쪽 끝,
+ * 위는 가장 위 y, 아래는 가장 아래 끝에 맞춘다. 다른 축은 그대로 둔다. 2장 미만이면 그대로.
+ */
+export function alignCards(cards: Card[], edge: AlignEdge): Card[] {
+  if (cards.length < 2) return cards;
+  switch (edge) {
+    case "left": {
+      const x = Math.min(...cards.map((c) => c.x));
+      return cards.map((c) => (c.x === x ? c : { ...c, x }));
+    }
+    case "right": {
+      const r = Math.max(...cards.map((c) => c.x + c.width));
+      return cards.map((c) => (c.x + c.width === r ? c : { ...c, x: r - c.width }));
+    }
+    case "top": {
+      const y = Math.min(...cards.map((c) => c.y));
+      return cards.map((c) => (c.y === y ? c : { ...c, y }));
+    }
+    case "bottom": {
+      const b = Math.max(...cards.map((c) => c.y + alignHeight(c)));
+      return cards.map((c) => (c.y + alignHeight(c) === b ? c : { ...c, y: b - alignHeight(c) }));
+    }
+  }
 }
 
 /** 카드의 중심점(world 좌표). height 미지정이면 보수적 기본값으로 근사. */
@@ -1558,6 +1628,8 @@ function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
     // mergeNote 스프레드가 기존 값을 지우므로 정의된 항목만 싣는다.
     ...(card.color !== undefined ? { color: card.color } : {}),
     ...(card.textSize !== undefined ? { textSize: card.textSize } : {}),
+    ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
+    ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
     attachmentRef: card.attachmentRef,
     mediaType: card.mediaType,
@@ -1662,6 +1734,8 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
     // FEAT-text-tool: textbox 색·크기·폭 모드도 공유 필드다. 없으면 싣지 않는다.
     ...(card.color !== undefined ? { color: card.color } : {}),
     ...(card.textSize !== undefined ? { textSize: card.textSize } : {}),
+    ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
+    ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
     attachmentRef: card.attachmentRef,
     mediaType: card.mediaType,
@@ -3550,7 +3624,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       lastVisitedAt: Date.now(),
       // FEAT-text-tool §6: AI 파이프라인 대상 제외(주석이라서) + 자동 폭 + 기본 크기.
       ...(isTextbox
-        ? { aiOptOut: true, autoWidth: true, textSize: TEXT_DEFAULT_SIZE }
+        ? {
+            aiOptOut: true,
+            // 고정 폭 칸 — 글을 쳐도 폭은 그대로, 넘치면 높이만 는다.
+            autoWidth: false,
+            minHeight: TEXTBOX_NEW_HEIGHT,
+            textSize: TEXT_DEFAULT_SIZE,
+          }
         : {}),
     };
     // 메모판 안에 생성하면 소속(frameId)을 바로 잡는다 — 드래그로 넣은 것과 같은 판정(resolveMembership).
@@ -4100,6 +4180,38 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  alignSelected: (edge) => {
+    const state = get();
+    const ids = new Set(state.selectedIds);
+    const picked = state.cards.filter((c) => ids.has(c.id));
+    if (picked.length < 2) return;
+    const aligned = new Map<string, Card>();
+    for (const c of alignCards(picked, edge)) aligned.set(c.id, c);
+    // 옮겨진 판의 고르지 않은 멤버는 판과 같은 만큼 따라간다.
+    const frameDelta = new Map<string, { dx: number; dy: number }>();
+    for (const c of picked) {
+      const next = aligned.get(c.id)!;
+      if (c.kind === "frame" && next !== c) frameDelta.set(c.id, { dx: next.x - c.x, dy: next.y - c.y });
+    }
+    const moved: Card[] = [];
+    set((s) => ({
+      cards: s.cards.map((c) => {
+        let next = aligned.get(c.id) ?? c;
+        const d = !ids.has(c.id) && c.frameId !== undefined ? frameDelta.get(c.frameId) : undefined;
+        if (d) next = { ...c, x: c.x + d.dx, y: c.y + d.dy };
+        if (next === c) return c;
+        moved.push(next);
+        return next;
+      }),
+    }));
+    if (moved.length === 0) return;
+    const boardId = get().currentBoardId;
+    for (const card of moved) persistCardDebounced(card, boardId);
+    // 고른 메모가 판 안팎으로 옮겨졌을 수 있다 — 같은 단계에서 소속을 다시 잰다.
+    const memos = moved.filter((c) => c.kind !== "frame" && ids.has(c.id)).map((c) => c.id);
+    if (memos.length > 0) get().resolveMembership(memos);
+  },
+
   setMemoColor: (ids, color) => {
     const want = color ?? undefined;
     const targets = new Set(ids);
@@ -4139,9 +4251,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id || c.kind !== "textbox") return c;
+        const px = style.textSizePx === undefined ? undefined : clampTextPx(style.textSizePx);
+        if (style.textSizePx !== undefined && px === undefined) return c;
+        // 단계를 누르면 px도 그 값으로 덮는다 — px 칸에 그 값이 보이고, 지울 필요가 없다.
+        const sizePatch = px !== undefined
+          ? { textSizePx: px, textSize: nearestTextSize(px) }
+          : style.textSize !== undefined
+            ? { textSize: style.textSize, textSizePx: TEXT_SIZE_PX[style.textSize] }
+            : {};
         updated = {
           ...c,
-          textSize: style.textSize ?? c.textSize,
+          ...sizePatch,
           color: style.color ?? c.color,
         };
         return updated;
@@ -5398,6 +5518,7 @@ const RECORDED_ACTIONS = [
   "setTitle",
   "commitTitle",
   "setMemoColor",
+  "alignSelected",
   "setCardRotation",
   "setTextStyle",
   "setTextWidth",

@@ -288,7 +288,11 @@ export const updateNoteTool = defineTool({
         if (color === "") map.delete("color");
         else map.set("color", color);
       }
-      if (textSize !== undefined) map.set("textSize", textSize);
+      if (textSize !== undefined) {
+        map.set("textSize", textSize);
+        // 웹은 textSizePx를 textSize보다 먼저 그린다 — 단계를 고르면 px 값을 지워 그 단계로 보이게 한다.
+        map.delete("textSizePx");
+      }
       const now = Date.now();
       map.set("updatedAt", now);
       stamp(map, context, now);

@@ -26,6 +26,7 @@ import { SystemBoard } from "./SystemBoard";
 import { SystemBoardEmpty } from "./cards/SystemBoardEmpty";
 import { isWallEmpty, useWallStrokeCount } from "./wallEmpty";
 import { ZoomBar } from "./ZoomBar";
+import { AlignBar } from "./AlignBar";
 import {
   CanvasContextMenu,
   preloadRadialPaletteIcons,
@@ -966,6 +967,8 @@ export function Canvas() {
       </div>
 
       {!desktopMode && <CardPrivacyControl />}
+      {/* 040: 2장 이상 고르면 선택 묶음 위 정렬 막대. */}
+      <AlignBar />
       {!desktopMode && isWallEmpty(cards, wallStrokeCount) && (
         <div
           className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"

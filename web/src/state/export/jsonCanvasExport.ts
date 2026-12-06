@@ -51,7 +51,6 @@ export function buildJsonCanvas(
   attachments: Map<string, Blob> = new Map(),
 ): JsonCanvasDocument {
   const nodes: JsonCanvasNode[] = [];
-  const noteIds = new Set(notes.map((n) => n.id));
 
   for (const note of notes) {
     if (note.kind === "frame") {
@@ -91,9 +90,11 @@ export function buildJsonCanvas(
     }
   }
 
+  // 노드로 나간 카드끼리의 선만 싣는다. 사진처럼 노드가 없는 카드에 걸린 선은 뺀다(spec 020).
+  const nodeIds = new Set(nodes.map((n) => n.id));
   const edges: JsonCanvasEdge[] = connections
     .filter(
-      (c) => noteIds.has(c.sourceNoteId) && noteIds.has(c.targetNoteId),
+      (c) => nodeIds.has(c.sourceNoteId) && nodeIds.has(c.targetNoteId),
     )
     .map((c) => ({
       id: c.id,

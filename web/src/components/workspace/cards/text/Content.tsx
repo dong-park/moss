@@ -8,6 +8,8 @@ import { MemoTitleRow } from "../_shared/MemoTitleRow"; // FEAT-memo-title
 import { isFocusInSameCard } from "../_shared/memoTitleFocus"; // FEAT-memo-title-front-edit
 import { useAutoFocusOnEdit } from "../_shared/useAutoFocusOnEdit"; // ponytail: 기존 파일 재사용, import 누락만 보강
 import { MemoFrontBadges } from "../_shared/MemoFrontBadges"; // FEAT-sticky-redesign n5
+import { MemoFrontThumb } from "../_shared/MemoFrontThumb"; // moss/090
+import { imageRefs } from "@/state/blocks";
 import { useT } from "@/i18n/Provider";
 import { memoTint } from "../../memoVariety"; // FEAT-memo-variety 색조
 import type { CardContentProps } from "../_shared/types";
@@ -91,7 +93,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
   // 재심사 P1: 가운데 클릭(auxclick)과 키보드로 활성화된 <a>도 같은 경로로 막는다.
   const onFrontClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (target.closest("img, [data-moss-block], a")) {
+    if (target.closest("img, [data-moss-block], [data-memo-thumb], a")) {
       e.preventDefault();
       e.stopPropagation();
       setExpandedCard(card.id);
@@ -100,6 +102,8 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
 
   // spec/card-faces.md: 링크 한 줄·체크리스트뿐인 메모는 흰 카드 앞면으로 그린다.
   const face = useMemo(() => memoFace(card.content), [card.content]);
+  // moss/090: 붙인 이미지를 앞면 썸네일로 보인다.
+  const images = useMemo(() => imageRefs(markdown), [markdown]);
   // 링크 앞면엔 고칠 칸이 없다 — 클릭으로 켜진 편집 상태를 바로 끈다. 내용은 메모 창에서 고친다.
   useEffect(() => {
     if (editing && face.t === "link") onCommitEdit();
@@ -165,6 +169,8 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
           title={card.title ?? ""}
           editable={editing}
           variant="front"
+          // 썸네일이 왼쪽 아래를 쓰면 제목은 두 줄까지 — 겹치지 않는다.
+          frontLines={images.length > 0 ? 2 : 4}
           placeholder={t("workspace.memo.placeholder.hint")}
           inputRef={titleInputRef}
           onCommit={(title) => setTitle(card.id, title)}
@@ -176,6 +182,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
       {/* FEAT-sticky-redesign n5: 앞면 전용 배지 — 카드 박스 기준 하단에 겹쳐 올린다
         * (컬럼이 아니라 이 바깥 relative 박스 기준이라야 카드 폭 안에 항상 붙는다). */}
       {/* 제목을 고치는 중에도 배지는 그대로 둔다 — 앞면 배치가 흔들리지 않는다. */}
+      {images.length > 0 && <MemoFrontThumb refs={images} />}
       <MemoFrontBadges markdown={markdown} onActivate={() => setExpandedCard(card.id)} />
       <MemoSaveGuard cardId={card.id} content={markdown} editing={editing} />
     </div>

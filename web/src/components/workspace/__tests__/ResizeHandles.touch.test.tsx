@@ -73,7 +73,7 @@ it("left textbox handle anchors the right edge in the document, including undo",
   expectGroupClosed();
   expect(um().undoStack).toHaveLength(1);
   pressUndo();
-  expect(note(id)).toMatchObject({ width: start.width, x: 400, y: 100, autoWidth: true });
+  expect(note(id)).toMatchObject({ width: start.width, x: 400, y: 100, autoWidth: false });
 });
 
 it("NW frame drag keeps the opposite corner and legacy baseWidth, without scaling children", async () => {
@@ -112,11 +112,11 @@ it("photo NW touch resize anchors its opposite edges and original aspect", async
   pressUndo();
   expect(note(id)).toMatchObject({ width: start.width, height: start.height, x: 100, y: 100 });
 });
-it("desktop auto-height width grips sit below the center connection ports", () => {
+it("desktop auto-height width grips cover the whole side edge; connection arrows sit outside (spec 020)", () => {
   const c:Card={id:"a",kind:"textbox",x:0,y:0,width:240,content:"one line"};
   const {container}=render(<ResizeHandles card={c} measuredHeight={28}/>);
   const handle=container.querySelector<HTMLElement>('[data-resize-handle="e"]')!;
-  expect(handle.style.top).toBe("");
-  expect(handle.style.bottom).toBe("-24px");
-  expect(handle.style.height).toBe("20px");
+  expect(handle.style.top).toBe("0px");
+  expect(handle.style.bottom).toBe("0px");
+  expect(handle.style.width).toBe("16px");
 });

@@ -18,6 +18,8 @@ it("read/select/open/close, unchanged editor callbacks and measured dimensions p
   await useWorkspace.getState().loadFromStorage();
   const ws = () => useWorkspace.getState();
   const id = ws().addCardAt("textbox", 0, 0);
+  // 자동 폭 글상자(옛 텍스트)의 측정값 쓰기를 본다 — 새 텍스트는 고정 폭이다.
+  ws().setTextWidth(id, "auto");
   ws().setContent(id, "original");
   await flushAll();
   const before = readNote(getActiveBoardDoc()!.doc, id)!;

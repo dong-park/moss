@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  TEXTBOX_NEW_HEIGHT,
   aspectForKind,
   CARD_MAX_HEIGHT,
   CARD_MIN_HEIGHT,
@@ -79,7 +80,7 @@ export function DockDragPreview() {
           </span>
         </div>
       ) : (
-        <div className="moss-card-face" style={{ width: isTextbox ? undefined : w }}>
+        <div className="moss-card-face" style={{ width: w }}>
           {drag.face === "todo" ? (
             <div className="card face check">
               <b className="text-text-muted">{t("workspace.todo.titlePlaceholder")}</b>
@@ -96,7 +97,8 @@ export function DockDragPreview() {
               <p className="text-text-muted">{t("workspace.tool.linkPlaceholder")}</p>
             </div>
           ) : (
-            <div className="card hand whitespace-nowrap">
+            // 새 텍스트는 220×130 칸으로 놓인다 — 프리뷰도 같은 칸.
+            <div className="card hand whitespace-nowrap" style={isTextbox ? { minHeight: TEXTBOX_NEW_HEIGHT } : undefined}>
               <p>{t("workspace.tool.textbox")}</p>
             </div>
           )}
