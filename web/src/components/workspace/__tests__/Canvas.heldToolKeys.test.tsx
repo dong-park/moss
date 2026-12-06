@@ -35,7 +35,6 @@ beforeEach(async () => {
     heldTool: null,
     markerUndoStack: [],
     markerRedoStack: [],
-    textPlacementArmed: false,
     viewport: { x: 0, y: 0, scale: 1 },
   });
 });

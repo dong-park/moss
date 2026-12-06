@@ -34,7 +34,6 @@ beforeEach(async () => {
     selectedIds: [],
     editingId: null,
     heldTool: null,
-    textPlacementArmed: false,
     viewport: { x: 20, y: 10, scale: 2 },
   });
 });
@@ -50,7 +49,6 @@ afterEach(async () => {
     selectedIds: [],
     editingId: null,
     heldTool: null,
-    textPlacementArmed: false,
     boards: [],
     currentBoardId: SYSTEM_BOARD_ID,
     viewportByBoard: {},
@@ -125,17 +123,6 @@ describe("FEAT-first-wall n4: 빈 곳 두 번 누르기 → 포스트잇", () =>
     fireEvent.doubleClick(root, { clientX: 140, clientY: 90 });
 
     expect(useWorkspace.getState().cards).toHaveLength(0);
-  });
-
-  it("T 배치 직후의 두 번 누르기는 포스트잇을 또 만들지 않는다", async () => {
-    useWorkspace.getState().armTextPlacement();
-    const { root } = await mountCanvas();
-
-    fireEvent.mouseDown(root, { button: 0, clientX: 140, clientY: 90 });
-    expect(useWorkspace.getState().cards.map((c) => c.kind)).toEqual(["textbox"]);
-    fireEvent.doubleClick(root, { clientX: 140, clientY: 90 });
-
-    expect(useWorkspace.getState().cards.map((c) => c.kind)).toEqual(["textbox"]);
   });
 
   it("빈 채로 떠나도 다시 불러온 벽에 그 포스트잇이 남는다 (T6, D6)", async () => {

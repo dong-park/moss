@@ -337,8 +337,8 @@ describe("AC-2: 독 확대", () => {
   });
 });
 
-describe("spec 030: 도크 이름표에 단축키가 보인다", () => {
-  it("마우스를 올리면 이름 옆에 ⌘ 숫자가 보인다(맥)", async () => {
+describe("moss/110: 도크 이름표에 글자 키가 보인다", () => {
+  it("마우스를 올리면 「텍스트 T」처럼 글자 키가 보인다", async () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     mockRects();
     renderDock();
@@ -351,23 +351,24 @@ describe("spec 030: 도크 이름표에 단축키가 보인다", () => {
       expect(el).toBeTruthy();
       return el!;
     });
-    expect(label.textContent).toBe("메모⌘1");
-    expect(label.querySelector('[data-dock-shortcut="true"]')?.textContent).toBe("⌘1");
-    expect(memoBtn.getAttribute("aria-keyshortcuts")).toBe("Meta+1");
-    expect(memoBtn.getAttribute("title")).toContain("메모 ⌘1");
+    expect(label.textContent).toBe("메모M");
+    expect(label.querySelector('[data-dock-shortcut="true"]')?.textContent).toBe("M");
+    expect(memoBtn.getAttribute("aria-keyshortcuts")).toBe("M");
+    expect(memoBtn.getAttribute("title")).toContain("메모 M");
+    expect(memoBtn.textContent).not.toContain("⌘");
   });
 
-  it("버튼마다 ⌘1~7 순서의 단축키가 붙고 휴지통에는 없다", async () => {
+  it("버튼마다 배정한 글자 키가 붙고 휴지통에는 없다", async () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     renderDock();
     const expected: [string, string | null][] = [
-      ["메모", "⌘1"],
-      ["할 일", "⌘2"],
-      ["링크", "⌘3"],
-      ["사진", "⌘4"],
-      ["텍스트", "⌘5"],
-      ["메모판", "⌘6"],
-      ["파일함", "⌘7"],
+      ["메모", "M"],
+      ["할 일", "D"],
+      ["링크", "L"],
+      ["사진", "P"],
+      ["텍스트", "T"],
+      ["메모판", "F"],
+      ["파일함", "B"],
       ["휴지통", null],
     ];
     for (const [name, key] of expected) {
@@ -382,15 +383,15 @@ describe("spec 030: 도크 이름표에 단축키가 보인다", () => {
     }
   });
 
-  it("맥이 아니면 Ctrl+ 숫자로 보인다", async () => {
+  it("맥이 아니어도 같은 글자 키다(Ctrl+ 숫자가 아니다)", async () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
     renderDock();
     const btn = screen.getByLabelText("링크");
     fireEvent.focus(btn);
     await waitFor(() =>
-      expect(btn.querySelector('[data-dock-shortcut="true"]')?.textContent).toBe("Ctrl+3"),
+      expect(btn.querySelector('[data-dock-shortcut="true"]')?.textContent).toBe("L"),
     );
-    expect(btn.getAttribute("aria-keyshortcuts")).toBe("Control+3");
+    expect(btn.getAttribute("aria-keyshortcuts")).toBe("L");
   });
 
   it("좁은 화면(키보드 없는 compact)에는 단축키를 붙이지 않는다", () => {

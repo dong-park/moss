@@ -41,7 +41,7 @@ afterEach(async () => {
   await resetDB();
   useStorage.setState({ initialized: false, settings: null, quota: null });
   useWorkspace.setState({
-    cards: [], selectedIds: [], editingId: null, textPlacementArmed: false, boards: [],
+    cards: [], selectedIds: [], editingId: null, boards: [],
     currentBoardId: SYSTEM_BOARD_ID, viewportByBoard: {}, viewport: { x: 0, y: 0, scale: 1 },
   });
   if (originalStorage) Object.defineProperty(navigator, "storage", originalStorage);
