@@ -5,38 +5,40 @@ import { useWorkspace, type Card } from "@/state/workspace";
 import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
 import { applyCardResize, finishCardResize, isAutoHeightCard, resizeFromHandle, type ResizeDirection } from "./cardSizing";
 import { ownResizePointer } from "./resizeSession";
+import { EDGE_OUTSET, resizeHitStyle } from "./handleGeometry";
 
 type HandleDir = ResizeDirection;
 
-// 보이는 점(dot)은 그대로 8×8 유지, 잡히는 hit zone만 키운다.
-// 코너는 20×20 사각형, 사이드는 edge 전체 길이 × 16px 두께.
-const CORNER_HIT = 20;
-const EDGE_HIT_THICKNESS = 16;
-const CORNER_OFFSET = CORNER_HIT / 2;
-const EDGE_OFFSET = EDGE_HIT_THICKNESS / 2;
+// 데스크톱: 변은 길이 전체 × 16px, 모서리는 20×20 잡는 칸. 네모 점 대신 변에 강조 선을 그린다.
+// 연결 화살표는 이 칸 바깥에 있어 겹치지 않는다(spec 020, handleGeometry).
+const CURSORS: Record<HandleDir, string> = {
+  nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize",
+  n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize",
+};
+const HANDLES: { dir: HandleDir; cursor: string; hitStyle: React.CSSProperties }[] =
+  (["nw", "ne", "se", "sw", "n", "s", "e", "w"] as const).map((dir) => ({
+    dir,
+    cursor: CURSORS[dir],
+    hitStyle: { ...resizeHitStyle(dir), zIndex: dir.length === 2 ? 31 : 30 },
+  }));
 
-const HANDLES: {
-  dir: HandleDir;
-  cursor: string;
-  hitStyle: React.CSSProperties;
-}[] = [
-  { dir: "nw", cursor: "nwse-resize",
-    hitStyle: { left: -CORNER_OFFSET, top: -CORNER_OFFSET, width: CORNER_HIT, height: CORNER_HIT, zIndex: 31 } },
-  { dir: "ne", cursor: "nesw-resize",
-    hitStyle: { right: -CORNER_OFFSET, top: -CORNER_OFFSET, width: CORNER_HIT, height: CORNER_HIT, zIndex: 31 } },
-  { dir: "se", cursor: "nwse-resize",
-    hitStyle: { right: -CORNER_OFFSET, bottom: -CORNER_OFFSET, width: CORNER_HIT, height: CORNER_HIT, zIndex: 31 } },
-  { dir: "sw", cursor: "nesw-resize",
-    hitStyle: { left: -CORNER_OFFSET, bottom: -CORNER_OFFSET, width: CORNER_HIT, height: CORNER_HIT, zIndex: 31 } },
-  { dir: "n", cursor: "ns-resize",
-    hitStyle: { left: 0, right: 0, top: -EDGE_OFFSET, height: EDGE_HIT_THICKNESS, zIndex: 30 } },
-  { dir: "s", cursor: "ns-resize",
-    hitStyle: { left: 0, right: 0, bottom: -EDGE_OFFSET, height: EDGE_HIT_THICKNESS, zIndex: 30 } },
-  { dir: "e", cursor: "ew-resize",
-    hitStyle: { top: 0, bottom: 0, right: -EDGE_OFFSET, width: EDGE_HIT_THICKNESS, zIndex: 30 } },
-  { dir: "w", cursor: "ew-resize",
-    hitStyle: { top: 0, bottom: 0, left: -EDGE_OFFSET, width: EDGE_HIT_THICKNESS, zIndex: 30 } },
-];
+/** 변 강조 선 — 카드 변 바로 안쪽에 붙는다(잘리는 카드에서도 보인다). 올리면 진하고 두꺼워진다. */
+function EdgeLine({ dir }: { dir: HandleDir }) {
+  const horizontal = dir === "n" || dir === "s";
+  const at: React.CSSProperties =
+    dir === "n" ? { top: EDGE_OUTSET } : dir === "s" ? { bottom: EDGE_OUTSET }
+      : dir === "e" ? { right: EDGE_OUTSET } : { left: EDGE_OUTSET };
+  return (
+    <span
+      aria-hidden
+      data-resize-edge-line={dir}
+      className={`pointer-events-none absolute rounded-full bg-accent-blue opacity-40 transition-all group-hover/edge:opacity-100 ${
+        horizontal ? "left-0 right-0 h-0.5 group-hover/edge:h-1" : "bottom-0 top-0 w-0.5 group-hover/edge:w-1"
+      }`}
+      style={at}
+    />
+  );
+}
 
 export function ResizeHandles({ card, measuredHeight, mobile = false }: {
   card: Card;
@@ -110,11 +112,8 @@ export function ResizeHandles({ card, measuredHeight, mobile = false }: {
 
   return <>{visibleHandles.map(({ dir, cursor, hitStyle }) => {
     const hit = 48 / (Number.isFinite(scale) && scale > 0 ? scale : 1);
-    // Width-only grips sit below short cards, clear of center connection ports (outside desktopMode).
-    const desktopStyle: React.CSSProperties =
-      autoHeight && !desktopMode
-        ? { ...(dir === "e" ? { right: -CORNER_OFFSET } : { left: -CORNER_OFFSET }), bottom: -24, width: CORNER_HIT, height: CORNER_HIT, zIndex: 31 }
-        : hitStyle;
+    // Connection arrows sit outside these zones, so width-only cards use the full side edges too.
+    const desktopStyle = hitStyle;
     const mobileStyle: React.CSSProperties = {
       right: -hit / 2, width: hit, height: hit, zIndex: 31,
       ...(dir === "e" ? { top: "50%", marginTop: -hit / 2 } : { bottom: -hit / 2 }),
@@ -138,12 +137,13 @@ export function ResizeHandles({ card, measuredHeight, mobile = false }: {
       }}
       onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
-      className="absolute"
+      className="group/edge absolute"
       style={{ ...(mobile ? mobileStyle : desktopStyle), cursor, touchAction: "none" }}
     >
-      {!desktopMode && (
+      {mobile && !desktopMode && (
         <span aria-hidden className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-border bg-bg shadow-card" />
       )}
+      {!mobile && !desktopMode && dir.length === 1 && <EdgeLine dir={dir} />}
     </span>;
   })}</>;
 }

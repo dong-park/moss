@@ -22,6 +22,7 @@ import { memoFace } from "./cards/text/face";
 import controlStyles from "./canvasControls.module.css";
 import { isExpandable } from "./cards/_shared/expandable";
 import { ResizeHandles } from "./ResizeHandles";
+import { CORNER_OUTSET } from "./handleGeometry";
 import { storePhoto } from "./canvasCapture";
 import {
   cardTilt,
@@ -195,6 +196,14 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   );
   // FEAT-memo-variety: 메모 고유 각도·색조는 id 해시로 정해진다. 비메모는 무변화.
   const penMode = useWorkspace((s) => s.penMode);
+  const showResizeHandles =
+    isOnlySelected && !editing && !penMode &&
+    (!touchControls || (mobileOperation.kind === "resize" && mobileOperation.cardId === card.id));
+  // spec 020: 데스크톱 크기 조절 칸은 변 바깥까지 잡혀야 한다. 잘리는 카드는 고른 동안만
+  // overflow 대신 바깥으로 여백을 둔 clip-path 로 자른다. Chrome 은 overflow-clip-margin 을
+  // 그리기에만 쓰고 잡기 판정에서는 4px 남짓만 넓혀, 변 바깥 칸이 잘 안 잡혔다.
+  // 끄는 동안(lifted)은 크기 조절을 못 하니 clip-path 를 풀어 들기 그림자(0 10px 30px)가 잘리지 않게 한다.
+  const resizeClipMargin = showResizeHandles && !touchControls && !lifted ? CORNER_OUTSET : 0;
   const baseTransform = memoBaseTransform(card, penMode);
   const liftedTransform = memoLiftedTransform(card);
   // FEAT-drag-tilt: 흔들림이 얹힐 고유 각도. memoBaseTransform과 같은 규칙(메모·함).
@@ -1159,8 +1168,11 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         // FEAT-text-tool: textbox만 예외 — 선택 툴바가 카드 위로 떠야 해서 visible.
         // 메모판: 이름표가 판 바깥 위에 있다.
         // FEAT-photo-card: 사진도 예외 — 캡션 여백이 카드 상자 밖으로 흘러넘친다.
-        overflow:
-          faceCard || card.kind === "photo" || card.kind === "frame" ? "visible" : "hidden",
+        ...(faceCard || card.kind === "photo" || card.kind === "frame"
+          ? { overflow: "visible" }
+          : resizeClipMargin > 0
+            ? { overflow: "visible", clipPath: `inset(-${resizeClipMargin}px)` }
+            : { overflow: "hidden" }),
       }}
     >
       <CardContent
@@ -1236,7 +1248,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
           <AIOptOutBadge size={12} />
         </span>
       )}
-      {isOnlySelected && !editing && !penMode && (!touchControls || (mobileOperation.kind === "resize" && mobileOperation.cardId === card.id)) && (
+      {showResizeHandles && (
         <ResizeHandles card={card} measuredHeight={measuredHeight} mobile={touchControls} />
       )}
     </div>

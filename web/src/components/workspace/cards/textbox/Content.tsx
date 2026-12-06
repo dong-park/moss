@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useRef } from "react";
 import {
-  TEXT_SIZE_PX,
   TEXTBOX_PADDING_X,
+  textboxFontPx,
   useWorkspace,
 } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
@@ -37,7 +37,9 @@ export function TextboxCardContent({
     (s) => s.selectedIds.length === 1 && s.selectedIds[0] === card.id,
   );
 
-  const sizePx = TEXT_SIZE_PX[card.textSize ?? "m"];
+  const sizePx = textboxFontPx(card);
+  // 새 텍스트 칸의 최소 높이(220×130). 옛 텍스트는 없다 — 내용 높이 그대로.
+  const minHeight = card.minHeight;
   const color = card.color ?? TEXT_DEFAULT_COLOR;
   const autoWidth = card.autoWidth !== false;
 
@@ -105,6 +107,7 @@ export function TextboxCardContent({
       // spec/card-faces.md: T는 흰 카드에 굵은 글씨 — 첫 화면 카드와 같은 모양.
       className="relative w-full"
       style={{
+        ...(minHeight !== undefined ? { minHeight } : {}),
         padding: `12px ${TEXTBOX_PADDING_X}px`,
         borderRadius: 6,
         background: "var(--color-card-base)",
@@ -148,7 +151,11 @@ export function TextboxCardContent({
             }
           }}
           className="block w-full resize-none border-none bg-transparent p-0 outline-none"
-          style={{ ...textStyle, overflow: "hidden" }}
+          style={{
+            ...textStyle,
+            overflow: "hidden",
+            ...(minHeight !== undefined ? { minHeight: Math.max(0, minHeight - 24) } : {}),
+          }}
         />
       ) : (
         <div

@@ -87,7 +87,7 @@ export const NOTE_FIELDS = [
   "id", "boardId", "kind", "x", "y", "width", "height",
   "rotation", "content", "attachmentRef", "mediaType", "color",
   "overlay", "frameId", "title", "aiOptOut", "createdAt", "updatedAt",
-  "textSize", "autoWidth",
+  "textSize", "autoWidth", "textSizePx", "minHeight",
 ] as const;
 
 export const CONNECTION_FIELDS = [
