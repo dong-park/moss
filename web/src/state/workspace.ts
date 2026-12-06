@@ -817,6 +817,11 @@ interface WorkspaceState {
    * 메모가 아닌 카드와 이미 그 색인 메모는 건드리지 않는다.
    */
   setMemoColor: (ids: string[], color: MemoColor | null) => void;
+  /**
+   * 040: 고른 카드(2장 이상)를 한 변에 맞춘다. 기록 1단계 — ⌘Z 한 번에 모두 돌아간다.
+   * 판을 옮기면 고르지 않은 멤버도 같은 만큼 따라간다(moveSelectedBy와 같다).
+   */
+  alignSelected: (edge: AlignEdge) => void;
   /** 카드 기울기를 저장한다(도, ±10으로 자른다). 0이면 id 해시 각도로 돌아간다. 메모판은 기울이지 않는다. */
   setCardRotation: (id: string, deg: number) => void;
   /**
@@ -1448,6 +1453,40 @@ export function pruneEmptyTextboxes(cards: Card[]): {
     return true;
   });
   return { cards: kept, removedIds };
+}
+
+/** 040: 정렬 막대의 네 변. 가운데 맞춤과 간격 고르기는 범위 밖이다. */
+export type AlignEdge = "left" | "right" | "top" | "bottom";
+
+/** 정렬에 쓰는 카드 높이. 미측정이면 판 소속 판정과 같은 근사값. */
+export function alignHeight(card: Card): number {
+  return card.height ?? FRAME_MEMBERSHIP_DEFAULT_HEIGHT;
+}
+
+/**
+ * 040: 카드들을 한 변에 맞춘 새 좌표. 왼쪽은 가장 왼쪽 x, 오른쪽은 가장 오른쪽 끝,
+ * 위는 가장 위 y, 아래는 가장 아래 끝에 맞춘다. 다른 축은 그대로 둔다. 2장 미만이면 그대로.
+ */
+export function alignCards(cards: Card[], edge: AlignEdge): Card[] {
+  if (cards.length < 2) return cards;
+  switch (edge) {
+    case "left": {
+      const x = Math.min(...cards.map((c) => c.x));
+      return cards.map((c) => (c.x === x ? c : { ...c, x }));
+    }
+    case "right": {
+      const r = Math.max(...cards.map((c) => c.x + c.width));
+      return cards.map((c) => (c.x + c.width === r ? c : { ...c, x: r - c.width }));
+    }
+    case "top": {
+      const y = Math.min(...cards.map((c) => c.y));
+      return cards.map((c) => (c.y === y ? c : { ...c, y }));
+    }
+    case "bottom": {
+      const b = Math.max(...cards.map((c) => c.y + alignHeight(c)));
+      return cards.map((c) => (c.y + alignHeight(c) === b ? c : { ...c, y: b - alignHeight(c) }));
+    }
+  }
 }
 
 /** 카드의 중심점(world 좌표). height 미지정이면 보수적 기본값으로 근사. */
@@ -4107,6 +4146,38 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  alignSelected: (edge) => {
+    const state = get();
+    const ids = new Set(state.selectedIds);
+    const picked = state.cards.filter((c) => ids.has(c.id));
+    if (picked.length < 2) return;
+    const aligned = new Map<string, Card>();
+    for (const c of alignCards(picked, edge)) aligned.set(c.id, c);
+    // 옮겨진 판의 고르지 않은 멤버는 판과 같은 만큼 따라간다.
+    const frameDelta = new Map<string, { dx: number; dy: number }>();
+    for (const c of picked) {
+      const next = aligned.get(c.id)!;
+      if (c.kind === "frame" && next !== c) frameDelta.set(c.id, { dx: next.x - c.x, dy: next.y - c.y });
+    }
+    const moved: Card[] = [];
+    set((s) => ({
+      cards: s.cards.map((c) => {
+        let next = aligned.get(c.id) ?? c;
+        const d = !ids.has(c.id) && c.frameId !== undefined ? frameDelta.get(c.frameId) : undefined;
+        if (d) next = { ...c, x: c.x + d.dx, y: c.y + d.dy };
+        if (next === c) return c;
+        moved.push(next);
+        return next;
+      }),
+    }));
+    if (moved.length === 0) return;
+    const boardId = get().currentBoardId;
+    for (const card of moved) persistCardDebounced(card, boardId);
+    // 고른 메모가 판 안팎으로 옮겨졌을 수 있다 — 같은 단계에서 소속을 다시 잰다.
+    const memos = moved.filter((c) => c.kind !== "frame" && ids.has(c.id)).map((c) => c.id);
+    if (memos.length > 0) get().resolveMembership(memos);
+  },
+
   setMemoColor: (ids, color) => {
     const want = color ?? undefined;
     const targets = new Set(ids);
@@ -5412,6 +5483,7 @@ const RECORDED_ACTIONS = [
   "setTitle",
   "commitTitle",
   "setMemoColor",
+  "alignSelected",
   "setCardRotation",
   "setTextStyle",
   "setTextWidth",
