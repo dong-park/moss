@@ -45,15 +45,19 @@ export function AlignBar() {
   const sx = viewport.x + ((left + right) / 2) * viewport.scale;
   const sy = viewport.y + top * viewport.scale - GAP - BAR_HEIGHT;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  // 누를 때 포커스를 가져가지 않는다 — ⌘Z·스페이스 같은 캔버스 키가 그대로 캔버스에 간다.
+  const keepFocus = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+  };
   return (
     <div
       role="toolbar"
       aria-label={t("workspace.align.label")}
       data-align-bar="true"
-      onMouseDown={stop}
+      onMouseDown={keepFocus}
       onPointerDown={stop}
       onDoubleClick={stop}
-      onKeyDown={stop}
       className="pointer-events-auto absolute z-[var(--z-panel)] flex items-center gap-0.5 rounded-md px-1 py-0.5"
       style={{
         left: sx,
@@ -73,7 +77,7 @@ export function AlignBar() {
             aria-label={label}
             title={label}
             onClick={() => useWorkspace.getState().alignSelected(edge)}
-            className="min-w-7 cursor-pointer rounded px-1.5 py-0.5 text-[15px] text-text-muted transition-colors hover:bg-[color:var(--color-hover)] hover:text-text"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-[15px] text-text-muted transition-colors hover:bg-[color:var(--color-hover)] hover:text-text"
           >
             {icon}
           </button>

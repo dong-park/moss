@@ -53,3 +53,18 @@ it("버튼을 누르면 그 변으로 alignSelected 를 부르고 선택은 그�
   expect(align).toHaveBeenCalledExactlyOnceWith("bottom");
   expect(useWorkspace.getState().selectedIds).toEqual(["a", "b", "c"]);
 });
+
+it("막대를 눌러도 포커스를 가져가지 않고, 막대 위 키(⌘Z)도 캔버스 키 처리기까지 간다", () => {
+  const onKey = vi.fn();
+  window.addEventListener("keydown", onKey);
+  try {
+    useWorkspace.setState({ selectedIds: ["a", "b"] });
+    mount();
+    const btn = screen.getByRole("button", { name: "왼쪽 맞춤" });
+    expect(fireEvent.mouseDown(btn)).toBe(false); // preventDefault — 포커스 이동 없음
+    fireEvent.keyDown(btn, { key: "z", code: "KeyZ", metaKey: true });
+    expect(onKey).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener("keydown", onKey);
+  }
+});
