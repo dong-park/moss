@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+<defs>
+<clipPath id="tile"><path d="M29 7H71C86 7 93 14 93 29V71C93 86 86 93 71 93H29C14 93 7 86 7 71V29C7 14 14 7 29 7Z"/></clipPath><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".78" numOctaves="3" seed="17" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><linearGradient id="ceramic" x1="8%" y1="0%" x2="84%" y2="100%"><stop offset="0" stop-color="#fffefa"/><stop offset=".32" stop-color="#f6f7f6"/><stop offset=".76" stop-color="#edf0f1"/><stop offset="1" stop-color="#d7dde3"/></linearGradient><linearGradient id="edge" x1="10%" y1="0%" x2="85%" y2="100%"><stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/><stop offset=".44" stop-color="#ffffff" stop-opacity="0.3"/><stop offset=".72" stop-color="#344664" stop-opacity="0.08"/><stop offset="1" stop-color="#142b49" stop-opacity="0.28"/></linearGradient><radialGradient id="light" cx="24%" cy="12%" r="90%"><stop stop-color="#ffffff" stop-opacity=".26"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+</defs>
+<g clip-path="url(#tile)"><path d="M29 7H71C86 7 93 14 93 29V71C93 86 86 93 71 93H29C14 93 7 86 7 71V29C7 14 14 7 29 7Z" fill="url(#ceramic)"/><path d="M29 7H71C86 7 93 14 93 29V71C93 86 86 93 71 93H29C14 93 7 86 7 71V29C7 14 14 7 29 7Z" fill="url(#light)"/><rect x="6" y="6" width="88" height="88" filter="url(#grain)" opacity=".045"/>
+<g stroke-opacity=".35" stroke="#5b4a2c" stroke-width=".7">
+<path d="M20 22H70L78 29.5L70 37H20Z" fill="#f4a698"/>
+<path d="M20 42.5H70L78 50L70 57.5H20Z" fill="#9fc9ec"/>
+<path d="M20 63H70L78 70.5L70 78H20Z" fill="#b9e0a4"/>
+</g>
+<g stroke-linecap="round" stroke-width="3" stroke="#4d4537" stroke-opacity=".55"><path d="M27 29.5H50M27 50H56M27 70.5H46"/></g>
+</g><path d="M29 7H71C86 7 93 14 93 29V71C93 86 86 93 71 93H29C14 93 7 86 7 71V29C7 14 14 7 29 7Z" stroke="url(#edge)" stroke-width=".9"/>
+</svg>

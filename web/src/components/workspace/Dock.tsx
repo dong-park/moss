@@ -26,6 +26,7 @@ import { useT } from "@/i18n/Provider";
 import { layout } from "@/design/tokens";
 import { PANEL_WIDTH as SIGNALS_PANEL_WIDTH } from "@/components/signals/SignalsPanel";
 import { PHOTO_DEFAULT_WIDTH } from "@/state/workspace";
+import { INDEX_WIDTH } from "@/state/indexContent";
 import {
   createDockOnly,
   createToolAtCenter,
@@ -61,15 +62,16 @@ const MAGNIFY_SPREAD = 90;
 const LABEL_THRESHOLD = 30;
 
 /** 드래그 미리보기는 만들어질 카드 모양을 따른다 — 할 일·링크는 메모, 사진은 이미지. */
-function previewFaceOf(id: DockToolId): "todo" | "link" | "photo" | undefined {
+function previewFaceOf(id: DockToolId): "todo" | "link" | "photo" | "index" | undefined {
   if (id === "todo") return "todo";
+  if (id === "index") return "index";
   if (id === "linkMemo") return "link";
   if (id === "photo") return "photo";
   return undefined;
 }
 
 function previewToolOf(id: DockToolId): ToolId {
-  if (id === "todo" || id === "linkMemo") return "text";
+  if (id === "todo" || id === "linkMemo" || id === "index") return "text";
   if (id === "photo") return "image";
   return id as ToolId;
 }
@@ -91,6 +93,8 @@ const DOCK_ITEMS: DockItem[] = [
   { toolId: "linkMemo", icon: "/icons/dock/mac/link.svg", labelKey: "workspace.tool.link", draggable: true },
   { toolId: "photo", icon: "/icons/dock/mac/photo.svg", labelKey: "workspace.tool.photo", draggable: true },
   { toolId: "textbox", icon: "/icons/dock/mac/text.svg", labelKey: "workspace.tool.textbox", draggable: true },
+  // moss/070: 인덱스 메모지 — 판을 구역으로 나누는 책갈피 색 메모지. ⌘8.
+  { toolId: "index", icon: "/icons/dock/mac/index.svg", labelKey: "workspace.tool.index", draggable: true },
   { toolId: "board", icon: "/icons/dock/mac/folder.svg", labelKey: "workspace.tool.board", draggable: true },
   { toolId: "signals", icon: "/icons/sidebar/signals-v2.png", labelKey: "signals.sidebar.label", draggable: false },
   { toolId: "trash", icon: "/icons/dock/mac/trash.svg", labelKey: "workspace.tool.trash", draggable: false },
@@ -119,7 +123,7 @@ function clientModKey(): string {
   return /Mac|iPhone|iPad|iPod/i.test(platform) ? "⌘" : "Ctrl+";
 }
 
-/** 도구의 단축키 표기 — ⌘1~7 대상이 아니면 undefined. */
+/** 도구의 단축키 표기 — ⌘1~8 대상이 아니면 undefined. */
 function shortcutText(id: DockToolId, modKey: string): string | undefined {
   const digit = shortcutDigitOf(id);
   return digit === null ? undefined : `${modKey}${digit}`;
@@ -361,7 +365,9 @@ export function Dock({
       // 중심과 일치한다(예전엔 세 kind 모두 -120 하나로 고정 — frame(320폭)·board
       // (200폭)에서는 중심이 어긋났다).
       const halfWidth =
-        toolId === "photo" ? PHOTO_DEFAULT_WIDTH / 2 : widthForKind(kindForTool(previewToolOf(toolId))) / 2;
+        toolId === "photo" ? PHOTO_DEFAULT_WIDTH / 2
+        : toolId === "index" ? INDEX_WIDTH / 2
+        : widthForKind(kindForTool(previewToolOf(toolId))) / 2;
       const wx = (sx - viewportNow.x) / viewportNow.scale - halfWidth;
       const wy = (sy - viewportNow.y) / viewportNow.scale - 20;
 
@@ -419,6 +425,7 @@ export function Dock({
     "workspace.tool.link": t("workspace.tool.link"),
     "workspace.tool.photo": t("workspace.tool.photo"),
     "workspace.tool.textbox": t("workspace.tool.textbox"),
+    "workspace.tool.index": t("workspace.tool.index"),
     "workspace.tool.board": t("workspace.tool.board"),
     "signals.sidebar.label": t("signals.sidebar.label"),
     "workspace.tool.trash": t("workspace.tool.trash"),
@@ -515,7 +522,8 @@ export function Dock({
               }}
               className={styles.moreMenu}>
               {/* Extra tools create at viewport center; primary tools retain drag/drop. */}
-              {DOCK_ITEMS.filter(item => item.draggable && !["text", "todo", "photo"].includes(item.toolId)).map(item => (
+              {/* moss/070: 인덱스는 모바일 도크 범위 밖이라 더보기 메뉴에 넣지 않는다. */}
+              {DOCK_ITEMS.filter(item => item.draggable && !["text", "todo", "photo", "index"].includes(item.toolId)).map(item => (
                 <DropdownMenu.Item key={item.toolId}
                   aria-label={LABELS[item.labelKey]}
                   className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 outline-none data-[highlighted]:bg-[color:var(--color-hover)]"

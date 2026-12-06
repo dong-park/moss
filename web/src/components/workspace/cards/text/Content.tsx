@@ -17,6 +17,7 @@ import { memoFace } from "./face";
 import { TodoFace } from "./TodoFace";
 import { LinkFace } from "./LinkFace";
 import { LinkInputFace } from "./LinkInputFace";
+import { IndexFace } from "./IndexFace";
 
 // 종이 사진. 색조 층 mask도 같은 파일이어야 종이 바깥 투명부에 색이 안 칠해진다.
 export const MEMO_PAPER = 'url("/cards/v2/text.png") 0 0 / 100% 100% no-repeat';
@@ -114,6 +115,9 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
 
   if (face.t === "linkEmpty") {
     return <LinkInputFace cardId={card.id} editing={editing} onCommitEdit={onCommitEdit} />;
+  }
+  if (face.t === "index") {
+    return <IndexFace card={card} editing={editing} onCommitEdit={onCommitEdit} />;
   }
   if (face.t === "todo") {
     return <TodoFace card={card} items={face.items} editing={editing} onCommitEdit={onCommitEdit} />;

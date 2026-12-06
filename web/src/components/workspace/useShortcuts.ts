@@ -27,11 +27,11 @@ function isModalOpen(store: ReturnType<typeof useWorkspace.getState>): boolean {
  * 글로벌 단축키 — FEAT-capture AC-1.
  *
  * - Cmd/Ctrl + Shift + N : 마지막 사용한 도구로 화면 중앙에 카드 생성
- * - Cmd/Ctrl + 1 ~ 7     : 메모·할 일·링크·사진·텍스트·메모판·파일함을 화면 중앙에 생성
- *                          (spec 030 — 도크 버튼을 누른 것과 같다. SHORTCUT_TOOLS 순서)
+ * - Cmd/Ctrl + 1 ~ 8     : 메모·할 일·링크·사진·텍스트·메모판·파일함·인덱스를 화면 중앙에 생성
+ *                          (spec 030·moss/070 — 도크 버튼을 누른 것과 같다. SHORTCUT_TOOLS 순서)
  *
  * 텍스트 입력 중에는 발동하지 않는다 (예외: Cmd+Shift+N은 작성 흐름을 끊지 않게 항상 작동).
- * Cmd+1~7은 입력 중에 비활성 — 사용자가 숫자 입력하는 동안 카드가 튀어나오면 안 됨.
+ * Cmd+1~8은 입력 중에 비활성 — 사용자가 숫자 입력하는 동안 카드가 튀어나오면 안 됨.
  */
 export function useShortcuts(): void {
   useEffect(() => {
@@ -75,7 +75,7 @@ export function useShortcuts(): void {
         return;
       }
 
-      // Cmd+1 ~ Cmd+7  ('1'=SHORTCUT_TOOLS[0] … '7'=[6]). 8·9·0은 그대로 브라우저에 둔다.
+      // Cmd+1 ~ Cmd+8  ('1'=SHORTCUT_TOOLS[0] … '8'=[7] 인덱스). 9·0은 그대로 브라우저에 둔다.
       if (!e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
         if (isTyping() || store.editingId) return;
         const idx = Number(e.key) - 1;

@@ -112,9 +112,9 @@ describe("FEAT-capture AC-1: 글로벌 단축키", () => {
     fireEvent.keyDown(window, { key: "7", code: "Digit7", metaKey: true });
     expect(createBoard).toHaveBeenCalledTimes(1);
 
-    // Cmd+8은 대상이 없어 아무 일도 안 한다.
+    // Cmd+9는 대상이 없어 아무 일도 안 한다(Cmd+8은 moss/070 인덱스).
     const before = useWorkspace.getState().cards.length;
-    fireEvent.keyDown(window, { key: "8", code: "Digit8", metaKey: true });
+    fireEvent.keyDown(window, { key: "9", code: "Digit9", metaKey: true });
     await new Promise((r) => setTimeout(r, 5));
     expect(useWorkspace.getState().cards.length).toBe(before);
   });
