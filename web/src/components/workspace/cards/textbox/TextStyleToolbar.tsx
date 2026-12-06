@@ -57,7 +57,7 @@ export function TextStyleToolbar({ card }: { card: Card }) {
         e.stopPropagation();
       }}
       onDoubleClick={(e) => e.stopPropagation()}
-      className="absolute -top-10 left-0 z-[32] flex items-center gap-1 rounded-lg border border-border bg-bg px-1.5 py-1 shadow-card"
+      className="absolute -top-10 left-0 z-[32] flex w-max items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-bg px-1.5 py-1 shadow-card"
     >
       {SIZES.map((size) => (
         <button
@@ -78,7 +78,7 @@ export function TextStyleToolbar({ card }: { card: Card }) {
         </button>
       ))}
 
-      <label className="flex items-center gap-0.5 pl-0.5 text-[11px] text-text-soft">
+      <label className="ml-1 flex shrink-0 items-center gap-1.5 pr-1 text-[11px] text-text-soft">
         <input
           type="number"
           inputMode="numeric"
@@ -87,6 +87,8 @@ export function TextStyleToolbar({ card }: { card: Card }) {
           step={1}
           aria-label={t("workspace.textbox.size.px")}
           data-textbox-px
+          // 전역 *:focus-visible 링(2px, 바깥 2px)이 옆 "px" 글자를 덮어서 끈다 — 테두리·ring으로 대신 보인다.
+          style={{ outline: "none" }}
           value={draft ?? String(fontPx)}
           onChange={(e) => setDraft(e.target.value)}
           onPointerDown={(e) => e.stopPropagation()}
@@ -102,7 +104,7 @@ export function TextStyleToolbar({ card }: { card: Card }) {
               setDraft(null);
             }
           }}
-          className="h-6 w-10 rounded-md border border-border bg-bg px-1 text-right text-[12px] text-text outline-none focus:border-text [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          className="h-6 w-11 shrink-0 rounded-md border border-border bg-bg px-1.5 text-right text-[12px] text-text outline-none focus:border-text focus-visible:ring-1 focus-visible:ring-text [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
         px
       </label>
