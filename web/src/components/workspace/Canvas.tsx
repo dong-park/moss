@@ -64,6 +64,12 @@ import {
   storePhoto,
   warnDropLimitExceeded,
 } from "./canvasCapture";
+import {
+  appendImagesToMemo,
+  handleCardCopy,
+  imagePasteTarget,
+  pasteCopiedCards,
+} from "./canvasClipboard";
 
 /** FEAT-home AC-2: 시스템 보드에서 빈 안내로 전환되는 메모 임계치. */
 const SYSTEM_EMPTY_THRESHOLD = 10;
@@ -72,6 +78,15 @@ const SYSTEM_EMPTY_THRESHOLD = 10;
 const VIRTUALIZATION_TOAST_THRESHOLD = 200;
 
 const WHEEL_ZOOM_INTENSITY = 0.0015;
+/** 줄 단위(deltaMode=1, Firefox 마우스 휠) 한 줄의 픽셀 — 브라우저 기본 줄 높이 근사. */
+const WHEEL_LINE_PX = 16;
+
+/** wheel delta → 픽셀. 줄·쪽 단위로 오는 휠도 픽셀로 맞춘다. */
+export function wheelPixels(delta: number, deltaMode: number): number {
+  if (deltaMode === 1) return delta * WHEEL_LINE_PX;
+  if (deltaMode === 2) return delta * (typeof window === "undefined" ? 800 : window.innerHeight);
+  return delta;
+}
 const MARQUEE_THRESHOLD = 4; // px — 박스로 인식할 최소 드래그 거리
 const TEXT_PLACEMENT_DBLCLICK_GUARD_MS = 500; // T 배치 직후 이 시간 안의 dblclick은 무시
 
@@ -279,6 +294,13 @@ export function Canvas() {
       if (active?.matches("input, textarea, [contenteditable='true']")) return;
 
       const imageFiles = extractImageFilesFromClipboard(e);
+      // 메모 1장만 고른 채(편집 아님) 이미지를 붙이면 그 메모 끝에 이미지 블록.
+      const memoTarget = imageFiles.length > 0 ? imagePasteTarget() : null;
+      if (memoTarget) {
+        e.preventDefault();
+        void appendImagesToMemo(memoTarget, imageFiles);
+        return;
+      }
       if (imageFiles.length > 0) {
         e.preventDefault();
         void (async () => {
@@ -309,14 +331,29 @@ export function Canvas() {
       }
 
       const text = e.clipboardData?.getData("text/plain") ?? "";
+      // ⌘C로 복사한 카드 그대로면 24px 비켜 복제한다.
+      if (pasteCopiedCards(text)) {
+        e.preventDefault();
+        return;
+      }
       // 주소 하나만 붙여넣으면 링크 메모. 허용 스킴 밖이면 일반 붙여넣기로 떨어뜨린다
       // (1단계 리뷰: javascript: 등 링크 저장형 XSS 차단, blocks.ts 참고).
       if (!isUrlOnly(text.trim()) || !serializeBlock({ type: "link", url: text.trim() })) return;
       e.preventDefault();
       createLinkMemo(text, { centerSize: centerSize() });
     };
+    // ⌘C — 고른 카드의 글을 시스템 클립보드에 쓴다(남은 이미지가 다시 붙지 않게).
+    const onCopy = (e: ClipboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.matches("input, textarea, [contenteditable='true']")) return;
+      handleCardCopy(e);
+    };
     window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
+    window.addEventListener("copy", onCopy);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("copy", onCopy);
+    };
   }, [canvasRect, addPhotoAt]);
 
   /* ─ 캔버스 파일 드롭(FEAT-sticky-redesign n6, spec AC-6·AC-7·§4):
@@ -514,7 +551,7 @@ export function Canvas() {
     desktopMode,
   ]);
 
-  /* ─ 휠 줌 (desktopMode에서는 캔버스 1:1 고정: 일반 스크롤은 통과, 핀치·단축키 줌은 차단) ─ */
+  /* ─ 휠: 쓸기·휠=이동, 오므리기·⌘+휠=줌 (desktopMode에서는 캔버스 1:1 고정: 일반 스크롤은 통과, 핀치·단축키 줌은 차단) ─ */
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -525,13 +562,19 @@ export function Canvas() {
         }
         return;
       }
-      // pinch 트랙패드는 ctrlKey=true로 들어옴. 일반 휠도 줌으로.
       e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-      const factor = Math.exp(-e.deltaY * WHEEL_ZOOM_INTENSITY);
-      zoomAt(factor, sx, sy);
+      // spec 030: 오므리기(트랙패드 핀치는 ctrlKey=true)와 ⌘+휠만 확대·축소.
+      if (e.ctrlKey || e.metaKey) {
+        const rect = el.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const factor = Math.exp(-wheelPixels(e.deltaY, e.deltaMode) * WHEEL_ZOOM_INTENSITY);
+        zoomAt(factor, sx, sy);
+        return;
+      }
+      // 두 손가락 쓸기·마우스 휠은 판 이동 — 트랙패드와 마우스를 가르지 않는다(주인 결정).
+      // 쓸어 올리면(deltaY>0) 판 아래쪽이 보이게 판을 위로 옮긴다. 배율은 그대로.
+      panBy(-wheelPixels(e.deltaX, e.deltaMode), -wheelPixels(e.deltaY, e.deltaMode));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
 
@@ -558,7 +601,7 @@ export function Canvas() {
       el.removeEventListener("gesturechange", onGesture);
       window.removeEventListener("keydown", onZoomShortcut);
     };
-  }, [zoomAt, desktopMode]);
+  }, [zoomAt, panBy, desktopMode]);
 
   /* ─ Space+drag / 미들 마우스 팬 — capture phase로 등록해 카드 위에서도 가로챔 ─ */
   useEffect(() => {
