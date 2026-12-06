@@ -49,6 +49,7 @@ interface NoteView {
   content?: string;
   color?: string;
   textSize?: string;
+  textSizePx?: number;
   x?: number;
   y?: number;
   width?: number;
@@ -172,7 +173,8 @@ export function renderBoard(boardId: string, view: BoardView, serverNames: Map<s
         const lines = ["### " + oneLine(noteLabel(note)) + " [" + note.id + "]"];
         const facts = ["종류 " + note.kind];
         if (note.color) facts.push("색 " + note.color);
-        if (note.textSize) facts.push("글자 크기 " + note.textSize);
+        if (typeof note.textSizePx === "number") facts.push("글자 크기 " + note.textSizePx + "px");
+        else if (note.textSize) facts.push("글자 크기 " + note.textSize);
         if (typeof note.x === "number" && typeof note.y === "number") facts.push("위치 (" + note.x + ", " + note.y + ")");
         if (typeof note.width === "number") facts.push("크기 " + note.width + "×" + (note.height ?? "자동"));
         const frame = note.frameId === undefined ? undefined : byId.get(note.frameId);

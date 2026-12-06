@@ -73,7 +73,7 @@ it("left textbox handle anchors the right edge in the document, including undo",
   expectGroupClosed();
   expect(um().undoStack).toHaveLength(1);
   pressUndo();
-  expect(note(id)).toMatchObject({ width: start.width, x: 400, y: 100, autoWidth: true });
+  expect(note(id)).toMatchObject({ width: start.width, x: 400, y: 100, autoWidth: false });
 });
 
 it("NW frame drag keeps the opposite corner and legacy baseWidth, without scaling children", async () => {

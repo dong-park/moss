@@ -75,6 +75,16 @@ export interface Note {
    */
   textSize?: TextSize;
   /**
+   * textbox 글자 크기 px(8~120). 있으면 textSize보다 먼저 쓴다. 옛 행은 없다 — textSize로 그린다.
+   * textSize는 옛 클라이언트를 위해 가장 가까운 단계로 함께 둔다. 비인덱스 optional.
+   */
+  textSizePx?: number;
+  /**
+   * textbox 칸의 최소 높이. 새로 만든 텍스트는 220×130 칸으로 시작하고, 글이 넘치면 높이만 는다.
+   * 옛 행은 없다 — 내용 높이 그대로. 비인덱스 optional.
+   */
+  minHeight?: number;
+  /**
    * FEAT-text-tool: true(기본)면 width는 측정값 캐시, false면 사용자 고정 폭.
    * 비인덱스 optional — stores() 변경 불필요.
    */

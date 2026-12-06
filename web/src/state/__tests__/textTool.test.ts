@@ -84,7 +84,10 @@ describe("FEAT-text-tool: textbox 생성·스토어", () => {
 
     expect(card?.kind).toBe("textbox");
     expect(card?.aiOptOut).toBe(true);
-    expect(card?.autoWidth).toBe(true);
+    // 새 텍스트는 220×130 고정 폭 칸이다(050).
+    expect(card?.autoWidth).toBe(false);
+    expect(card?.width).toBe(220);
+    expect(card?.minHeight).toBe(130);
     expect(card?.textSize).toBe(TEXT_DEFAULT_SIZE);
     expect(card?.height).toBeUndefined();
     expect(state.editingId).toBe(id);
@@ -148,6 +151,7 @@ describe("FEAT-text-tool: textbox 생성·스토어", () => {
 
   it("setTextMeasuredWidth — 자동 폭 캐시만 갱신, 고정 폭은 무시 (AC-3)", () => {
     const id = useWorkspace.getState().addCardAt("textbox", 0, 0);
+    useWorkspace.getState().setTextWidth(id, "auto");
     useWorkspace.getState().setTextMeasuredWidth(id, 333);
     let card = useWorkspace.getState().cards.find((c) => c.id === id);
     expect(card?.width).toBe(333);
@@ -162,6 +166,7 @@ describe("FEAT-text-tool: textbox 생성·스토어", () => {
 
   it("자동 폭 하한은 작은 값 — 짧은 라벨을 120px로 부풀리지 않는다 (P1-4)", () => {
     const id = useWorkspace.getState().addCardAt("textbox", 0, 0);
+    useWorkspace.getState().setTextWidth(id, "auto");
     useWorkspace.getState().setTextMeasuredWidth(id, 10);
     const card = useWorkspace.getState().cards.find((c) => c.id === id);
     expect(card?.autoWidth).toBe(true);
