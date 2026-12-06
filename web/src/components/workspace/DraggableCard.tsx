@@ -22,6 +22,7 @@ import { memoFace } from "./cards/text/face";
 import controlStyles from "./canvasControls.module.css";
 import { isExpandable } from "./cards/_shared/expandable";
 import { ResizeHandles } from "./ResizeHandles";
+import { CORNER_OUTSET } from "./handleGeometry";
 import { storePhoto } from "./canvasCapture";
 import {
   cardTilt,
@@ -195,6 +196,12 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   );
   // FEAT-memo-variety: 메모 고유 각도·색조는 id 해시로 정해진다. 비메모는 무변화.
   const penMode = useWorkspace((s) => s.penMode);
+  const showResizeHandles =
+    isOnlySelected && !editing && !penMode &&
+    (!touchControls || (mobileOperation.kind === "resize" && mobileOperation.cardId === card.id));
+  // spec 020: 데스크톱 크기 조절 칸은 변 바깥까지 잡혀야 한다. 잘리는 카드는 고른 동안만
+  // overflow:clip 에 여백을 줘 바깥 반쪽이 살아 있게 한다(여백을 모르는 브라우저는 지금처럼 변에서 자른다).
+  const resizeClipMargin = showResizeHandles && !touchControls ? CORNER_OUTSET : 0;
   const baseTransform = memoBaseTransform(card, penMode);
   const liftedTransform = memoLiftedTransform(card);
   // FEAT-drag-tilt: 흔들림이 얹힐 고유 각도. memoBaseTransform과 같은 규칙(메모·함).
@@ -1159,8 +1166,11 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         // FEAT-text-tool: textbox만 예외 — 선택 툴바가 카드 위로 떠야 해서 visible.
         // 메모판: 이름표가 판 바깥 위에 있다.
         // FEAT-photo-card: 사진도 예외 — 캡션 여백이 카드 상자 밖으로 흘러넘친다.
-        overflow:
-          faceCard || card.kind === "photo" || card.kind === "frame" ? "visible" : "hidden",
+        ...(faceCard || card.kind === "photo" || card.kind === "frame"
+          ? { overflow: "visible" }
+          : resizeClipMargin > 0
+            ? { overflow: "clip", overflowClipMargin: resizeClipMargin }
+            : { overflow: "hidden" }),
       }}
     >
       <CardContent
@@ -1236,7 +1246,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
           <AIOptOutBadge size={12} />
         </span>
       )}
-      {isOnlySelected && !editing && !penMode && (!touchControls || (mobileOperation.kind === "resize" && mobileOperation.cardId === card.id)) && (
+      {showResizeHandles && (
         <ResizeHandles card={card} measuredHeight={measuredHeight} mobile={touchControls} />
       )}
     </div>

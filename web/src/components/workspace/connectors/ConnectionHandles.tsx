@@ -37,7 +37,7 @@ export function ConnectionHandles({ card }: { card: Card }) {
             data-connection-handle={side}
             role="button"
             aria-label={t("workspace.connectors.handle.aria", { side })}
-            className="group absolute flex items-center justify-center"
+            className="group/arrow absolute flex items-center justify-center"
             style={{
               left: card.x + box.left,
               top: card.y + box.top,
@@ -61,7 +61,7 @@ export function ConnectionHandles({ card }: { card: Card }) {
               width={12}
               height={12}
               viewBox="0 0 12 12"
-              className={`transition-transform ${emphasized ? "" : "opacity-70 group-hover:scale-125 group-hover:opacity-100"}`}
+              className={`transition-transform ${emphasized ? "" : "opacity-70 group-hover/arrow:scale-125 group-hover/arrow:opacity-100"}`}
               style={{
                 transform: `rotate(${ARROW_ROTATE[side]}deg)`,
                 overflow: "visible",

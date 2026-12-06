@@ -5,7 +5,7 @@ import { useWorkspace, type Card } from "@/state/workspace";
 import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
 import { applyCardResize, finishCardResize, isAutoHeightCard, resizeFromHandle, type ResizeDirection } from "./cardSizing";
 import { ownResizePointer } from "./resizeSession";
-import { resizeHitStyle } from "./handleGeometry";
+import { EDGE_OUTSET, resizeHitStyle } from "./handleGeometry";
 
 type HandleDir = ResizeDirection;
 
@@ -22,18 +22,20 @@ const HANDLES: { dir: HandleDir; cursor: string; hitStyle: React.CSSProperties }
     hitStyle: { ...resizeHitStyle(dir), zIndex: dir.length === 2 ? 31 : 30 },
   }));
 
-/** 변 강조 선 — 칸 가운데(=카드 변)에 2px, 올리면 4px 진하게. */
+/** 변 강조 선 — 카드 변 바로 안쪽에 붙는다(잘리는 카드에서도 보인다). 올리면 진하고 두꺼워진다. */
 function EdgeLine({ dir }: { dir: HandleDir }) {
   const horizontal = dir === "n" || dir === "s";
+  const at: React.CSSProperties =
+    dir === "n" ? { top: EDGE_OUTSET } : dir === "s" ? { bottom: EDGE_OUTSET }
+      : dir === "e" ? { right: EDGE_OUTSET } : { left: EDGE_OUTSET };
   return (
     <span
       aria-hidden
       data-resize-edge-line={dir}
-      className={`pointer-events-none absolute rounded-full bg-accent-blue opacity-40 transition-all group-hover:opacity-100 ${
-        horizontal
-          ? "left-0 right-0 top-1/2 h-0.5 -translate-y-1/2 group-hover:h-1"
-          : "bottom-0 left-1/2 top-0 w-0.5 -translate-x-1/2 group-hover:w-1"
+      className={`pointer-events-none absolute rounded-full bg-accent-blue opacity-40 transition-all group-hover/edge:opacity-100 ${
+        horizontal ? "left-0 right-0 h-0.5 group-hover/edge:h-1" : "bottom-0 top-0 w-0.5 group-hover/edge:w-1"
       }`}
+      style={at}
     />
   );
 }
@@ -135,7 +137,7 @@ export function ResizeHandles({ card, measuredHeight, mobile = false }: {
       }}
       onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
-      className="group absolute"
+      className="group/edge absolute"
       style={{ ...(mobile ? mobileStyle : desktopStyle), cursor, touchAction: "none" }}
     >
       {mobile && !desktopMode && (
