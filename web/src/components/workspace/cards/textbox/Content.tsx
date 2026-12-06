@@ -42,6 +42,8 @@ export function TextboxCardContent({
   const minHeight = card.minHeight;
   const color = card.color ?? TEXT_DEFAULT_COLOR;
   const autoWidth = card.autoWidth !== false;
+  // 손잡이로 높이를 정한 텍스트 — 칸 높이를 채우고 넘친 글은 안에서 스크롤한다.
+  const fixedHeight = card.fixedHeight === true;
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
@@ -105,9 +107,9 @@ export function TextboxCardContent({
   return (
     <div
       // spec/card-faces.md: T는 흰 카드에 굵은 글씨 — 첫 화면 카드와 같은 모양.
-      className="relative w-full"
+      className={fixedHeight ? "relative flex h-full w-full flex-col" : "relative w-full"}
       style={{
-        ...(minHeight !== undefined ? { minHeight } : {}),
+        ...(minHeight !== undefined && !fixedHeight ? { minHeight } : {}),
         padding: `12px ${TEXTBOX_PADDING_X}px`,
         borderRadius: 6,
         background: "var(--color-card-base)",
@@ -134,37 +136,39 @@ export function TextboxCardContent({
         </span>
       )}
 
-      {editing ? (
-        <textarea
-          ref={textareaRef}
-          data-textbox-input
-          aria-label={t("workspace.textbox.inputLabel")}
-          value={card.content}
-          wrap="soft"
-          onChange={(e) => onChange(e.target.value)}
-          onBlur={onTextBlur}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              commit();
-            }
-          }}
-          className="block w-full resize-none border-none bg-transparent p-0 outline-none"
-          style={{
-            ...textStyle,
-            overflow: "hidden",
-            ...(minHeight !== undefined ? { minHeight: Math.max(0, minHeight - 24) } : {}),
-          }}
-        />
-      ) : (
-        <div
-          data-textbox-text
-          style={{ ...textStyle, minHeight: `${Math.round(sizePx * 1.3)}px` }}
-        >
-          {card.content}
+      <div className={fixedHeight ? "min-h-0 flex-1 overflow-y-auto" : undefined}>
+        {editing ? (
+          <textarea
+            ref={textareaRef}
+            data-textbox-input
+            aria-label={t("workspace.textbox.inputLabel")}
+            value={card.content}
+            wrap="soft"
+            onChange={(e) => onChange(e.target.value)}
+            onBlur={onTextBlur}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                commit();
+              }
+            }}
+            className="block w-full resize-none border-none bg-transparent p-0 outline-none"
+            style={{
+              ...textStyle,
+              overflow: "hidden",
+              ...(minHeight !== undefined && !fixedHeight ? { minHeight: Math.max(0, minHeight - 24) } : {}),
+            }}
+          />
+        ) : (
+          <div
+            data-textbox-text
+            style={{ ...textStyle, minHeight: `${Math.round(sizePx * 1.3)}px` }}
+          >
+            {card.content}
         </div>
       )}
+      </div>
 
       {isOnlySelected && !editing && <TextStyleToolbar card={card} />}
     </div>

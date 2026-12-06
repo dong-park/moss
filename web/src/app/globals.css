@@ -371,6 +371,9 @@ html[data-desktop="1"] [data-canvas-root="true"] {
   box-shadow: var(--shadow-card);
 }
 .moss-card-face .card p { margin: 0; }
+/* 손잡이로 높이를 정한 앞면 — 카드 높이를 채우고 넘친 글은 안에서 스크롤한다. */
+[data-fixed-height] > .moss-card-face { height: 100%; }
+[data-fixed-height] > .moss-card-face > .card { height: 100%; overflow-y: auto; }
 .moss-card-face .card.far { filter: blur(1.4px); opacity: 0.78; }
 .moss-card-face .yellow { background: var(--color-card-yellow); }
 .moss-card-face .blue { background: var(--color-card-blue); }

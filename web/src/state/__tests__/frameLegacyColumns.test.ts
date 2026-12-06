@@ -106,11 +106,11 @@ describe("옛 세로 칸 판 하위 호환 (T6·D4 A)", () => {
     expect(raw.columns).toEqual(LEGACY_COLUMNS);
   });
 
-  it("폭 상한은 max(1200, 지금 폭)이고 하한은 240이다", async () => {
+  it("판 폭은 하한 240만 있고 상한은 없다", async () => {
     await init();
     const id = pushLegacyFrame();
     useWorkspace.getState().resizeFrame(id, { width: 2500, height: 400 });
-    expect(card(id).width).toBe(1920); // 지금 폭을 넘겨 넓히지 못한다
+    expect(card(id).width).toBe(2500);
     useWorkspace.getState().resizeFrame(id, { width: 1600, height: 400 });
     expect(card(id).width).toBe(1600); // 1200 위에서도 줄어든다
     useWorkspace.getState().resizeFrame(id, { width: 100, height: 400 });
@@ -118,15 +118,15 @@ describe("옛 세로 칸 판 하위 호환 (T6·D4 A)", () => {
 
     const free = useWorkspace.getState().addFrameAt(2000, 0);
     useWorkspace.getState().resizeFrame(free, { width: 5000, height: 220 });
-    expect(card(free).width).toBe(1200);
+    expect(card(free).width).toBe(5000);
   });
 
-  it("핸들 드래그 중 baseWidth(시작 폭)까지는 좁혔다 다시 넓힐 수 있다", async () => {
+  it("옛 넓은 판도 좁혔다 다시 넓힐 수 있다", async () => {
     await init();
     const id = pushLegacyFrame();
-    useWorkspace.getState().resizeFrame(id, { width: 1300, height: 400, baseWidth: 1920 });
+    useWorkspace.getState().resizeFrame(id, { width: 1300, height: 400 });
     expect(card(id).width).toBe(1300);
-    useWorkspace.getState().resizeFrame(id, { width: 1900, height: 400, baseWidth: 1920 });
+    useWorkspace.getState().resizeFrame(id, { width: 1900, height: 400 });
     expect(card(id).width).toBe(1900);
   });
 });

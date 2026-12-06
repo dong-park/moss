@@ -323,7 +323,7 @@ describe("대조 R1~R2 판 삭제", () => {
   it("R1 지우기·되돌리기·다시 실행·되돌리기가 판·배경·소속을 지키고 한 단계씩이다", async () => {
     const v = await bootBoard("V");
     const f = frameWith(A);
-    ws().resizeFrame(f, { width: 1000, height: 1000, baseWidth: 1000 });
+    ws().resizeFrame(f, { width: 1000, height: 1000 });
     const m1 = addMemo(100, 100);
     ws().resolveMembership([m1]);
     expect(card(m1).frameId).toBe(f);
@@ -377,7 +377,7 @@ describe("대조 R3 배경 교체 크기", () => {
   it("R3 A(800x800)를 B(800x200)로 바꾸면 판이 줄고, 되돌리기 한 번이 배경·높이·소속을 되살린다", async () => {
     const v = await bootBoard("V");
     const f = frameWith(A);
-    ws().resizeFrame(f, { width: 1000, height: 1000, baseWidth: 1000 });
+    ws().resizeFrame(f, { width: 1000, height: 1000 });
     const h0 = card(f).height;
     const m = addMemo(card(f).x + 100, card(f).y + 600);
     ws().resolveMembership([m]);

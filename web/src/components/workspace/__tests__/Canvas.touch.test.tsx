@@ -212,7 +212,7 @@ it.each([0.25, 0.5, 1])("native touch on SE resize owns the gesture at scale %s,
   pointer(el, "pointerdown", 1, 200, 200);
   pointer(window, "pointermove", 1, 248, 224);
   pointer(window, "pointerup", 1, 248, 224);
-  expect(card(id)).toMatchObject({ width: w + 48 / scale, height: w + 48 / scale, x: 100, y: 100 });
+  expect(card(id)).toMatchObject({ width: w + 48 / scale, height: w + 24 / scale, x: 100, y: 100 });
   expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale });
   expectGroupClosed();
   expect(um().undoStack).toHaveLength(1);

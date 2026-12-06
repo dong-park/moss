@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useWorkspace, type Card } from "@/state/workspace";
 import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
-import { applyCardResize, finishCardResize, isAutoHeightCard, resizeFromHandle, type ResizeDirection } from "./cardSizing";
+import { applyCardResize, finishCardResize, isAutoHeightCard, isFreeSizeCard, resizeFromHandle, type ResizeDirection } from "./cardSizing";
 import { ownResizePointer } from "./resizeSession";
 import { EDGE_OUTSET, resizeHitStyle } from "./handleGeometry";
 
@@ -49,10 +49,10 @@ export function ResizeHandles({ card, measuredHeight, mobile = false }: {
 }) {
   const scale = useWorkspace((s) => s.viewport.scale);
   const desktopMode = useWorkspace((s) => s.desktopMode);
-  const autoHeight = isAutoHeightCard(card);
+  const widthOnly = isAutoHeightCard(card) && !isFreeSizeCard(card);
   const visibleHandles = mobile
-    ? HANDLES.filter((h) => h.dir === (autoHeight ? "e" : "se"))
-    : autoHeight ? HANDLES.filter((h) => h.dir === "e" || h.dir === "w") : HANDLES;
+    ? HANDLES.filter((h) => h.dir === (widthOnly ? "e" : "se"))
+    : widthOnly ? HANDLES.filter((h) => h.dir === "e" || h.dir === "w") : HANDLES;
   const finishRef = useRef<(() => void) | null>(null);
   const suppressMouseUntil = useRef(0);
   useEffect(() => () => { finishRef.current?.(); }, []);

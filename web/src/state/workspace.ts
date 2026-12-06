@@ -268,6 +268,8 @@ export interface Card {
    * false면 사용자 고정 폭. 다른 kind에는 의미 없다.
    */
   autoWidth?: boolean;
+  /** 메모·텍스트를 손잡이로 크기 조절하면 true — 정사각·자동 높이 대신 height를 그린다. */
+  fixedHeight?: boolean;
   attachmentRef?: string;
   mediaType?: string;
   /**
@@ -406,14 +408,14 @@ export const CARD_MAX_HEIGHT = 1200;
 export const FRAME_MIN_WIDTH = 240;
 export const FRAME_MIN_HEIGHT = 160;
 
-/** 판 폭 한계: 최소 240, 최대는 max(1200, 지금 폭). 옛 세로 칸 판(최대 2400)이 줄어들지 않게 한다. */
-export function clampFrameWidth(currentWidth: number, nextWidth: number): number {
-  return clamp(nextWidth, FRAME_MIN_WIDTH, Math.max(CARD_MAX_WIDTH, currentWidth));
+/** 판 폭 한계: 최소 240만 둔다. 최대는 없다. */
+export function clampFrameWidth(nextWidth: number): number {
+  return Math.max(FRAME_MIN_WIDTH, nextWidth);
 }
 
 /** 배경 원본 크기에 맞춘 판 높이 — 폭 × h ÷ w, 최소·최대 높이로 자른다. */
 function fitFrameHeight(width: number, bg: { w: number; h: number }): number {
-  return clamp(Math.round((width * bg.h) / bg.w), FRAME_MIN_HEIGHT, CARD_MAX_HEIGHT);
+  return Math.max(FRAME_MIN_HEIGHT, Math.round((width * bg.h) / bg.w));
 }
 
 /**
@@ -792,7 +794,7 @@ interface WorkspaceState {
    */
   resizeCard: (
     id: string,
-    next: { width: number; height: number; x?: number; y?: number },
+    next: { width: number; height: number; x?: number; y?: number; fixHeight?: boolean },
   ) => void;
   /* ─────────── FEAT-sticky-redesign: 메모판(frame) ─────────── */
   /** 지정 좌표에 메모판(기본 320×220, 최소 240×160)을 만든다. n8 독이 부른다. */
@@ -815,14 +817,10 @@ interface WorkspaceState {
    * DB 반영은 판+멤버를 한 Dexie 트랜잭션으로 쓰는 그룹 쓰기를 각 카드 키로 디바운스 예약한다(동시성 §: 일부만 저장 금지).
    */
   moveFrame: (frameId: string, dx: number, dy: number) => void;
-  /** 판 리사이즈. 폭은 [[clampFrameWidth]], 높이는 [[FRAME_MIN_HEIGHT]]~[[CARD_MAX_HEIGHT]]로 클램프. */
+  /** 판 리사이즈. 폭은 [[clampFrameWidth]], 높이는 [[FRAME_MIN_HEIGHT]] 이상. 최대는 없다. */
   resizeFrame: (
     id: string,
-    /**
-     * baseWidth: 자유 판 상한 계산에 쓸 기준 폭. 핸들 드래그는 시작 폭을 넘긴다 —
-     * 드래그 중 바뀌는 현재 폭을 쓰면 좁혔다 넓힐 때 상한이 내려가 반대편 모서리가 튄다.
-     */
-    next: { width: number; height: number; x?: number; y?: number; baseWidth?: number },
+    next: { width: number; height: number; x?: number; y?: number },
   ) => void;
   /** 판 이름 변경. 1~40자, trim 후 빈 문자열이면 "새 메모판"으로 되돌린다. */
   renameFrame: (id: string, name: string) => void;
@@ -1438,9 +1436,9 @@ function decodeNoteToCard(note: Note): Card {
     x: note.x,
     y: note.y,
     width: note.width,
-    // 메모(text)는 항상 정사각형 — 옛 데이터의 직사각 height와 높이 없는 행(납작 메모)을
-    // width로 정규화한다.
-    height: kind === "text" ? note.width : note.height,
+    // 메모(text)는 정사각형 — 옛 데이터의 직사각 height와 높이 없는 행(납작 메모)을
+    // width로 정규화한다. 손잡이로 높이를 정한 메모(fixedHeight)만 저장된 높이를 쓴다.
+    height: kind === "text" && !(note.fixedHeight && note.height !== undefined) ? note.width : note.height,
     content,
     // FEAT-text-tool: textbox 색·크기·폭 모드. 다른 kind는 이 칸을 쓰지 않는다.
     color: note.color,
@@ -1448,6 +1446,7 @@ function decodeNoteToCard(note: Note): Card {
     textSizePx: note.textSizePx,
     minHeight: note.minHeight,
     autoWidth: note.autoWidth,
+    fixedHeight: note.fixedHeight,
     attachmentRef: note.attachmentRef,
     mediaType: note.mediaType,
     overlay: note.overlay,
@@ -1639,6 +1638,7 @@ function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
     ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
     ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
+    ...(card.fixedHeight !== undefined ? { fixedHeight: card.fixedHeight } : {}),
     attachmentRef: card.attachmentRef,
     mediaType: card.mediaType,
     overlay: card.overlay,
@@ -1745,6 +1745,7 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
     ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
     ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
+    ...(card.fixedHeight !== undefined ? { fixedHeight: card.fixedHeight } : {}),
     attachmentRef: card.attachmentRef,
     mediaType: card.mediaType,
     overlay: card.overlay,
@@ -3875,12 +3876,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         if (c.id !== id) return c;
         const w = clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH);
         const clamped = clamp(next.height, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT);
+        // 손잡이로 높이를 정하면(fixHeight) 메모·텍스트도 폭과 높이를 따로 갖는다.
+        const fix = (next.fixHeight || c.fixedHeight) && (c.kind === "text" || c.kind === "textbox");
         // 종이 메모만 정사각형이다. 링크·할 일 앞면은 폭만 바꾸고 실측 높이를 유지한다.
-        const h = c.kind === "text"
-          ? (memoFace(c.content).t === "paper" ? w : c.height)
-          : clamped;
+        const h = fix
+          ? clamped
+          : c.kind === "text"
+            ? (memoFace(c.content).t === "paper" ? w : c.height)
+            : clamped;
         updated = {
           ...c,
+          ...(fix ? { fixedHeight: true } : {}),
+          ...(fix && c.kind === "textbox" ? { autoWidth: false } : {}),
           width: w,
           height: h,
           x: next.x !== undefined ? next.x : c.x,
@@ -4006,9 +4013,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id || c.kind !== "frame") return c;
-        // 상한은 "지금 폭까지" — 옛 세로 칸 판(1920)이 줄어들지도, 더 넓어지지도 않는다.
-        const w = clampFrameWidth(next.baseWidth ?? c.width, next.width);
-        let h = clamp(next.height, FRAME_MIN_HEIGHT, CARD_MAX_HEIGHT);
+        const w = clampFrameWidth(next.width);
+        let h = Math.max(FRAME_MIN_HEIGHT, next.height);
         let y = next.y !== undefined ? next.y : c.y;
         // FEAT-frame-image-template: 배경이 있으면 폭에 맞춰 높이로 비율을 지킨다.
         // 위쪽 핸들(y가 움직인 경우)은 아래 가장자리를 고정한다.
@@ -4361,7 +4367,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const h = Math.round(height);
     // 잰 높이를 저장한다 — 새로고침 뒤 화면 밖 카드도 연결선·판 판정이 실제 높이를 쓴다.
     const prev = get().cards.find((c) => c.id === id);
-    if (!prev || prev.height === h) return;
+    // 손잡이로 정한 높이는 화면이 잰 높이로 덮지 않는다.
+    if (!prev || prev.height === h || prev.fixedHeight) return;
     const updated = { ...prev, height: h };
     set((s) => ({ cards: s.cards.map((c) => (c.id === id ? updated : c)) }));
     persistCardDebounced(updated, get().currentBoardId);

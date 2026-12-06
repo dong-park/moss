@@ -89,6 +89,8 @@ export interface Note {
    * 비인덱스 optional — stores() 변경 불필요.
    */
   autoWidth?: boolean;
+  /** 메모·텍스트를 손잡이로 크기 조절하면 true — height를 그대로 그린다. 없으면 정사각·자동 높이. */
+  fixedHeight?: boolean;
   aiOptOut: boolean;
   createdAt: number;
   updatedAt: number;

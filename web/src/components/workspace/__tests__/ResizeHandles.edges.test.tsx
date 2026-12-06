@@ -53,13 +53,13 @@ describe("spec 020 · 테두리 크기 조절", () => {
     }
   });
 
-  it("높이가 내용을 따르는 글상자: 좌우 변 전체가 폭 조절 칸이다(아래 공중 점 없음)", async () => {
+  it("글상자: 변 4개가 변 길이 전체를 덮고, 오른쪽 변은 폭만 바꾼다", async () => {
     const p = await bootBoard();
     const id = addMemo(100, 100, "textbox");
     await readyCheck(p);
     const w0 = card(id).width;
     const { container } = render(<ResizeHandles card={card(id)} measuredHeight={120} />);
-    expect(container.querySelectorAll("[data-resize-handle]")).toHaveLength(2);
+    expect(container.querySelectorAll("[data-resize-handle]")).toHaveLength(8);
     for (const dir of ["e", "w"]) {
       const h = handle(container, dir);
       expect(h.style.bottom).toBe("0px");
