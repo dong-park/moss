@@ -1056,7 +1056,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         setEditing(card.id);
         return;
       }
-      if (face.t === "linkEmpty") {
+      // moss/070: 인덱스는 제목 한 줄뿐이다 — 메모 창 대신 카드에서 제목을 고친다.
+      if (face.t === "linkEmpty" || face.t === "index") {
         setEditing(card.id); // 입력칸에 포커스
         return;
       }

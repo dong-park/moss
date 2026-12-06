@@ -1,6 +1,7 @@
 import { blocksToMarkdown } from "./cardContent";
 import { countBlocks } from "./blocks";
 import { EMPTY_LINK_CONTENT } from "./linkContent";
+import { INDEX_CONTENT } from "./indexContent";
 import { memoFace } from "./memoFace";
 import { t } from "@/i18n";
 import type { Note } from "./db/schema";
@@ -21,7 +22,7 @@ export function plainText(markdown: string): string {
  */
 export function plainTextRaw(markdown: string): string {
   // The reserved value is internal only as a complete body. Code/prose stays searchable.
-  if (markdown === EMPTY_LINK_CONTENT) return "";
+  if (markdown === EMPTY_LINK_CONTENT || markdown === INDEX_CONTENT) return "";
   return markdownText(markdown);
 }
 
@@ -95,7 +96,7 @@ export function presentMemo(note: Presentable, raw: string): MemoPresentation {
   // Titles are derived for display only; title edit and sort still use note.title.
   const firstLine = todo ? todo.find(item => markdownText(item.text).trim())?.text
     : blocksToMarkdown(note.content).split("\n").map(line => line.trim()).find(line => line && !/^(`{3,}|~{3,})/.test(line) && markdownText(line));
-  const firstText = face?.t === "linkEmpty" ? "" : type === "link" && face?.t === "link" ? face.title
+  const firstText = face?.t === "linkEmpty" || face?.t === "index" ? "" : type === "link" && face?.t === "link" ? face.title
     : type === "photo" || type === "textbox" ? note.content.split("\n").find(line => line.trim())
     : firstLine ? markdownText(firstLine) : "";
   const displayTitle = title || (empty ? emptyLabel : firstText?.trim()) || fallback;

@@ -2,6 +2,7 @@
 
 import { canvasControlInsets } from "@/design/canvasControls";
 import { memoFace } from "./memoFace";
+import { INDEX_CONTENT, INDEX_HEIGHT, INDEX_WIDTH } from "./indexContent";
 import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
 import { useStorage } from "./storage";
@@ -338,7 +339,7 @@ export interface ConnectionDraft {
 export interface DockDrag {
   toolId: ToolId;
   /** 도크 전용 버튼의 프리뷰 모양 — 할 일·링크는 흰 카드, 사진은 빈 사진 카드(spec/card-faces.md). */
-  face?: "todo" | "link" | "photo";
+  face?: "todo" | "link" | "photo" | "index";
   screenX: number;
   screenY: number;
 }
@@ -766,6 +767,13 @@ interface WorkspaceState {
    * 소속 판은 복제본 자리로 다시 정한다. 만든 id 목록을 돌려준다.
    */
   duplicateCards: (source: readonly Card[], dx: number, dy: number) => string[];
+  /**
+   * moss/070: 지정 좌표에 인덱스 메모지(130×34 책갈피 색 메모)를 만들고 제목 입력 상태로 둔다.
+   * 새 카드 종류가 아니라 본문이 [[INDEX_CONTENT]]인 메모다(spec/card-faces.md 관례).
+   */
+  addIndexAt: (x: number, y: number) => string;
+  /** moss/070: 화면 가운데에 인덱스 메모지를 만든다(도크 클릭·글자 키 I). */
+  addIndexAtViewportCenter: (viewportSize?: { width: number; height: number }) => string;
   /** 화면 중앙의 world 좌표에 카드 생성 (단축키 진입). viewport 크기는 인자로 주입. */
   addCardAtViewportCenter: (
     toolId: ToolId,
@@ -3727,6 +3735,43 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return copies.map((c) => c.id);
   },
 
+  addIndexAt: (x, y) => {
+    const id = nextId();
+    const card: Card = {
+      id,
+      kind: "text",
+      x,
+      y,
+      width: INDEX_WIDTH,
+      height: INDEX_HEIGHT,
+      content: INDEX_CONTENT,
+      lastVisitedAt: Date.now(),
+    };
+    const owner = findOwningFrame(
+      get().cards.filter((c) => c.kind === "frame"),
+      cardCenter(card),
+    );
+    if (owner) card.frameId = owner.id;
+    set((s) => ({
+      cards: [...s.cards, card],
+      selectedIds: [id],
+      snapCardId: card.frameId ? id : s.snapCardId,
+      // 만들자마자 제목을 친다 — 메모(addCardAt)와 같은 편집 진입.
+      ...enterMode({ enter: "edit", id }, s),
+    }));
+    void persistCard(card, get().currentBoardId);
+    return id;
+  },
+
+  addIndexAtViewportCenter: (viewportSize) => {
+    const v = get().viewport;
+    const { sx, sy } = viewportCenterScreenPoint(viewportSize);
+    const wx = (sx - v.x) / v.scale - INDEX_WIDTH / 2;
+    const wy = (sy - v.y) / v.scale - INDEX_HEIGHT / 2;
+    const { x, y } = avoidCenterOverlap(wx, wy, INDEX_WIDTH, INDEX_HEIGHT, get().cards, visibleWorldRect(v, sx, sy));
+    return get().addIndexAt(x, y);
+  },
+
   addCardAtViewportCenter: (toolId, viewportSize) => {
     const v = get().viewport;
     const { sx, sy } = viewportCenterScreenPoint(viewportSize);
@@ -5497,6 +5542,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 const CREATING_ACTIONS = [
   "addCardAt",
   "addPhotoAt",
+  "addIndexAt",
+  "addIndexAtViewportCenter",
   "duplicateCards",
   "addFrameAt",
   "addCardAtViewportCenter",

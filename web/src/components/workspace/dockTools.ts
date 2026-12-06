@@ -4,22 +4,23 @@
  * moss/110: 수식키 없는 글자 키 하나(Figma·Miro 관례). ⌘1~7은 Chrome 맥이 탭 전환에 써서
  * 페이지에 오지 않는다. M 메모 · D 할 일 · L 링크 · P 사진 · T 텍스트 · F 메모판 · B 파일함.
  * 사진은 도크 사진 버튼처럼 빈 사진 카드를 놓는다.
+ * moss/070: I 인덱스 메모지(스펙의 ⌘8은 ⌘1~7과 같은 까닭으로 Chrome 맥에서 페이지에 오지 않아 글자 키로 옮겼다).
  */
 import { PHOTO_DEFAULT_WIDTH, runAsUserAction, useWorkspace, type ToolId } from "@/state/workspace";
 import { EMPTY_LINK_CONTENT } from "./linkMemo";
 import { useMobileCanvas } from "./mobileCanvas";
 
 /** 도크 전용 버튼 — 옛 도구 id 대신 쓴다(spec/dock-link-todo-photo.md). */
-export type DockOnlyId = "todo" | "linkMemo" | "photo";
+export type DockOnlyId = "todo" | "linkMemo" | "photo" | "index";
 export type DockToolId = ToolId | "signals" | DockOnlyId;
 
-export const DOCK_ONLY: readonly DockOnlyId[] = ["todo", "linkMemo", "photo"];
+export const DOCK_ONLY: readonly DockOnlyId[] = ["todo", "linkMemo", "photo", "index"];
 export const isDockOnly = (id: DockToolId): id is DockOnlyId =>
   (DOCK_ONLY as readonly string[]).includes(id);
 
 /**
  * 도구 → 자판 위치(`KeyboardEvent.code`). 한글 자판에서도 같은 자리를 누르면 같은 도구다.
- * 배정: 영어 이름 첫 글자(Memo·to-Do·Link·Photo·Text·Frame·Board). T·F는 Figma 와 같다.
+ * 배정: 영어 이름 첫 글자(Memo·to-Do·Link·Photo·Text·Frame·Board·Index). T·F는 Figma 와 같다.
  * 이미 쓰는 수식키 없는 키(Space 이동·Delete·Esc·Tab)와 겹치지 않는다.
  * 겹치는 것: ⌘B·⌘F·⌘P 등은 수식키가 있어 다른 훅 몫이다.
  */
@@ -31,6 +32,7 @@ export const TOOL_KEYS = {
   textbox: "KeyT",
   frame: "KeyF",
   board: "KeyB",
+  index: "KeyI",
 } as const satisfies Partial<Record<DockToolId, string>>;
 
 type KeyedTool = keyof typeof TOOL_KEYS;
@@ -85,6 +87,12 @@ export function createDockOnly(
       },
       { creates: true },
     );
+    return;
+  }
+  // moss/070: 인덱스 메모지 — 130×34 책갈피, 만들자마자 제목 입력 상태.
+  if (toolId === "index") {
+    if (at) ws().addIndexAt(at.x, at.y);
+    else ws().addIndexAtViewportCenter();
     return;
   }
   // 빈 사진 카드 — 카드의 "사진 고르기"를 눌러 파일 창을 연다.

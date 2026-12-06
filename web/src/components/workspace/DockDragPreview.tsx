@@ -13,6 +13,8 @@ import {
   FRAME_DEFAULT_WIDTH,
 } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
+import { INDEX_WIDTH } from "@/state/indexContent";
+import { IndexTab } from "./cards/text/IndexFace";
 
 /**
  * FEAT-sticky-redesign n8: 독(Dock) 도구를 끄는 동안 커서를 따라다니는 카드 프리뷰.
@@ -58,7 +60,9 @@ export function DockDragPreview() {
   const isTextbox = kindForTool(drag.toolId) === "textbox";
   const isFrame = kindForTool(drag.toolId) === "frame";
   if (drag.face || isTextbox || isFrame) {
-    const w = drag.face === "photo" ? PHOTO_DEFAULT_WIDTH : widthForKind(kindForTool(drag.toolId));
+    const w = drag.face === "photo" ? PHOTO_DEFAULT_WIDTH
+      : drag.face === "index" ? INDEX_WIDTH
+      : widthForKind(kindForTool(drag.toolId));
     const body = isFrame ? (
       // 메모판 Content와 같은 선택 파랑 1px 선 — 놓으면 생길 빈 판 그대로.
       <div
@@ -70,7 +74,14 @@ export function DockDragPreview() {
           borderRadius: 4,
         }}
       />
-    ) : drag.face === "photo" ? (
+    ) : drag.face === "index" ? (
+        // moss/070: 놓으면 생길 빈 인덱스 메모지 그대로.
+        <IndexTab color={undefined} width={INDEX_WIDTH}>
+          <span className="text-sm font-semibold" style={{ color: "rgba(40,32,20,0.45)" }}>
+            {t("workspace.tool.indexPlaceholder")}
+          </span>
+        </IndexTab>
+      ) : drag.face === "photo" ? (
         <div
           className="flex items-center justify-center rounded-[6px] border border-dashed border-border bg-panel"
           style={{ width: w, height: w }}

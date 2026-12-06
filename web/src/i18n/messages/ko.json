@@ -230,6 +230,9 @@
       "trash": "휴지통",
       "frame": "메모판",
       "textbox": "텍스트",
+      "index": "인덱스",
+      "indexTitle": "인덱스 제목",
+      "indexPlaceholder": "구역 이름",
       "linkPreview": "미리보기 가져오기",
       "linkPreviewBusy": "가져오는 중…",
       "linkPreviewNote": "주소만 moss 서버를 거쳐요",
@@ -886,6 +889,7 @@
       "linkMemo": "주소와 페이지 미리보기",
       "photo": "사진을 골라 캔버스에 놓기",
       "textbox": "캔버스 위 짧은 글",
+      "index": "판을 구역으로 나누는 작은 색 메모지",
       "board": "메모를 넣는 하위 캔버스"
     },
     "emptyTitle": "첫 생각을 메모로 남겨보세요",

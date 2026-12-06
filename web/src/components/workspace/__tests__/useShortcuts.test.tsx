@@ -121,7 +121,7 @@ describe("moss/110: 도크 도구 글자 키", () => {
     return { evt, added: cards.length - before, last: cards[cards.length - 1] };
   }
 
-  it("배정표: 메모 M · 할 일 D · 링크 L · 사진 P · 텍스트 T · 메모판 F · 파일함 B", () => {
+  it("배정표: 메모 M · 할 일 D · 링크 L · 사진 P · 텍스트 T · 메모판 F · 파일함 B · 인덱스 I", () => {
     expect(TOOL_KEYS).toEqual({
       text: "KeyM",
       todo: "KeyD",
@@ -130,6 +130,7 @@ describe("moss/110: 도크 도구 글자 키", () => {
       textbox: "KeyT",
       frame: "KeyF",
       board: "KeyB",
+      index: "KeyI",
     });
   });
 

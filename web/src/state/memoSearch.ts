@@ -12,6 +12,7 @@
  */
 import { blocksToMarkdown } from "./cardContent";
 import { EMPTY_LINK_CONTENT } from "./linkContent";
+import { INDEX_CONTENT } from "./indexContent";
 import { presentMemo } from "./memoPresentation";
 import type { Card } from "./workspace";
 
@@ -30,7 +31,7 @@ export function plainText(markdown: string): string {
  * ([[plainText]]는 검색용으로 소문자화한 결과를 돌려준다).
  */
 export function plainTextRaw(markdown: string): string {
-  if (markdown === EMPTY_LINK_CONTENT) return "";
+  if (markdown === EMPTY_LINK_CONTENT || markdown === INDEX_CONTENT) return "";
   const md = blocksToMarkdown(markdown ?? "");
   if (!md) return "";
   let s = md;
