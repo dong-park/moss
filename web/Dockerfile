@@ -26,10 +26,14 @@ RUN bun run build
 
 FROM oven/bun:1.3.14
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-COPY --from=build /app ./
+# Docker sets HOSTNAME to the container ID; the standalone server must listen on every interface.
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+# outputFileTracingRoot is the build stage's parent (/), so the app lands under standalone/app.
+COPY --from=build /app/.next/standalone/app/ ./
+COPY --from=build /app/.next/static ./.next/static
+COPY --from=build /app/public ./public
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
   CMD bun -e 'const r=await fetch("http://127.0.0.1:3000/api/deployment",{signal:AbortSignal.timeout(3000)});const b=await r.json();const w=process.env.RELEASE_SHA;if(!r.ok||(w?b.status!=="ready"||b.sha!==w:b.status!=="unversioned"))process.exit(1)'
 
-CMD ["bun", "run", "start", "-p", "3000", "-H", "0.0.0.0"]
+CMD ["bun", "server.js"]

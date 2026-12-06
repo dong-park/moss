@@ -220,6 +220,16 @@ export function countBlocks(markdown: string): BlockCounts {
   return counts;
 }
 
+/** 본문의 이미지 블록 저장 참조(`opfs:<file>`)를 나온 순서대로. 메모 앞면 썸네일(moss/090)이 쓴다. */
+export function imageRefs(markdown: string): string[] {
+  const refs: string[] = [];
+  for (const line of isolatedBlockLines(markdown)) {
+    const block = parseBlock(line);
+    if (block?.type === "image") refs.push(block.ref);
+  }
+  return refs;
+}
+
 /**
  * 본문의 첫 번째(비어있지 않은) 문단이 이미지 블록인지. 앞면 레이아웃(spec §8-AC-8)이
  * 쓴다. 첫 문단이 코드 펜스거나 빈 줄 없이 다음 줄로 이어지면(소프트 브레이크로 한
