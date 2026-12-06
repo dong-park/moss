@@ -351,6 +351,7 @@ describe("T8 편집을 마치면 그 편집 전체가 1단계", () => {
   it("셋째: 글상자 편집 중 자동 폭·높이 측정을 쓰기 사이마다 다른 값으로 불러도 1단계, cmd+z 1번에 '메모'", async () => {
     await bootBoard();
     const g = addMemo(100, 100, "textbox");
+    ws().setTextWidth(g, "auto"); // 자동 폭 글상자(옛 텍스트) — 새 텍스트는 고정 폭이다.
     ws().setContent(g, "메모");
     await flushAll();
     await readyCheck(ws().currentBoardId);
@@ -737,6 +738,7 @@ describe("T20 자동 측정·수정 시각·파일 매핑·보드 이름·보드
     const f = ws().addFrameAt(0, 400);
     const x = addMemo(40, 100);
     const t = addMemo(800, 100, "textbox");
+    ws().setTextWidth(t, "auto"); // 자동 폭 글상자(옛 텍스트) — 측정값을 쓴다.
     const k = addMemo(800, 600);
     await flushAll();
     expect(note(x)?.frameId).toBeUndefined();

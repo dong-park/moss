@@ -83,7 +83,8 @@ describe("ResizeHandles 놓기 길 — 묶음 1단계", () => {
     expect(um().undoStack.length).toBe(1);
     pressUndo();
     expect(note(g)?.width).toBe(w0);
-    expect(note(g)?.autoWidth).toBe(true);
+    // 새 글상자는 고정 폭(220)으로 시작한다 — 되돌리면 그 모양 그대로.
+    expect(note(g)?.autoWidth).toBe(false);
   });
 
   it("글상자 왼쪽 핸들(setTextWidth + moveCard): +1, cmd+z 1번에 원래 폭", async () => {
