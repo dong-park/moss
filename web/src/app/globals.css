@@ -427,6 +427,11 @@ html[data-desktop="1"] [data-canvas-root="true"] {
 /* 빈 링크 카드(LinkInputFace) — 주소 입력칸. */
 .moss-card-face .link input { all: unset; outline: none !important; box-shadow: none !important; display: block; width: 100%; margin-top: 3px; font-size: 13px; font-weight: 600; cursor: text; }
 .moss-card-face .link input::placeholder { color: var(--color-text-muted); font-weight: 400; }
+.moss-card-face .link input.title { font-weight: 400; color: var(--color-text-muted); border-top: 1px dashed var(--color-border, #d6d1c6); padding-top: 3px; }
+.moss-card-face .link .link-fields button { margin-top: 6px; font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--color-border, #d6d1c6); background: transparent; color: inherit; cursor: pointer; }
+.moss-card-face .link .link-edit { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--color-text-muted); font-size: 13px; cursor: pointer; }
+.moss-card-face .link .link-edit:hover { background: rgba(0, 0, 0, 0.06); color: var(--color-text); }
+.moss-card-face .link > p { padding-right: 18px; }
 .moss-card-face .link [role="alert"] { margin-top: 4px; color: #c0392b; }
 /* 링크 앞면의 "미리보기 가져오기"(LinkPreviewAction) — 공유하지 않은 벽에서만 보인다. */
 .moss-card-face .link .preview-act { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
