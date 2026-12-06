@@ -89,6 +89,11 @@
       }
     },
     "memoFront": {
+      "thumb": {
+        "image": "붙인 이미지",
+        "more": "이미지 {count}개 더",
+        "unreadable": "이미지를 불러오지 못했다"
+      },
       "badge": {
         "todo": "할 일 {total}개 중 {done}개 완료",
         "audio": "녹음 {count}개",

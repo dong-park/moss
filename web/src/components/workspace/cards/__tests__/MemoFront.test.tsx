@@ -54,9 +54,10 @@ afterEach(() => {
 describe("FEAT-sticky-redesign n5 · 메모 앞면", () => {
   /* 2026-09-22 사용자 결정: 앞면은 제목 하나만 정가운데에 보여준다.
    * 본문·이미지·블록 막대는 앞면에서 빠지고 배지만 남았다 — 실물은 메모 창에서 본다. */
-  it("본문과 이미지는 앞면에 그리지 않는다", () => {
+  // moss/090(2026-12-06): 붙인 이미지는 첫 장만 작은 썸네일로 앞면에 보인다(MemoFrontThumb.test.tsx).
+  it("본문과 블록 막대는 앞면에 그리지 않는다", () => {
     renderCard("text", { content: MEMO_MD, editing: false });
-    expect(document.querySelector("img")).toBeNull();
+    expect(screen.queryByTestId("markdown-stub")).toBeNull();
     expect(document.querySelector("[data-moss-block]")).toBeNull();
   });
 

@@ -26,6 +26,7 @@ export function MemoTitleRow({
   title,
   editable = false,
   variant = "column",
+  frontLines = 4,
   placeholder,
   inputRef,
   autoFocus,
@@ -42,6 +43,8 @@ export function MemoTitleRow({
    * `front`는 앞면 메모지용 — 카드 폭에 맞춘 손글씨를 왼쪽 위부터 쓴다(2026-12-05 사용자 결정).
    */
   variant?: "column" | "front";
+  /** front 읽기에서 감쌀 최대 줄 수. 기본 4, 앞면 썸네일이 있으면 2(moss/090). */
+  frontLines?: number;
   /** front 변형에서 제목이 비었을 때 보여줄 흐린 글씨. */
   placeholder?: string;
   /** 앞면은 편집 진입 시 이 입력에 포커스를 박는다(FEAT-memo-front-title-only). */
@@ -92,7 +95,7 @@ export function MemoTitleRow({
             width: "100%",
             display: "-webkit-box",
             WebkitBoxOrient: "vertical",
-            WebkitLineClamp: 4,
+            WebkitLineClamp: frontLines,
           }}
         >
           {title || placeholder}
