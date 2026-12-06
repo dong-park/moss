@@ -54,4 +54,15 @@ describe("DraggableCard · 결함3 overflow 크롭", () => {
     expect(el.style.overflow).toBe("visible");
     expect(el.style.clipPath).toBe("inset(-10px)");
   });
+
+  it("spec 020: 고른 카드를 끄는 동안은 clip-path 를 풀어 들기 그림자가 잘리지 않는다", () => {
+    const card = textCard({ height: 200 });
+    useWorkspace.setState({ cards: [card], selectedIds: ["t1"], editingId: null, draggingId: "t1" });
+    const container = wrap(<DraggableCard card={card} />);
+    const el = container.querySelector(`[data-card-id="t1"]`) as HTMLElement;
+    expect(el.style.boxShadow).toBe("var(--shadow-card-lift)");
+    expect(el.style.clipPath).toBe("");
+    expect(el.style.overflow).toBe("hidden");
+    useWorkspace.setState({ draggingId: null });
+  });
 });

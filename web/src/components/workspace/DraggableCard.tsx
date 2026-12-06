@@ -202,7 +202,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   // spec 020: 데스크톱 크기 조절 칸은 변 바깥까지 잡혀야 한다. 잘리는 카드는 고른 동안만
   // overflow 대신 바깥으로 여백을 둔 clip-path 로 자른다. Chrome 은 overflow-clip-margin 을
   // 그리기에만 쓰고 잡기 판정에서는 4px 남짓만 넓혀, 변 바깥 칸이 잘 안 잡혔다.
-  const resizeClipMargin = showResizeHandles && !touchControls ? CORNER_OUTSET : 0;
+  // 끄는 동안(lifted)은 크기 조절을 못 하니 clip-path 를 풀어 들기 그림자(0 10px 30px)가 잘리지 않게 한다.
+  const resizeClipMargin = showResizeHandles && !touchControls && !lifted ? CORNER_OUTSET : 0;
   const baseTransform = memoBaseTransform(card, penMode);
   const liftedTransform = memoLiftedTransform(card);
   // FEAT-drag-tilt: 흔들림이 얹힐 고유 각도. memoBaseTransform과 같은 규칙(메모·함).
