@@ -337,6 +337,74 @@ describe("AC-2: 독 확대", () => {
   });
 });
 
+describe("spec 030: 도크 이름표에 단축키가 보인다", () => {
+  it("마우스를 올리면 이름 옆에 ⌘ 숫자가 보인다(맥)", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    mockRects();
+    renderDock();
+    const dock = screen.getByRole("toolbar");
+    const memoBtn = screen.getByLabelText("메모");
+    fireEvent.mouseEnter(dock);
+    fireEvent.mouseMove(dock, { clientX: 116 });
+    const label = await waitFor(() => {
+      const el = memoBtn.querySelector('[data-dock-label="true"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(label.textContent).toBe("메모⌘1");
+    expect(label.querySelector('[data-dock-shortcut="true"]')?.textContent).toBe("⌘1");
+    expect(memoBtn.getAttribute("aria-keyshortcuts")).toBe("Meta+1");
+    expect(memoBtn.getAttribute("title")).toContain("메모 ⌘1");
+  });
+
+  it("버튼마다 ⌘1~7 순서의 단축키가 붙고 휴지통에는 없다", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    renderDock();
+    const expected: [string, string | null][] = [
+      ["메모", "⌘1"],
+      ["할 일", "⌘2"],
+      ["링크", "⌘3"],
+      ["사진", "⌘4"],
+      ["텍스트", "⌘5"],
+      ["메모판", "⌘6"],
+      ["파일함", "⌘7"],
+      ["휴지통", null],
+    ];
+    for (const [name, key] of expected) {
+      const btn = screen.getByLabelText(name);
+      fireEvent.focus(btn);
+      const shortcut = await waitFor(() => {
+        expect(btn.querySelector('[data-dock-label="true"]')).toBeTruthy();
+        return btn.querySelector('[data-dock-shortcut="true"]');
+      });
+      expect(shortcut?.textContent ?? null).toBe(key);
+      fireEvent.blur(btn);
+    }
+  });
+
+  it("맥이 아니면 Ctrl+ 숫자로 보인다", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    renderDock();
+    const btn = screen.getByLabelText("링크");
+    fireEvent.focus(btn);
+    await waitFor(() =>
+      expect(btn.querySelector('[data-dock-shortcut="true"]')?.textContent).toBe("Ctrl+3"),
+    );
+    expect(btn.getAttribute("aria-keyshortcuts")).toBe("Control+3");
+  });
+
+  it("좁은 화면(키보드 없는 compact)에는 단축키를 붙이지 않는다", () => {
+    const originalWidth = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      renderDock();
+      expect(document.querySelector('[data-dock-shortcut="true"]')).toBeNull();
+    } finally {
+      window.innerWidth = originalWidth;
+    }
+  });
+});
+
 describe("AC-3: 독에서 끌어 만들기", () => {
   it("메모 아이콘을 끌어 캔버스에 놓으면 빈 메모가 생긴다", async () => {
     await useStorage.getState().init();

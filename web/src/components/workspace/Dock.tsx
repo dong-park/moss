@@ -7,7 +7,7 @@ import { useTouchControls } from "./useTouchControls";
 import { useMobileCanvas, linkUrl } from "./mobileCanvas";
 import { MobileCardControls } from "./MobileCardControls";
 import styles from "./canvasControls.module.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   motion,
   useMotionValue,
@@ -25,8 +25,14 @@ import {
 import { useT } from "@/i18n/Provider";
 import { layout } from "@/design/tokens";
 import { PANEL_WIDTH as SIGNALS_PANEL_WIDTH } from "@/components/signals/SignalsPanel";
-import { PHOTO_DEFAULT_WIDTH, runAsUserAction } from "@/state/workspace";
-import { EMPTY_LINK_CONTENT } from "./linkMemo";
+import { PHOTO_DEFAULT_WIDTH } from "@/state/workspace";
+import {
+  createDockOnly,
+  createToolAtCenter,
+  isDockOnly,
+  shortcutDigitOf,
+  type DockToolId,
+} from "./dockTools";
 import { MarkerTray } from "./MarkerTray";
 
 /** 드래그로 인정하기 위한 최소 이동 거리 — 단순 클릭과 구분. */
@@ -53,16 +59,6 @@ const FALLBACK_VIEWPORT_WIDTH = 1280;
 const MAGNIFY_SPREAD = 90;
 /** 이 거리 안에 있는 아이콘만 이름표를 보여준다("hover한 그 아이콘"만). */
 const LABEL_THRESHOLD = 30;
-
-/**
- * 도크 전용 버튼 (spec/dock-link-todo-photo.md). 옛 도구 id(checklist·link·image)를 쓰면
- * 렌더러 없는 옛 카드 종류가 생기므로 따로 둔다. 할 일·링크는 메모, 사진은 사진 카드를 만든다.
- */
-type DockOnlyId = "todo" | "linkMemo" | "photo";
-type DockToolId = ToolId | "signals" | DockOnlyId;
-
-const DOCK_ONLY: readonly DockOnlyId[] = ["todo", "linkMemo", "photo"];
-const isDockOnly = (id: DockToolId): id is DockOnlyId => (DOCK_ONLY as readonly string[]).includes(id);
 
 /** 드래그 미리보기는 만들어질 카드 모양을 따른다 — 할 일·링크는 메모, 사진은 이미지. */
 function previewFaceOf(id: DockToolId): "todo" | "link" | "photo" | undefined {
@@ -116,6 +112,24 @@ export function magnifiedSize(distance: number): number {
   return base + (hover - base) * tt;
 }
 
+const noSubscribe = () => () => {};
+/** 맥은 ⌘, 그 밖은 Ctrl+. 서버 렌더는 ⌘로 맞춘다. */
+function clientModKey(): string {
+  const platform = navigator.platform || navigator.userAgent;
+  return /Mac|iPhone|iPad|iPod/i.test(platform) ? "⌘" : "Ctrl+";
+}
+
+/** 도구의 단축키 표기 — ⌘1~7 대상이 아니면 undefined. */
+function shortcutText(id: DockToolId, modKey: string): string | undefined {
+  const digit = shortcutDigitOf(id);
+  return digit === null ? undefined : `${modKey}${digit}`;
+}
+
+/** "⌘3" → "Meta+3", "Ctrl+3" → "Control+3" (aria-keyshortcuts 꼴). */
+function keyshortcutsOf(shortcut: string): string {
+  return shortcut.startsWith("⌘") ? `Meta+${shortcut.slice(1)}` : `Control+${shortcut.slice(5)}`;
+}
+
 type Centers = Partial<Record<DockToolId, number>>;
 
 /**
@@ -142,15 +156,9 @@ export function Dock({
   // FEAT-trash-drag: 카드가 이 독의 휴지통 위에 있을 때 강조.
   const dropTargetTrash = useWorkspace((s) => s.dropTargetTrash);
   const addCardAt = useWorkspace((s) => s.addCardAt);
-  const addCardAtViewportCenter = useWorkspace((s) => s.addCardAtViewportCenter);
   const addFrameAt = useWorkspace((s) => s.addFrameAt);
-  const addFrameAtViewportCenter = useWorkspace((s) => s.addFrameAtViewportCenter);
   const createSubcanvas = useWorkspace((s) => s.createSubcanvas);
-  const createSubcanvasAtViewportCenter = useWorkspace((s) => s.createSubcanvasAtViewportCenter);
-  const addPhotoAt = useWorkspace((s) => s.addPhotoAt);
-  const setEditing = useWorkspace((s) => s.setEditing);
   const setExpandedCard = useWorkspace((s) => s.setExpandedCard);
-  const setContent = useWorkspace((s) => s.setContent);
   /** 링크 주소 입력칸 — 열렸으면 놓을 자리(없으면 화면 가운데). */
   /** 사진 파일 창을 연 뒤 고른 사진을 놓을 자리(없으면 화면 가운데). */
   // 무소속 토스트와 함께 임시 숨김(2026-09-22).
@@ -170,6 +178,8 @@ export function Dock({
   const [reducedMotion, setReducedMotion] = useState(false);
   // 이름표를 보여줄 아이콘 — 바뀔 때만 setState(렌더). 크기는 아래 MotionValue가 맡는다.
   const [hoveredId, setHoveredId] = useState<DockToolId | null>(null);
+  // spec 030: 이름표 옆 단축키 표기. 맥은 ⌘, 그 밖은 Ctrl+. 하이드레이션은 ⌘로 맞추고 마운트 뒤 반영한다.
+  const modKey = useSyncExternalStore(noSubscribe, clientModKey, () => "⌘");
   const hoveredRef = useRef<DockToolId | null>(null);
   /** 커서 x(화면 좌표). 독 밖·확대 꺼짐이면 Infinity → 모든 아이콘 기본 크기. */
   const mouseX = useMotionValue(Infinity);
@@ -334,45 +344,6 @@ export function Dock({
     setHoveredId(null);
   };
 
-  /** 도크 전용 버튼 — `at`이 있으면 끌어 놓은 월드 좌표, null이면 화면 가운데. */
-  function createDockOnly(toolId: DockOnlyId, at: { x: number; y: number } | null) {
-    // cmd-z-undo 웨이브 3: 버튼 한 번 = 생성 1단계(앞면 본문 포함). 편집 묶음은 그 뒤 열린다.
-    if (toolId === "todo") {
-      runAsUserAction(
-        () => {
-          const id = at ? addCardAt("text", at.x, at.y) : addCardAtViewportCenter("text");
-          // 빈 항목 하나로 할 일 앞면을 띄우고 카드에서 바로 적는다(TodoFace가 제목에 포커스).
-          setContent(id, "- [ ] ");
-          setEditing(id);
-        },
-        { creates: true },
-      );
-      return;
-    }
-    if (toolId === "linkMemo") {
-      runAsUserAction(
-        () => {
-          // 빈 링크 카드 — 카드 안 입력칸에 주소를 넣는다(LinkInputFace가 포커스).
-          const id = at ? addCardAt("text", at.x, at.y) : addCardAtViewportCenter("text");
-          setContent(id, EMPTY_LINK_CONTENT);
-          if (touchControls) useMobileCanvas.getState().editLink(id);
-          else setEditing(id);
-        },
-        { creates: true },
-      );
-      return;
-    }
-    // 빈 사진 카드 — 카드의 "사진 고르기"를 눌러 파일 창을 연다.
-    if (!at) {
-      const v = useWorkspace.getState().viewport;
-      at = {
-        x: (window.innerWidth / 2 - v.x) / v.scale - PHOTO_DEFAULT_WIDTH / 2,
-        y: (window.innerHeight / 2 - v.y) / v.scale - 20,
-      };
-    }
-    addPhotoAt(at.x, at.y);
-  }
-
   /**
    * mouseup 위치가 캔버스 위면 그 위치에 카드/판/함을 만든다. 캔버스 밖(독 위 포함)이면 no-op.
    * Sidebar.tsx의 tryDrop을 그대로 이식 — 좌표 변환·시스템 보드 토스트 동일.
@@ -395,7 +366,7 @@ export function Dock({
       const wy = (sy - viewportNow.y) / viewportNow.scale - 20;
 
       if (isDockOnly(toolId)) {
-        createDockOnly(toolId, { x: wx, y: wy });
+        createDockOnly(toolId, { x: wx, y: wy }, { touchControls });
         return;
       }
       if (toolId === "frame") {
@@ -427,7 +398,6 @@ export function Dock({
       //   });
       // }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- createDockOnly는 스토어 액션·ref만 쓴다
     [addCardAt, addFrameAt, createSubcanvas, touchControls, compact, setExpandedCard],
   );
 
@@ -438,31 +408,8 @@ export function Dock({
    * 모았다 — Dock은 호출만 한다(좌표 계산 중복 제거).
    */
   const createAtCenter = useCallback(
-    (toolId: DockToolId) => {
-      if (isDockOnly(toolId)) {
-        createDockOnly(toolId, null);
-        return;
-      }
-      if (toolId === "text") {
-        const id = addCardAtViewportCenter("text");
-        if (compact) setExpandedCard(id, "edit");
-        return;
-      }
-      // FEAT-text-tool: 클릭/Enter로도 화면 가운데에 텍스트 생성(§8 접근성).
-      if (toolId === "textbox") {
-        addCardAtViewportCenter("textbox");
-        return;
-      }
-      if (toolId === "frame") {
-        addFrameAtViewportCenter();
-        return;
-      }
-      if (toolId === "board") {
-        createSubcanvasAtViewportCenter();
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- createDockOnly는 스토어 액션·ref만 쓴다
-    [addCardAtViewportCenter, addFrameAtViewportCenter, createSubcanvasAtViewportCenter, touchControls, compact, setExpandedCard],
+    (toolId: DockToolId) => createToolAtCenter(toolId, { compact, touchControls }),
+    [compact, touchControls],
   );
 
   const LABELS: Record<string, string> = {
@@ -535,6 +482,7 @@ export function Dock({
           centers={centers}
           registerSize={registerSize}
           showLabel={compact || hoveredId === item.toolId}
+          shortcut={compact ? undefined : shortcutText(item.toolId, modKey)}
           description={t(`reviewCanvas.descriptions.${item.toolId}`)}
           reducedMotion={reducedMotion}
           onDragStart={(screenX, screenY) =>
@@ -627,6 +575,7 @@ function DockButton({
   registerSize,
   showLabel,
   description,
+  shortcut,
   reducedMotion,
   pressed,
   badge,
@@ -646,6 +595,8 @@ function DockButton({
   registerSize: (id: DockToolId, mv: MotionValue<number> | null) => void;
   showLabel: boolean;
   description?: string;
+  /** 이름표 옆에 보일 단축키(예: "⌘1"). 없으면 이름만. */
+  shortcut?: string;
   reducedMotion: boolean;
   pressed?: boolean;
   /** FEAT-trash: 점 배지 — 휴지통에 메모가 있을 때. */
@@ -744,8 +695,9 @@ function DockButton({
       onClick={handleClick}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      title={description ? `${label} · ${description}` : label}
+      title={[shortcut ? `${label} ${shortcut}` : label, description].filter(Boolean).join(" · ")}
       aria-label={label}
+      aria-keyshortcuts={shortcut ? keyshortcutsOf(shortcut) : undefined}
       aria-pressed={pressed}
       className={[
         "group relative flex flex-col items-center justify-center outline-none focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-accent-blue",
@@ -798,6 +750,11 @@ function DockButton({
       {(showLabel || focused) && (
         <span data-dock-label="true" className="pointer-events-none absolute -top-6 whitespace-nowrap rounded bg-bg/95 px-1.5 py-1 text-[11px] leading-none text-text">
           {label}
+          {shortcut && (
+            <span data-dock-shortcut="true" className="ml-1.5 text-text-muted">
+              {shortcut}
+            </span>
+          )}
         </span>
       )}
     </motion.button>
