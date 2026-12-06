@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace, type Card } from "@/state/workspace";
-import { ConnectionHandles, ConnectionHandlesLayer } from "../ConnectionHandles";
+import { ConnectionHandles, ConnectionHandlesLayer, PHOTO_CAPTION_HEIGHT } from "../ConnectionHandles";
 import { ARROW_HIT, arrowHitBox } from "../../handleGeometry";
 
 const memo = (id: string, x: number): Card =>
@@ -91,5 +91,27 @@ describe("spec 020 · 화살표로 건너가는 동안 화살표가 남는다", 
     act(() => useWorkspace.getState().setHoveredCard(null));
     act(() => vi.advanceTimersByTime(1000));
     expect(container.querySelectorAll("[data-connection-handle]")).toHaveLength(0);
+  });
+});
+
+describe("spec 020 · 사진·메모·보드 같은 규칙", () => {
+  it.each(["text", "board", "photo"])("%s 카드에 올리면 화살표 4개", (kind) => {
+    const c = { ...memo("k", 100), kind } as Card;
+    useWorkspace.setState({ cards: [c], hoveredCardId: "k" });
+    const { container } = wrap(<ConnectionHandlesLayer cards={[c]} />);
+    expect(container.querySelectorAll("[data-connection-handle] polygon")).toHaveLength(4);
+  });
+});
+
+describe("spec 020 · 캡션 단 사진", () => {
+  it("아래 화살표는 캡션 여백 밑에 놓인다", () => {
+    const base = { ...memo("p", 100), kind: "photo", attachmentRef: "r" } as Card;
+    const top = (c: Card) => {
+      const { container, unmount } = wrap(<ConnectionHandles card={c} />);
+      const v = parseFloat(container.querySelector<HTMLElement>('[data-connection-handle="bottom"]')!.style.top);
+      unmount();
+      return v;
+    };
+    expect(top({ ...base, content: "제주 바다" }) - top({ ...base, content: "" })).toBe(PHOTO_CAPTION_HEIGHT);
   });
 });

@@ -45,13 +45,13 @@ describe("DraggableCard · 결함3 overflow 크롭", () => {
     expect(el.style.overflow).toBe("hidden");
   });
 
-  it("spec 020: 하나만 고르면 크기 조절 칸 바깥 반쪽이 잡히게 clip 여백을 준다", () => {
+  it("spec 020: 하나만 고르면 크기 조절 칸 바깥 반쪽이 잡히게 바깥 10px 까지만 자른다", () => {
     const card = textCard({ height: 200 });
     useWorkspace.setState({ cards: [card], selectedIds: ["t1"], editingId: null });
     const container = wrap(<DraggableCard card={card} />);
     const el = container.querySelector(`[data-card-id="t1"]`) as HTMLElement;
     expect(el.querySelector("[data-resize-handle]")).not.toBeNull();
-    expect(el.style.overflow).toBe("clip");
-    expect(el.getAttribute("style")).toContain("overflow-clip-margin: 10px");
+    expect(el.style.overflow).toBe("visible");
+    expect(el.style.clipPath).toBe("inset(-10px)");
   });
 });

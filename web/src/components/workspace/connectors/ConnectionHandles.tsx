@@ -14,6 +14,13 @@ const ARROW_POINTS = "6,1.5 11,10 1,10";
 const ARROW_ROTATE: Record<ConnectionSide, number> = { top: 0, right: 90, bottom: 180, left: 270 };
 /** 카드에서 화살표로 건너가는 틈(크기 조절 칸 바깥)에서도 화살표가 사라지지 않게 잠깐 남긴다. */
 export const HOVER_LINGER_MS = 300;
+/** 사진 캡션 여백 높이(text-xs 16px + py-1 8px). 여백은 카드 상자 밖 아래로 흘러넘친다(photo/Content). */
+export const PHOTO_CAPTION_HEIGHT = 24;
+
+/** 아래 화살표를 캡션 여백 밑으로 내릴 만큼. 캡션이 없으면 0. */
+function bottomOverflow(card: Card): number {
+  return card.kind === "photo" && card.attachmentRef && card.content ? PHOTO_CAPTION_HEIGHT : 0;
+}
 
 /**
  * 연결 화살표 4개 — hover 중인 카드 하나에만 렌더된다(ConnectionHandlesLayer가 고른다).
@@ -28,7 +35,7 @@ export function ConnectionHandles({ card }: { card: Card }) {
   return (
     <>
       {SIDES.map((side) => {
-        const h = card.height ?? card.width;
+        const h = (card.height ?? card.width) + (side === "bottom" ? bottomOverflow(card) : 0);
         const box = arrowHitBox(side, card.width, h);
         const emphasized = draftTargetSide === side;
         return (
