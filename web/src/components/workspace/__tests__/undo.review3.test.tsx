@@ -370,7 +370,8 @@ describe("편집 모드가 없는 카드에 이어 친 제목", () => {
     expect(note(q)?.title).toBeUndefined();
   });
 
-  it("Cmd+1 길: 사진 제목 치기 뒤 새 메모 만들기는 따로 1단계다", async () => {
+  // moss/110: ⌘1 은 없어졌다. 사진을 고른 채로는 글자 키가 제목 몫이라 ⇧⌘N 으로 새 메모를 만든다.
+  it("⇧⌘N 길: 사진 제목 치기 뒤 새 메모 만들기는 따로 1단계다", async () => {
     const P = await bootBoard();
     const p = photo();
     useWorkspace.setState({ selectedIds: [p], editingId: null });
@@ -379,7 +380,7 @@ describe("편집 모드가 없는 카드에 이어 친 제목", () => {
     fireEvent.keyDown(window, { key: "a" });
     fireEvent.keyDown(window, { key: "b" });
     const before = ws().cards.length;
-    fireEvent.keyDown(window, { key: "1", metaKey: true });
+    fireEvent.keyDown(window, { key: "N", code: "KeyN", metaKey: true, shiftKey: true });
     expect(ws().cards.length).toBe(before + 1);
     const n = ws().cards.at(-1)!.id;
     ws().setEditing(null);

@@ -14,7 +14,7 @@ import { resetDB } from "@/state/db/schema";
  * FEAT-card-flow §10 DOD — Hook 통합 테스트.
  * AC-4: Cmd+E 단축키 dispatch 시 editingId 갱신
  * AC-5: textarea Enter (no modifier) → 줄바꿈 (카드 생성 안 됨)
- * AC-6: useShortcuts 회귀 — Cmd+1로 카드 생성 정상 (본 hook과 공존)
+ * AC-6: useShortcuts 회귀 — 도구 글자 키(M)로 카드 생성 정상 (본 hook과 공존)
  * +Tab/Shift+Tab/Cmd+Enter 단축키 dispatch 흐름
  */
 
@@ -303,17 +303,13 @@ describe("FEAT-card-flow · useCardFlowShortcuts", () => {
     expect(useWorkspace.getState().selectedIds).toEqual(["A"]);
   });
 
-  it("AC-6: useShortcuts와 공존해도 Cmd+1로 카드 생성 정상 동작", async () => {
+  it("AC-6: useShortcuts와 공존해도 M 키로 카드 생성 정상 동작 (moss/110)", async () => {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
     render(<MountBoth />);
 
     const before = useWorkspace.getState().cards.length;
-    fireEvent.keyDown(window, {
-      key: "1",
-      code: "Digit1",
-      metaKey: true,
-    });
+    fireEvent.keyDown(window, { key: "m", code: "KeyM" });
     await new Promise((r) => setTimeout(r, 10));
     const after = useWorkspace.getState().cards;
     expect(after.length).toBe(before + 1);

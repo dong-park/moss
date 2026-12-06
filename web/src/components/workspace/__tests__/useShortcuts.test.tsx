@@ -3,6 +3,7 @@ import { fireEvent, render } from "@testing-library/react";
 import { useShortcuts } from "@/components/workspace/useShortcuts";
 import { useWorkspace, CAPTURE_TOOLS, type Card } from "@/state/workspace";
 import { EMPTY_LINK_CONTENT } from "@/components/workspace/linkMemo";
+import { TOOL_KEYS } from "@/components/workspace/dockTools";
 import { useStorage } from "@/state/storage";
 import { resetDB } from "@/state/db/schema";
 
@@ -67,125 +68,20 @@ describe("FEAT-capture AC-1: 글로벌 단축키", () => {
     expect(after[after.length - 1].kind).toBe("text");
   });
 
-  it("Cmd+1 → CAPTURE_TOOLS[0] (text) 카드 추가", async () => {
+  it("M 메모 뒤 Cmd+Shift+N 도 같은 도구로 만든다 (lastToolId)", async () => {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
-
-    render(<Mount />);
-    const before = useWorkspace.getState().cards.length;
-    fireEvent.keyDown(window, { key: "1", code: "Digit1", metaKey: true });
-    await new Promise((r) => setTimeout(r, 10));
-    const after = useWorkspace.getState().cards;
-    expect(after.length).toBe(before + 1);
-    expect(after[after.length - 1].kind).toBe(CAPTURE_TOOLS[0]);
-  });
-
-  it("Cmd+1~7 → 메모·할일·링크·사진·텍스트·메모판·파일함 순서로 화면 가운데에 만든다 (spec 030)", async () => {
-    await useStorage.getState().init();
-    await useWorkspace.getState().loadFromStorage();
-    const createBoard = vi
-      .spyOn(useWorkspace.getState(), "createSubcanvasAtViewportCenter")
-      .mockImplementation((() => Promise.resolve(null)) as never);
-    useWorkspace.setState({ createSubcanvasAtViewportCenter: createBoard });
     render(<Mount />);
 
-    const made: { kind: string; content?: string }[] = [];
-    for (let i = 1; i <= 6; i++) {
-      const before = useWorkspace.getState().cards.length;
-      const evt = new KeyboardEvent("keydown", { key: String(i), code: `Digit${i}`, metaKey: true, bubbles: true, cancelable: true });
-      window.dispatchEvent(evt);
-      await new Promise((r) => setTimeout(r, 5));
-      expect(evt.defaultPrevented).toBe(true);
-      const cards = useWorkspace.getState().cards;
-      expect(cards.length).toBe(before + 1);
-      const last = cards[cards.length - 1];
-      made.push({ kind: last.kind, content: last.content });
-      // 할 일·링크는 만들자마자 편집을 연다 — 다음 단축키를 위해 닫는다.
-      useWorkspace.setState({ editingId: null });
-    }
-    expect(made.map((m) => m.kind)).toEqual(["text", "text", "text", "photo", "textbox", "frame"]);
-    expect(made[0].content ?? "").toBe("");
-    expect(made[1].content).toBe("- [ ] ");
-    expect(made[2].content).toBe(EMPTY_LINK_CONTENT);
-
-    // Cmd+7 → 파일함(하위 캔버스) — 도크 버튼과 같은 스토어 액션.
-    fireEvent.keyDown(window, { key: "7", code: "Digit7", metaKey: true });
-    expect(createBoard).toHaveBeenCalledTimes(1);
-
-    // Cmd+8은 대상이 없어 아무 일도 안 한다.
-    const before = useWorkspace.getState().cards.length;
-    fireEvent.keyDown(window, { key: "8", code: "Digit8", metaKey: true });
+    fireEvent.keyDown(window, { key: "m", code: "KeyM" });
     await new Promise((r) => setTimeout(r, 5));
-    expect(useWorkspace.getState().cards.length).toBe(before);
-  });
-
-  it("Ctrl+3(맥 밖)도 링크를 만든다", async () => {
-    await useStorage.getState().init();
-    await useWorkspace.getState().loadFromStorage();
-    render(<Mount />);
-    fireEvent.keyDown(window, { key: "3", code: "Digit3", ctrlKey: true });
-    await new Promise((r) => setTimeout(r, 5));
-    const cards = useWorkspace.getState().cards;
-    expect(cards[cards.length - 1].content).toBe(EMPTY_LINK_CONTENT);
-  });
-
-  it("addCardAt 호출 시 lastToolId 자동 갱신 (Cmd+1 후 Cmd+Shift+N → 동일 도구)", async () => {
-    await useStorage.getState().init();
-    await useWorkspace.getState().loadFromStorage();
-    render(<Mount />);
-
-    fireEvent.keyDown(window, { key: "1", code: "Digit1", metaKey: true });
-    await new Promise((r) => setTimeout(r, 5));
-    const tool = CAPTURE_TOOLS[0]; // index 1-1 = 0 → "text"
+    const tool = CAPTURE_TOOLS[0];
     expect(useWorkspace.getState().lastToolId).toBe(tool);
 
-    fireEvent.keyDown(window, {
-      key: "N",
-      code: "KeyN",
-      metaKey: true,
-      shiftKey: true,
-    });
+    fireEvent.keyDown(window, { key: "N", code: "KeyN", metaKey: true, shiftKey: true });
     await new Promise((r) => setTimeout(r, 5));
     const cards = useWorkspace.getState().cards;
     expect(cards[cards.length - 1].kind).toBe(tool);
-  });
-
-  it("입력 중(input focus) Cmd+숫자는 무시", async () => {
-    await useStorage.getState().init();
-    await useWorkspace.getState().loadFromStorage();
-    const { container } = render(
-      <>
-        <Mount />
-        <input data-testid="typing" />
-      </>,
-    );
-    const input = container.querySelector("input")!;
-    input.focus();
-    const before = useWorkspace.getState().cards.length;
-    for (let i = 1; i <= 7; i++) {
-      fireEvent.keyDown(window, { key: String(i), code: `Digit${i}`, metaKey: true });
-    }
-    await new Promise((r) => setTimeout(r, 5));
-    expect(useWorkspace.getState().cards.length).toBe(before);
-  });
-
-  it("메모 편집 중(contenteditable·editingId) Cmd+숫자는 무시", async () => {
-    await useStorage.getState().init();
-    await useWorkspace.getState().loadFromStorage();
-    const { container } = render(
-      <>
-        <Mount />
-        <div contentEditable="true" suppressContentEditableWarning tabIndex={0}>메모</div>
-      </>,
-    );
-    (container.querySelector("[contenteditable]") as HTMLElement).focus();
-    const before = useWorkspace.getState().cards.length;
-    fireEvent.keyDown(window, { key: "1", code: "Digit1", metaKey: true });
-    (document.activeElement as HTMLElement).blur();
-    useWorkspace.setState({ editingId: "somebody" });
-    fireEvent.keyDown(window, { key: "2", code: "Digit2", metaKey: true });
-    await new Promise((r) => setTimeout(r, 5));
-    expect(useWorkspace.getState().cards.length).toBe(before);
   });
 
   it("modifier 없이 단순 N키는 무시", async () => {
@@ -199,56 +95,187 @@ describe("FEAT-capture AC-1: 글로벌 단축키", () => {
   });
 });
 
-describe("FEAT-text-tool AC-2: T 배치 모드 단축키", () => {
-  it("T → 배치 모드 켜짐, Esc → 꺼짐", () => {
+/** moss/110: 도크 도구는 수식키 없는 글자 키 하나다. ⌘1~7은 Chrome 맥이 탭 전환에 쓴다. */
+describe("moss/110: 도크 도구 글자 키", () => {
+  async function ready() {
+    await useStorage.getState().init();
+    await useWorkspace.getState().loadFromStorage();
+    const createBoard = vi.fn((() => Promise.resolve(null)) as never);
+    useWorkspace.setState({ createSubcanvasAtViewportCenter: createBoard });
     render(<Mount />);
-    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(true);
+    return createBoard;
+  }
 
-    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
+  function press(init: KeyboardEventInit): KeyboardEvent {
+    const evt = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    window.dispatchEvent(evt);
+    return evt;
+  }
+
+  /** 만든 카드 하나를 돌려준다. 할 일·링크는 만들자마자 편집을 열어 다음 키를 위해 닫는다. */
+  async function made(init: KeyboardEventInit) {
+    const before = useWorkspace.getState().cards.length;
+    const evt = press(init);
+    await new Promise((r) => setTimeout(r, 5));
+    const cards = useWorkspace.getState().cards;
+    useWorkspace.setState({ editingId: null, selectedIds: [] });
+    return { evt, added: cards.length - before, last: cards[cards.length - 1] };
+  }
+
+  it("배정표: 메모 M · 할 일 D · 링크 L · 사진 P · 텍스트 T · 메모판 F · 파일함 B", () => {
+    expect(TOOL_KEYS).toEqual({
+      text: "KeyM",
+      todo: "KeyD",
+      linkMemo: "KeyL",
+      photo: "KeyP",
+      textbox: "KeyT",
+      frame: "KeyF",
+      board: "KeyB",
+    });
   });
 
-  it("입력 포커스 중 T는 무시 (DOD)", () => {
+  it("글자 키마다 그 도구 카드를 화면 가운데에 만든다", async () => {
+    const createBoard = await ready();
+    const cases: [string, string, string, string | undefined][] = [
+      ["m", "KeyM", "text", ""],
+      ["d", "KeyD", "text", "- [ ] "],
+      ["l", "KeyL", "text", EMPTY_LINK_CONTENT],
+      ["p", "KeyP", "photo", undefined],
+      ["t", "KeyT", "textbox", undefined],
+      ["f", "KeyF", "frame", undefined],
+    ];
+    for (const [key, code, kind, content] of cases) {
+      const r = await made({ key, code });
+      expect(r.evt.defaultPrevented, code).toBe(true);
+      expect(r.added, code).toBe(1);
+      expect(r.last.kind, code).toBe(kind);
+      if (content !== undefined) expect(r.last.content ?? "", code).toBe(content);
+    }
+    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
+    const evt = press({ key: "b", code: "KeyB" });
+    expect(evt.defaultPrevented).toBe(true);
+    expect(createBoard).toHaveBeenCalledTimes(1);
+  });
+
+  it("Caps Lock·대문자 key 여도 같은 code 면 만든다", async () => {
+    await ready();
+    const r = await made({ key: "M", code: "KeyM" });
+    expect(r.added).toBe(1);
+  });
+
+  it("한글 자판(key 가 자모·Process)이어도 자판 위치(event.code)로 만든다", async () => {
+    const createBoard = await ready();
+    const cases: [string, string, string][] = [
+      ["ㅡ", "KeyM", "text"],
+      ["ㅇ", "KeyD", "text"],
+      ["ㅣ", "KeyL", "text"],
+      ["ㅔ", "KeyP", "photo"],
+      ["ㅅ", "KeyT", "textbox"],
+      ["Process", "KeyF", "frame"],
+    ];
+    for (const [key, code, kind] of cases) {
+      const r = await made({ key, code });
+      expect(r.added, code).toBe(1);
+      expect(r.last.kind, code).toBe(kind);
+    }
+    press({ key: "ㅠ", code: "KeyB" });
+    expect(createBoard).toHaveBeenCalledTimes(1);
+  });
+
+  it("입력칸·contenteditable 에 포커스가 있으면 글자로 둔다", async () => {
+    await useStorage.getState().init();
+    await useWorkspace.getState().loadFromStorage();
     const { container } = render(
       <>
         <Mount />
-        <input data-testid="typing" />
+        <input />
+        <div contentEditable="true" suppressContentEditableWarning tabIndex={0}>메모</div>
       </>,
     );
-    (container.querySelector("input") as HTMLInputElement).focus();
-    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
+    const before = useWorkspace.getState().cards.length;
+    container.querySelector("input")!.focus();
+    for (const code of Object.values(TOOL_KEYS)) {
+      expect(press({ key: code.slice(3).toLowerCase(), code }).defaultPrevented, code).toBe(false);
+    }
+    (container.querySelector("[contenteditable]") as HTMLElement).focus();
+    for (const code of Object.values(TOOL_KEYS)) {
+      expect(press({ key: code.slice(3).toLowerCase(), code }).defaultPrevented, code).toBe(false);
+    }
+    await new Promise((r) => setTimeout(r, 5));
+    expect(useWorkspace.getState().cards.length).toBe(before);
   });
 
-  it("마카를 든 동안 T는 무시", () => {
-    useWorkspace.setState({ heldTool: { kind: "marker", color: "blue" } });
-    render(<Mount />);
-    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
+  it("메모 편집 중(editingId)·확대 모달·마카를 든 동안은 만들지 않는다", async () => {
+    await ready();
+    const before = useWorkspace.getState().cards.length;
+    useWorkspace.setState({ editingId: "somebody" });
+    press({ key: "m", code: "KeyM" });
+    useWorkspace.setState({ editingId: null, expandedCardId: "A" });
+    press({ key: "m", code: "KeyM" });
+    useWorkspace.setState({ expandedCardId: null, heldTool: { kind: "marker", color: "blue" } });
+    press({ key: "m", code: "KeyM" });
     useWorkspace.setState({ heldTool: null });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(useWorkspace.getState().cards.length).toBe(before);
   });
 
-  it("선택된 메모가 있으면 T를 제목 편집에 양보한다 (P1-2)", () => {
+  it("한글 조합 중(isComposing)이면 만들지 않는다", async () => {
+    await ready();
+    const before = useWorkspace.getState().cards.length;
+    press({ key: "Process", code: "KeyM", isComposing: true });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(useWorkspace.getState().cards.length).toBe(before);
+  });
+
+  it("고른 메모 한 장이 있으면 글자 키를 제목 편집에 양보한다", async () => {
     const card: Card = { id: "A", kind: "text", x: 0, y: 0, width: 240, content: "" };
     useWorkspace.setState({ cards: [card], selectedIds: ["A"], editingId: null });
     render(<Mount />);
-    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
+    const evt = press({ key: "m", code: "KeyM" });
+    expect(evt.defaultPrevented).toBe(false);
+    expect(useWorkspace.getState().cards.length).toBe(1);
   });
 
-  it("확대 모달이 열려 있으면 T는 무시 (P1-2)", () => {
-    useWorkspace.setState({ expandedCardId: "A" });
-    render(<Mount />);
-    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
+  it("⌘·Ctrl·Alt·Shift 와 함께 누르면 만들지 않는다", async () => {
+    await ready();
+    const before = useWorkspace.getState().cards.length;
+    for (const mods of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }]) {
+      for (const code of Object.values(TOOL_KEYS)) {
+        const evt = press({ key: code.slice(3).toLowerCase(), code, ...mods });
+        // ⌘B·⌘F 등 다른 단축키는 그 훅 몫이다. 이 훅은 손대지 않는다.
+        expect(evt.defaultPrevented, `${code} ${JSON.stringify(mods)}`).toBe(false);
+      }
+    }
+    await new Promise((r) => setTimeout(r, 5));
+    expect(useWorkspace.getState().cards.length).toBe(before);
   });
 
-  it("선택이 textbox면 제목 대상이 아니라 T가 배치 모드를 켠다", () => {
-    const card: Card = { id: "tb", kind: "textbox", x: 0, y: 0, width: 120, content: "" };
-    useWorkspace.setState({ cards: [card], selectedIds: ["tb"], editingId: null });
+  it("누르고 있어 반복되는 키(repeat)는 카드를 더 만들지 않는다", async () => {
+    await ready();
+    const before = useWorkspace.getState().cards.length;
+    press({ key: "m", code: "KeyM", repeat: true });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(useWorkspace.getState().cards.length).toBe(before);
+  });
+
+  it("⌘1~7·Ctrl+1~7 은 가로채지 않고 브라우저에 돌려준다", async () => {
+    const createBoard = await ready();
+    const before = useWorkspace.getState().cards.length;
+    for (let i = 1; i <= 9; i++) {
+      for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
+        const evt = press({ key: String(i), code: `Digit${i}`, ...mod });
+        expect(evt.defaultPrevented, `${i}`).toBe(false);
+      }
+    }
+    await new Promise((r) => setTimeout(r, 5));
+    expect(useWorkspace.getState().cards.length).toBe(before);
+    expect(createBoard).not.toHaveBeenCalled();
+  });
+
+  it("Esc 는 남아 있는 텍스트 배치 모드를 끈다", () => {
+    useWorkspace.setState({ textPlacementArmed: true });
     render(<Mount />);
-    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(true);
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
   });
 });

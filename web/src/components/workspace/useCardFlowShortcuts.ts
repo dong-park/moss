@@ -17,8 +17,8 @@ import { memoFace } from "@/state/memoFace";
  * - Tab / Shift+Tab : 캔버스에서 카드 사이 선택 이동 (입력 중엔 브라우저 기본
  *   Tab 흐름 보존).
  *
- * `useShortcuts`(Cmd+1~0)와 `useBoardShortcuts`(Cmd+P/B/N)는 modifier+다른 키라
- * 처리 키셋이 겹치지 않는다 — 별 hook으로 분리해 책임을 가른다.
+ * `useShortcuts`(도구 글자 키·⇧⌘N)와 `useBoardShortcuts`(Cmd+P/B/N)는 별 hook으로 책임을 가른다.
+ * 도구 글자 키는 고른 메모 한 장이 있으면 여기 「글자 키 → 제목 편집」에 양보한다(moss/110).
  */
 export function useCardFlowShortcuts(): void {
   useEffect(() => {

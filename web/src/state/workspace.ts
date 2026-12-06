@@ -228,7 +228,7 @@ export type ToolId =
   | "frame";
 
 /**
- * 캡처 도구 — Cmd+1~ 단축키 매핑 순서이자 독 노출 순서.
+ * 캡처 도구 — 독 노출 순서. 단축키는 dockTools.TOOL_KEYS 글자 키다(moss/110).
  * spec FEAT-capture §3 AC-1 의존.
  *
  * FEAT-sticky-redesign: 메모는 한 종류(text)로 통합 — image·link·audio·mindmap·file은
