@@ -175,7 +175,7 @@ class ReconcileTest(Base):
 class FakeGitHub:
     def __init__(self, deployment=None, failures=None):
         self.deployment = deployment; self.failures = failures or {}; self.delivered = []
-    def latest(self): return self.deployment
+    def latest(self, known=()): return self.deployment
     def report(self, value):
         error = self.failures.get(value['id'])
         if error is not None: raise error

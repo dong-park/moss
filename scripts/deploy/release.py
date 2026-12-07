@@ -19,6 +19,19 @@ WORKFLOW = '.github/workflows/release.yml'
 GATES = ('contract', 'ci / web-checks', 'ci / sync-checks', 'ci / mcp-checks', 'ci / deploy-checks', 'ci / server-checks',
          'audit / web', 'audit / server', 'build (web)', 'build (server)', 'build (sync)', 'rehearsal')
 PUBLIC_KEYS = {'api_url', 'sync_url', 'google_client_id', 'terms_version'}
+# Web-only fast path (release.yml `changes` -> web-* jobs). The full GATES above stay the only gates of every
+# release that can touch server, sync, the database or deployment policy.
+WEB_SHARDS = 4
+WEB_GATES = ('changes', *(f'web-test ({n})' for n in range(1, WEB_SHARDS + 1)), 'web-static', 'web-build')
+FULL_FIELDS = {'version','repository','environment','sha','platform','runtime_contract',
+               'config_sha256','run_id','run_attempt','images','baseline','evidence_sha256'}
+# A web release reuses the running server/sync digests, so it has no rehearsal evidence; it names the
+# baseline source it was diffed against and the source SHA each image was built from.
+WEB_FIELDS = (FULL_FIELDS - {'evidence_sha256'}) | {'kind', 'baseline_sha', 'service_shas'}
+# Paths that never reach a production image or the deployer. Everything outside web/ and these is "full".
+NEUTRAL_PREFIXES = ('docs/', 'analysis/', 'lessons/', 'mockup/', 'spec/')
+COMPARE_FILE_LIMIT = 300  # GitHub compare lists at most 300 files; a longer list cannot prove web-only
+_SHA = re.compile(r'[0-9a-f]{40}')
 
 class Rejected(Exception):
     """Untrusted or incompatible input; never log its contents."""
@@ -58,19 +71,74 @@ def private_package(service, value):
     return value
 
 
+def is_web(m):
+    return isinstance(m, dict) and m.get('kind') == 'web'
+
+
+def service_shas(release):
+    """Source SHA each running image was built from. Full releases build all three from one SHA; a web release
+    keeps the baseline's server/sync images and their SHAs. None only for the unnamed legacy bootstrap."""
+    value = release.get('service_shas')
+    if value is None: return {s: release.get('sha') for s in SERVICES}
+    return {s: value[s] for s in SERVICES}
+
+
+def path_kind(path):
+    require(isinstance(path, str) and path and not path.startswith('/'), 'invalid changed path')
+    if path.startswith('web/'): return 'web'
+    if path.startswith(NEUTRAL_PREFIXES) or ('/' not in path and path.endswith('.md')): return 'neutral'
+    return 'full'
+
+
+def classify(paths):
+    """'web' only when web/ changed and nothing that can reach server, sync, shared code, the database,
+    workflows or deployment policy did. Anything else, including an empty change, is 'full'."""
+    kinds = {path_kind(p) for p in paths}
+    return 'web' if 'web' in kinds and 'full' not in kinds else 'full'
+
+
+def compare_paths(compare, base):
+    """Changed paths (old and new names) from a GitHub compare of base...head, only when it proves base is
+    an ancestor and the file list is complete."""
+    require(isinstance(compare, dict) and compare.get('status') == 'ahead', 'baseline is not an ancestor of the release')
+    require((compare.get('merge_base_commit') or {}).get('sha') == base, 'compare base mismatch')
+    files = compare.get('files')
+    require(isinstance(files, list) and len(files) < COMPARE_FILE_LIMIT, 'change list missing or truncated')
+    paths = []
+    for item in files:
+        require(isinstance(item, dict), 'invalid compare file')
+        paths.append(item.get('filename'))
+        if item.get('previous_filename') is not None: paths.append(item['previous_filename'])
+    return paths
+
+
+def require_web_change(compare, base):
+    require(classify(compare_paths(compare, base)) == 'web', 'not a web-only change')
+
+
 def validate(m):
     require(isinstance(m, dict) and len(canonical(m)) <= 16384, 'invalid payload size')
-    require(set(m) == {'version','repository','environment','sha','platform','runtime_contract',
-                      'config_sha256','run_id','run_attempt','images','baseline','evidence_sha256'}, 'unknown or missing fields')
+    web = 'kind' in m
+    require(set(m) == (WEB_FIELDS if web else FULL_FIELDS) and (not web or m['kind'] == 'web'),
+            'unknown or missing fields')
     require(type(m['version']) is int and m['version'] == 1 and type(m['runtime_contract']) is int
             and m['runtime_contract'] == 1, 'unsupported contract')
     require(m['repository'] == REPOSITORY and m['environment'] == 'production', 'untrusted target')
     require(m['platform'] == 'linux/amd64', 'wrong platform')
-    for field, length in [('sha',40),('config_sha256',64),('evidence_sha256',64)]:
+    digests = [('sha',40),('config_sha256',64)] + ([('baseline_sha',40)] if web else [('evidence_sha256',64)])
+    for field, length in digests:
         require(isinstance(m[field],str) and re.fullmatch(r'[0-9a-f]{'+str(length)+'}',m[field]), 'invalid digest')
     for field in ('run_id','run_attempt'):
         require(type(m[field]) is int and m[field] > 0, 'invalid run identity')
     image_set(m['images']); image_set(m['baseline'])
+    if web:
+        shas = m['service_shas']
+        require(isinstance(shas, dict) and set(shas) == set(SERVICES)
+                and all(isinstance(v, str) and _SHA.fullmatch(v) for v in shas.values()), 'invalid service SHAs')
+        require(shas['web'] == m['sha'] and m['baseline_sha'] != m['sha'], 'web release identity mismatch')
+        require(m['images']['web'] != m['baseline']['web']
+                and all(m['images'][s] == m['baseline'][s] for s in SERVICES if s != 'web'),
+                'web release must keep the baseline server/sync images')
     return m
 
 
@@ -89,7 +157,7 @@ def verify_run(m, run, jobs):
     require(run.get('id') == m['run_id'] and run.get('run_attempt') == m['run_attempt'], 'run attempt mismatch')
     require(run.get('event') == 'push' and run.get('head_sha') == m['sha'] and run.get('head_branch') == 'main', 'untrusted run source')
     require(run.get('path') == WORKFLOW and run.get('repository',{}).get('full_name') == REPOSITORY, 'untrusted workflow')
-    for gate in GATES:
+    for gate in (WEB_GATES if is_web(m) else GATES):
         matches = [j for j in jobs if j.get('name') == gate]
         require(len(matches) == 1 and matches[0].get('status') == 'completed'
                 and matches[0].get('conclusion') == 'success', 'required gate not successful: '+gate)
