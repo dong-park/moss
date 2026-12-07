@@ -4,52 +4,57 @@ import type { ConnectionSide } from "@/state/db/schema";
 import { useEffect, useRef, useState } from "react";
 import { useWorkspace, type Card } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
-import { isConnectableCard } from "./geometry";
+import { SIDE_NORMALS, isConnectableCard } from "./geometry";
 import { beginConnectionDrag } from "./dragSession";
-import { ARROW_HIT, arrowHitBox } from "../handleGeometry";
+import { DOT_CENTER, dotHitBox } from "../handleGeometry";
 
 const SIDES: ConnectionSide[] = ["top", "right", "bottom", "left"];
-/** 위를 가리키는 삼각형. 변마다 돌려서 바깥을 가리킨다. */
-const ARROW_POINTS = "6,1.5 11,10 1,10";
-const ARROW_ROTATE: Record<ConnectionSide, number> = { top: 0, right: 90, bottom: 180, left: 270 };
-/** 카드에서 화살표로 건너가는 틈(크기 조절 칸 바깥)에서도 화살표가 사라지지 않게 잠깐 남긴다. */
+const DOT = 12;
+/** 카드에서 연결점으로 건너가는 동안 연결점이 사라지지 않게 잠깐 남긴다. */
 export const HOVER_LINGER_MS = 300;
 /** 사진 캡션 여백 높이(text-xs 16px + py-1 8px). 여백은 카드 상자 밖 아래로 흘러넘친다(photo/Content). */
 export const PHOTO_CAPTION_HEIGHT = 24;
 
-/** 아래 화살표를 캡션 여백 밑으로 내릴 만큼. 캡션이 없으면 0. */
+/** 아래 연결점을 캡션 여백 밑으로 내릴 만큼. 캡션이 없으면 0. */
 function bottomOverflow(card: Card): number {
   return card.kind === "photo" && card.attachmentRef && card.content ? PHOTO_CAPTION_HEIGHT : 0;
 }
 
 /**
- * 연결 화살표 4개 — hover 중인 카드 하나에만 렌더된다(ConnectionHandlesLayer가 고른다).
- * 크기 조절 칸 바깥에 놓아 두 칸이 겹치지 않는다(spec 020, handleGeometry).
+ * 연결점 4개 — hover 중인 카드 하나에만 렌더된다(ConnectionHandlesLayer가 고른다).
+ * 잡는 칸은 카드 변에서 바로 시작해 카드와 연결점 사이에 빈틈이 없다.
+ * 크기 조절 칸이 떠 있으면 그 바깥에서 시작해 두 칸이 겹치지 않는다(spec 020, handleGeometry).
  */
 export function ConnectionHandles({ card }: { card: Card }) {
   const t = useT();
   const draftTargetSide = useWorkspace((s) =>
     s.connectionDraft?.targetId === card.id ? s.connectionDraft.targetSide : null,
   );
-
+  const resizing = useWorkspace(
+    (s) => s.selectedIds.length === 1 && s.selectedIds[0] === card.id && s.editingId !== card.id,
+  );
   return (
     <>
       {SIDES.map((side) => {
         const h = (card.height ?? card.width) + (side === "bottom" ? bottomOverflow(card) : 0);
-        const box = arrowHitBox(side, card.width, h);
+        const box = dotHitBox(side, card.width, h, resizing);
         const emphasized = draftTargetSide === side;
+        // 동그라미 중심은 선택 여부와 상관없이 변에서 DOT_CENTER 바깥이다.
+        const n = SIDE_NORMALS[side];
+        const cx = (side === "left" ? 0 : side === "right" ? card.width : card.width / 2) + n.x * DOT_CENTER - box.left;
+        const cy = (side === "top" ? 0 : side === "bottom" ? h : h / 2) + n.y * DOT_CENTER - box.top;
         return (
           <div
             key={side}
             data-connection-handle={side}
             role="button"
             aria-label={t("workspace.connectors.handle.aria", { side })}
-            className="group/arrow absolute flex items-center justify-center"
+            className="group/dot absolute"
             style={{
               left: card.x + box.left,
               top: card.y + box.top,
-              width: ARROW_HIT,
-              height: ARROW_HIT,
+              width: box.width,
+              height: box.height,
               cursor: "crosshair",
               pointerEvents: "auto",
             }}
@@ -62,27 +67,20 @@ export function ConnectionHandles({ card }: { card: Card }) {
               beginConnectionDrag(card, side, e.clientX, e.clientY);
             }}
           >
-            <svg
+            <span
               aria-hidden="true"
-              data-arrow-direction={side}
-              width={12}
-              height={12}
-              viewBox="0 0 12 12"
-              className={`transition-transform ${emphasized ? "" : "opacity-70 group-hover/arrow:scale-125 group-hover/arrow:opacity-100"}`}
+              data-connection-dot={side}
+              className={`absolute rounded-full border-2 border-accent-blue shadow-card transition-[transform,background-color] ${
+                emphasized ? "bg-accent-blue" : "bg-bg group-hover/dot:scale-125 group-hover/dot:bg-accent-blue"
+              }`}
               style={{
-                transform: `rotate(${ARROW_ROTATE[side]}deg)`,
-                overflow: "visible",
+                left: cx - DOT / 2,
+                top: cy - DOT / 2,
+                width: DOT,
+                height: DOT,
+                transform: emphasized ? "scale(1.4)" : undefined,
               }}
-            >
-              <polygon
-                points={ARROW_POINTS}
-                fill="var(--color-accent-blue)"
-                stroke="var(--color-bg)"
-                strokeWidth={1.5}
-                strokeLinejoin="round"
-                style={{ transform: emphasized ? "scale(1.3)" : undefined, transformOrigin: "6px 6px" }}
-              />
-            </svg>
+            />
           </div>
         );
       })}
