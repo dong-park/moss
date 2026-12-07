@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import Dexie from "dexie";
 import {
   type Board,
   type Connection,
@@ -370,8 +371,7 @@ export const useStorage = create<StorageState>((set, get) => ({
     // - 읽기와 쓰기를 한 트랜잭션에 둔다. 뒤에 연 휴지통 트랜잭션이 그 사이에 끼지 못한다.
     const reserved = patch.boardId !== undefined
       ? beginSave(patch.boardId, `mirror:${patch.id}`, () => get().saveNote(patch)) : null;
-    const previous = mirrorQueue.get(patch.id) ?? Promise.resolve();
-    const write = previous.catch(() => undefined).then(async () => {
+    const run = async () => {
       const current = { ...failedMirrorPatch.get(patch.id), ...patch };
       const boardId = current.boardId !== undefined ? current.boardId : (await db.notes.get(patch.id))?.boardId ?? null;
       const ticket = reserved ?? beginSave(boardId, `mirror:${patch.id}`, () => get().saveNote(patch));
@@ -390,7 +390,11 @@ export const useStorage = create<StorageState>((set, get) => ({
         ticket.failure();
         throw error;
       }
-    });
+    };
+    // 바깥 트랜잭션 안에서 앞 쓰기를 기다리면 바깥 트랜잭션이 먼저 닫힌다. 순서는 IndexedDB가 지킨다.
+    const write = Dexie.currentTransaction
+      ? run()
+      : (mirrorQueue.get(patch.id) ?? Promise.resolve()).catch(() => undefined).then(run);
     mirrorQueue.set(patch.id, write);
     void write.then(() => {
       if (mirrorQueue.get(patch.id) === write) mirrorQueue.delete(patch.id);

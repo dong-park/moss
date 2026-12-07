@@ -3984,12 +3984,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     //
     // 재심사 P1: 카드별 독립 쓰기면 탭 종료 시 판·멤버 좌표가 일부만 저장될 수 있다.
     // 모든 키가 같은 그룹 쓰기를 예약한다 — 먼저 fire한 쪽이 판+멤버 최신 상태를 한
-    // 트랜잭션으로 쓰고, 나중 fire는 같은 값을 다시 쓸 뿐(멱등)이다.
+    // 트랜잭션으로 쓰고, 나중 fire는 그 쓰기를 함께 기다린다.
     const boardId = get().currentBoardId;
     const groupIds = [frameId, ...memberIds];
-    const persistGroup = async () => {
+    let group: Promise<void> | null = null;
+    const writeGroup = async () => {
       const storage = useStorage.getState();
       if (!storage.initialized) return;
+      // 트랜잭션 안의 saveNote는 앞 쓰기를 기다리지 않는다. 옛 쓰기가 이동을 덮지 않게 여기서 기다린다.
+      await persistSettled(groupIds);
       const cards = get().cards.filter((c) => groupIds.includes(c.id));
       const db = getDB();
       // cmd-z-undo 웨이브 4 리뷰 2바퀴: saveNote가 같은 트랜잭션에서 휴지통을 읽는다(휴지통이 이긴다).
@@ -4001,6 +4004,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         )
         .catch((err) => console.warn("[moss] 메모판 이동 저장 실패", err));
     };
+    const persistGroup = () => (group ??= writeGroup());
     for (const id of groupIds) schedulePersist(id, persistGroup, boardId);
     // n3 D4: 좌표는 드롭 시점(commitMove)에만 문서에 쓴다 — 드래그 중 쓰기 없음.
   },

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkspace, SYSTEM_BOARD_ID, type Card } from "@/state/workspace";
 import { useStorage } from "@/state/storage";
 import { getDB, resetDB } from "@/state/db/schema";
-import { flushAll } from "@/state/cardPersist";
+import { flushAll, persistSettled } from "@/state/cardPersist";
+import { useSaveFeedback } from "@/state/saveFeedback";
+import { normalizeBoardId } from "@/state/boardIds";
 import { fastestOf } from "./fastestOf";
 
 let originalStorage: PropertyDescriptor | undefined;
@@ -277,6 +279,27 @@ describe("moveFrame — 판 이동 시 속한 메모만 같은 거리로 이동"
     expect(frameNote?.x).toBe(50);
     expect(memoNote?.x).toBe(150); // 100+50
     expect(memoNote?.y).toBe(160); // 100+60
+  });
+
+  it("판을 옮긴 뒤 판·멤버 미러 저장이 실패로 남지 않는다", async () => {
+    await init();
+    const frameId = useWorkspace.getState().addFrameAt(0, 0);
+    const ids = ["grp-1", "grp-2", "grp-3", "grp-4"];
+    ids.forEach((id, i) => pushMemo({ id, x: 100 + i * 10, y: 100 }));
+    useWorkspace.getState().resolveMembership(ids);
+    await flushAll();
+
+    useWorkspace.getState().moveFrame(frameId, 50, 60);
+    // 판 이동 전에 시작한 옛 좌표 쓰기가 아직 끝나지 않았다.
+    const older = useStorage.getState().saveNote({ id: "grp-4", boardId: useWorkspace.getState().currentBoardId, x: 130 });
+    await flushAll();
+    await older;
+    await persistSettled([frameId, ...ids]);
+
+    const board = useSaveFeedback.getState().boards[normalizeBoardId(useWorkspace.getState().currentBoardId)] ?? {};
+    const failed = Object.entries(board).filter(([, r]) => r.failed.length > 0).map(([key]) => key);
+    expect(failed).toEqual([]);
+    expect((await getDB().notes.get("grp-4"))?.x).toBe(180);
   });
 });
 

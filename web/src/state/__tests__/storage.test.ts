@@ -110,6 +110,17 @@ describe("useStorage notes", () => {
     expect(unassigned[0].id).toBe("n3");
   });
 
+  it("바깥 트랜잭션 안의 saveNote는 끝나지 않은 앞 쓰기 때문에 실패하지 않는다", async () => {
+    await useStorage.getState().init();
+    const db = getDB();
+    const s = useStorage.getState();
+    const first = s.saveNote({ id: "tx-n", boardId: null, x: 1 });
+    const outer = db.transaction("rw", [db.notes, db.trash], () => s.saveNote({ id: "tx-n", y: 2 }));
+    await first;
+    await expect(outer).resolves.toMatchObject({ id: "tx-n", y: 2 });
+    expect(await db.notes.get("tx-n")).toMatchObject({ x: 1, y: 2 });
+  });
+
   it("saveNote merges partial patch over existing", async () => {
     const s = useStorage.getState();
     await s.saveNote({ id: "n1", content: "v1", x: 10, y: 20 });
