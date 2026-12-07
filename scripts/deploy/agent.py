@@ -12,7 +12,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release import (ROLLBACK_RESULTS, RUNNING_STATES, Rejected, diagnose, digest, explain, release_label,
+from release import (ROLLBACK_RESULTS, RUNNING_STATES, Rejected, diagnose, digest, explain, is_web, release_label,
                      require, validate)
 
 
@@ -124,6 +124,15 @@ def recover(store,runtime):
         # A crash can occur between a Docker side effect and its journal write. Never infer DB safety.
         requested=active.get('requested',(active.get('manifest') or {}).get('sha'))
         failure={'phase':active['phase'],'code':'interrupted'}
+        if active.get('kind')=='web':
+            # A web-only replacement never stopped server/sync or touched the database: keep them serving.
+            # The web container itself is unknown after a crash past prepare, so the operator reconciles.
+            if active['phase']=='prepare':
+                finish(store,active['id'],'failure',running=serving(state['current']),requested=requested,failure=failure)
+            else:
+                finish(store,active['id'],'error',running={'state':'unverified','release':None},requested=requested,
+                       failure=failure,rollback='failed' if active['phase']=='rollback' else 'not_attempted')
+            return
         # A crash before the candidate proof (prepare..server) never carries one: that schema stays unknown.
         proof=active.get('proven_history') if active['phase'] in PROOF_PHASES else None
         if active['phase'] != 'prepare':
@@ -133,8 +142,50 @@ def recover(store,runtime):
             finish(store,active['id'],'failure',running=serving(state['current']),requested=requested,failure=failure)
 
 
+def apply_web(store,runtime,ident,manifest):
+    """Web-only release: verify the run, the web-only change, the web image's attestation and labels, then
+    replace ONLY the web container. No writer stop, backup, server or sync restart. A failed smoke restores
+    the previous web image (server/sync never stopped, so the service stays up)."""
+    state=store.read()
+    if str(ident) in state['attempts']: return
+    require(not state.get('paused') and not state.get('active'), 'operator intervention or active release')
+    current=state['current']; requested=manifest['sha']
+    require(current['images'] == manifest['baseline'], 'baseline changed; new rehearsal required')
+    state['active']={'id':ident,'manifest':manifest,'requested':requested,'phase':'prepare','kind':'web',
+                     'phases':{'prepare':time.time()}}; store.save(state)
+    phase='prepare'
+    def journal(next_phase):
+        nonlocal phase
+        phase=next_phase; value=store.read(); value['active']['phase']=phase
+        value['active']['phases'][phase]=time.time(); store.save(value)
+    failure=None
+    def end(outcome,running,rollback='not_attempted',commit=None):
+        finish(store,ident,outcome,running=running,rollback=rollback,requested=requested,failure=failure,commit=commit)
+    try:
+        runtime.prepare_web(manifest,current)
+        if runtime.main_sha() != manifest['sha']:
+            end('inactive',serving(current)); return
+        journal('web'); runtime.start_web(manifest)
+        journal('smoke'); runtime.smoke(manifest)
+    except Exception as error:
+        failure=dict(diagnose(error),phase=phase)
+        if phase == 'prepare': end('failure',serving(current)); return
+        journal('rollback')
+        try:
+            runtime.start_web(current)
+            runtime.smoke(current)
+        except Exception as rollback_error:
+            failure['rollback']=dict(diagnose(rollback_error),phase='rollback')
+            end('error',{'state':'unverified','release':None},'failed'); return
+        end('failure',serving(current),'succeeded'); return
+    # Server/sync, their evidence and the database history are unchanged: only current/previous move.
+    finish(store,ident,'success',running=serving(manifest),requested=requested,
+           commit={'previous':current,'current':manifest})
+
+
 def apply(store,runtime,ident,manifest):
     validate(manifest)
+    if is_web(manifest): return apply_web(store,runtime,ident,manifest)
     state=store.read()
     if str(ident) in state['attempts']: return
     require(not state.get('paused') and not state.get('active'), 'operator intervention or active release')
@@ -308,15 +359,22 @@ def main(args=None):
         if args.command=='dry-run':
             deployment=github.latest()
             require(deployment is not None,'no deployment request')
-            manifest=deployment_manifest(deployment); runtime.prepare(manifest,state['current'],pull=False)
+            manifest=deployment_manifest(deployment)
+            if is_web(manifest):
+                runtime.prepare_web(manifest,state['current'],pull=False)
+                plan=['verify web-only change','authenticated baseline smoke while pulling the verified web image',
+                      'replace web only','authenticated public smoke','restore previous web image on failure']
+            else:
+                runtime.prepare(manifest,state['current'],pull=False)
+                plan=['pull verified images','stop web/sync/server','consistent backup',
+                      'start server and verify migrations','start sync/web','authenticated public smoke']
             print(json.dumps({'deployment_id':deployment['id'],'sha':manifest['sha'],'images':manifest['images'],
-                              'plan':['pull verified images','stop web/sync/server','consistent backup',
-                                      'start server and verify migrations','start sync/web','authenticated public smoke']},sort_keys=True)); return
+                              'plan':plan},sort_keys=True)); return
         recover(store,runtime)
         delivered=deliver(store,github)  # an undelivered result never blocks future valid requests
         if store.read().get('paused'):
             require(delivered,'result delivery pending'); return
-        deployment=github.latest()
+        deployment=github.latest(known=store.read()['attempts'])
         if deployment:
             ident=deployment.get('id') if isinstance(deployment,dict) else None
             require(type(ident) is int and ident>0,'invalid deployment record')

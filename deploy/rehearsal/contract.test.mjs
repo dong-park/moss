@@ -38,6 +38,21 @@ test('runtime release SHA reaches all services and stays absent for unknown lega
     assert.equal(composeSpec(options).services[service].environment.RELEASE_SHA, undefined);
   }
 });
+test('a web-only release baseline runs each service with its own build SHA', async () => {
+  const { composeSpec } = await import('./run.mjs');
+  const { rehearsalInput } = await import('./core.mjs');
+  const options = { images: {}, secret: 's', password: 'p', terms: 'test', runId: 'owned' };
+  const shas = { web: 'b'.repeat(40), server: 'a'.repeat(40), sync: 'a'.repeat(40) };
+  const spec = composeSpec({ ...options, releaseSha: shas });
+  for (const service of ['web', 'server', 'sync']) assert.equal(spec.services[service].environment.RELEASE_SHA, shas[service]);
+  const images = Object.fromEntries(['web', 'server', 'sync'].map(s => [s, `ghcr.io/dong-park/moss-deploy-${s}@sha256:${'f'.repeat(64)}`]));
+  const config = { api_url: 'https://api.example.com', sync_url: 'wss://sync.example.com', google_client_id: '', terms_version: '2026-11' };
+  const value = { sha: 'c'.repeat(40), images, baseline: images, baseline_sha: shas.web, baseline_service_shas: shas, legacy_baseline: false, public_config: config, config_sha256: sha256(canonical(config)) };
+  assert.deepEqual(rehearsalInput(value).baseline_service_shas, shas);
+  assert.throws(() => rehearsalInput({ ...value, baseline_service_shas: { ...shas, web: 'd'.repeat(40) } }), /service SHAs/);
+  assert.throws(() => rehearsalInput({ ...value, baseline_service_shas: { web: shas.web, server: shas.server } }), /service SHAs/);
+  assert.throws(() => rehearsalInput({ ...value, baseline_service_shas: { ...shas, sync: 'main' } }), /service SHAs/);
+});
 
 test('smoke preserves significant password bytes',async()=>{
   const {smokeConfig}=await import('./core.mjs');

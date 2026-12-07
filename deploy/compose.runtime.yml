@@ -1,5 +1,6 @@
 # Installed root-owned policy; image selection is the only release input.
 # Never run up without an explicit APP service and --no-deps. Postgres remains untouched.
+# Each app gets the source SHA its own image was built from: a web-only release keeps server/sync images.
 services:
   postgres:
     image: postgres:18-alpine
@@ -15,7 +16,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 90s
     environment:
-      RELEASE_SHA: ${RELEASE_SHA:?required}
+      RELEASE_SHA: ${SERVER_RELEASE_SHA:?required}
       PORT: "8080"
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-moss}
       DATABASE_USER: ${POSTGRES_USER:?required}
@@ -39,7 +40,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 90s
     environment:
-      RELEASE_SHA: ${RELEASE_SHA:?required}
+      RELEASE_SHA: ${SYNC_RELEASE_SHA:?required}
       PORT: "1234"
       INTERNAL_PORT: "1235"
       SYNC_INTERNAL_HOST: "0.0.0.0"
@@ -58,7 +59,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 90s
     environment:
-      RELEASE_SHA: ${RELEASE_SHA:?required}
+      RELEASE_SHA: ${WEB_RELEASE_SHA:?required}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       MOSS_INTERNAL_API_URL: http://server:8080

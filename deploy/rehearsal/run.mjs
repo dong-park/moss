@@ -13,8 +13,9 @@ export function composeSpec({ images, secret, password, terms, restored = false,
   const database = restored ? 'restored' : 'postgres', files = restored ? 'restored_files' : 'files';
   const labels = { 'com.moss.rehearsal': runId };
   const db = { image: images.postgres, labels, environment: { POSTGRES_USER: 'rehearsal', POSTGRES_PASSWORD: password, POSTGRES_DB: 'moss' }, healthcheck: { test: ['CMD-SHELL', 'pg_isready -U rehearsal -d moss'], interval: '1s', timeout: '3s', retries: 60 } };
-  const release = releaseSha ? { RELEASE_SHA: releaseSha } : {};
-  const serverEnv = { ...release, PORT: '8080', DATABASE_URL: `jdbc:postgresql://${database}:5432/moss`, DATABASE_USER: 'rehearsal', DATABASE_PASSWORD: password, JWT_SECRET: secret, SYNC_INTERNAL_URL: 'http://sync:1235', SYNC_INTERNAL_SECRET: secret, FILES_DIR: '/data/files', GOOGLE_CLIENT_ID: googleClientId, ALLOWED_ORIGINS: 'http://127.0.0.1', PUBLIC_BASE_URL: 'http://server:8080', MOSS_TERMS_VERSION: terms, MOSS_ACCOUNT_CAP: '100', TRUSTED_PROXY_HOPS: '0' };
+  // releaseSha is one SHA for all services, or per service when a web-only baseline kept older server/sync images.
+  const release = service => { const sha = typeof releaseSha === 'object' && releaseSha ? releaseSha[service] : releaseSha; return sha ? { RELEASE_SHA: sha } : {}; };
+  const serverEnv = { ...release('server'), PORT: '8080', DATABASE_URL: `jdbc:postgresql://${database}:5432/moss`, DATABASE_USER: 'rehearsal', DATABASE_PASSWORD: password, JWT_SECRET: secret, SYNC_INTERNAL_URL: 'http://sync:1235', SYNC_INTERNAL_SECRET: secret, FILES_DIR: '/data/files', GOOGLE_CLIENT_ID: googleClientId, ALLOWED_ORIGINS: 'http://127.0.0.1', PUBLIC_BASE_URL: 'http://server:8080', MOSS_TERMS_VERSION: terms, MOSS_ACCOUNT_CAP: '100', TRUSTED_PROXY_HOPS: '0' };
   return {
     services: {
       postgres: { ...db, volumes: ['postgres:/var/lib/postgresql'] },
@@ -22,8 +23,8 @@ export function composeSpec({ images, secret, password, terms, restored = false,
       server: { image: images.server, labels, networks: ['default','edge'], environment: serverEnv, ports: [{ target: 8080, host_ip: '127.0.0.1', published: '0' }], volumes: [`${files}:/data/files`], stop_grace_period: '45s',
         ...(unhealthy ? { entrypoint: ['bash', '-c', 'sleep 300'] } : {}),
       },
-      sync: { image: images.sync, labels, environment: { ...release, PORT: '1234', INTERNAL_PORT: '1235', SYNC_INTERNAL_HOST: '0.0.0.0', SYNC_INTERNAL_SECRET: secret, JWT_SECRET: secret, DATABASE_URL: `postgres://${database}:5432/moss`, DATABASE_USER: 'rehearsal', DATABASE_PASSWORD: password, KTOR_INTERNAL_URL: 'http://server:8080', PUBLIC_BASE_URL: 'http://server:8080' }, ports: [{ target: 1234, host_ip: '127.0.0.1', published: '0' }], stop_grace_period: '45s' },
-      web: { image: images.web, labels, networks: ['default','edge'], environment: { ...release, MOSS_INTERNAL_API_URL: 'http://server:8080', OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }, ports: [{ target: 3000, host_ip: '127.0.0.1', published: '0' }] },
+      sync: { image: images.sync, labels, environment: { ...release('sync'), PORT: '1234', INTERNAL_PORT: '1235', SYNC_INTERNAL_HOST: '0.0.0.0', SYNC_INTERNAL_SECRET: secret, JWT_SECRET: secret, DATABASE_URL: `postgres://${database}:5432/moss`, DATABASE_USER: 'rehearsal', DATABASE_PASSWORD: password, KTOR_INTERNAL_URL: 'http://server:8080', PUBLIC_BASE_URL: 'http://server:8080' }, ports: [{ target: 1234, host_ip: '127.0.0.1', published: '0' }], stop_grace_period: '45s' },
+      web: { image: images.web, labels, networks: ['default','edge'], environment: { ...release('web'), MOSS_INTERNAL_API_URL: 'http://server:8080', OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }, ports: [{ target: 3000, host_ip: '127.0.0.1', published: '0' }] },
     },
     networks: { default: { labels, internal: true }, edge: { labels } },
     volumes: Object.fromEntries(['postgres', 'restored_postgres', 'files', 'restored_files'].map(name => [name, { labels }])),
@@ -50,7 +51,7 @@ export async function run(argv) {
   if (!terms) throw new Error('isolated normal-signup rehearsal requires configured terms version');
   let active = 'baseline', restored = false, unhealthy = false, worker, created = false, operationsComplete = false, workerClosed = false;
   const ids = kind => ({ ...Object.fromEntries(Object.entries(identities[kind]).map(([s, info]) => [s, info.id])), postgres: pg.id });
-  const saveCompose = () => writeFile(compose, JSON.stringify(composeSpec({ images: ids(active), secret, password, terms, restored, unhealthy, runId, googleClientId: input.public_config.google_client_id, releaseSha: active === 'candidate' ? input.sha : input.baseline_sha })), { mode: 0o600 });
+  const saveCompose = () => writeFile(compose, JSON.stringify(composeSpec({ images: ids(active), secret, password, terms, restored, unhealthy, runId, googleClientId: input.public_config.google_client_id, releaseSha: active === 'candidate' ? input.sha : (input.baseline_service_shas ?? input.baseline_sha) })), { mode: 0o600 });
   const dc = (...command) => docker(['compose', '--project-name', runId, '--env-file', '/dev/null', '--file', compose, ...command]);
   async function cid(service) {
     const id = (await dc('ps', '--all', '--quiet', service)).trim();

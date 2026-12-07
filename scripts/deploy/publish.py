@@ -8,8 +8,9 @@ import time
 import urllib.error
 import urllib.request
 
-from release import (IMAGE_REPOSITORIES, PACKAGE_NAMES, PACKAGE_OWNER, REPOSITORY, SERVICES, Rejected, canonical,
-                     digest, fingerprint, image_set, private_package, require, validate, verify_evidence, verify_run)
+from release import (IMAGE_REPOSITORIES, PACKAGE_NAMES, PACKAGE_OWNER, REPOSITORY, SERVICES, Rejected, _SHA, canonical,
+                     digest, fingerprint, image_set, private_package, require, require_web_change, service_shas,
+                     validate, verify_evidence, verify_run)
 
 DENIED = (401, 403, 404)
 RESPONSE_LIMIT = 1 << 20
@@ -119,29 +120,80 @@ def inputs():
     image_set(images)
     previous=baseline(int(os.environ.get('BASELINE_WAIT_SECONDS','0'))); config=public_config()
     require(previous['config_sha256']==fingerprint(config),'baseline config drift requires operator reconciliation')
-    Path('rehearsal-input.json').write_bytes(canonical({'sha':os.environ['GITHUB_SHA'],'images':images,
+    value={'sha':os.environ['GITHUB_SHA'],'images':images,
         'baseline':previous['images'],'baseline_sha':previous.get('sha'),
-        'legacy_baseline':previous.get('bootstrap',False),'public_config':config,'config_sha256':fingerprint(config)}))
+        'legacy_baseline':previous.get('bootstrap',False),'public_config':config,'config_sha256':fingerprint(config)}
+    if previous.get('service_shas') is not None:
+        # A web-release baseline runs older server/sync images: each needs its own build SHA.
+        value['baseline_service_shas']=service_shas(previous)
+    Path('rehearsal-input.json').write_bytes(canonical(value))
 
 
-def request():
-    evidence=json.loads(Path('evidence.json').read_text())
-    m={'version':1,'repository':REPOSITORY,'environment':'production','sha':os.environ['GITHUB_SHA'],
-       'platform':'linux/amd64','runtime_contract':1,'config_sha256':evidence['config_sha256'],
-       'run_id':int(os.environ['GITHUB_RUN_ID']),'run_attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),
-       'images':evidence['images'],'baseline':evidence['baseline'],'evidence_sha256':digest(evidence)}
-    validate(m); verify_evidence(m,evidence)
+def compare(base, head):
+    require(_SHA.fullmatch(base or '') and _SHA.fullmatch(head or ''), 'invalid compare SHAs')
+    return api(f'/compare/{base}...{head}?per_page=100')
+
+
+def decide(head, previous_fn=find_baseline, compare_fn=compare):
+    """Release path for this push: 'web' only when the newest successful production release has a known
+    source SHA and GitHub's compare proves every change since then is web-only. Any doubt or error -> 'full'."""
+    try:
+        previous=previous_fn()
+        require(isinstance(previous,dict) and not previous.get('bootstrap') and isinstance(previous.get('sha'),str),
+                'no known baseline source')
+        require_web_change(compare_fn(previous['sha'],head),previous['sha'])
+        return 'web', 'only web/ changed since '+previous['sha']
+    except Rejected as error: return 'full', str(error)
+    except Exception as error: return 'full', 'path check failed: '+type(error).__name__
+
+
+def changes():
+    path,reason=decide(os.environ['GITHUB_SHA'])
+    print(f'release path: {path} ({reason})')
+    with open(os.environ['GITHUB_OUTPUT'],'a') as output: output.write(f'path={path}\n')
+
+
+def web_manifest(image, previous, config, sha, run_id, run_attempt):
+    """Web-only request: the new web image plus the baseline's exact server/sync digests and SHAs."""
+    require(isinstance(previous,dict) and not previous.get('bootstrap') and isinstance(previous.get('sha'),str),
+            'web release needs a known baseline source')
+    image_set(previous['images'])
+    require(previous.get('config_sha256')==fingerprint(config),'baseline config drift requires operator reconciliation')
+    shas=dict(service_shas(previous),web=sha)
+    m={'version':1,'repository':REPOSITORY,'environment':'production','sha':sha,'platform':'linux/amd64',
+       'runtime_contract':1,'config_sha256':fingerprint(config),'run_id':run_id,'run_attempt':run_attempt,
+       'images':dict(previous['images'],web=image),'baseline':dict(previous['images']),'kind':'web',
+       'baseline_sha':previous['sha'],'service_shas':shas}
+    return validate(m)
+
+
+def run_jobs(m):
     run=api(f"/actions/runs/{m['run_id']}/attempts/{m['run_attempt']}")
     jobs=[]
     for page in range(1,101):
         data=api(f"/actions/runs/{m['run_id']}/attempts/{m['run_attempt']}/jobs?per_page=100&page={page}")['jobs']
         jobs.extend(data)
         if len(data)<100: break
-    verify_run(m,run,jobs)
+    return run,jobs
+
+
+def request_web():
+    images=[json.loads(file.read_text()) for file in Path('images').glob('*/image.json')]
+    require(len(images)==1 and images[0].get('service')=='web','exactly one web image artifact required')
+    previous=find_baseline()
+    m=web_manifest(images[0]['image'],previous,public_config(),os.environ['GITHUB_SHA'],
+                   int(os.environ['GITHUB_RUN_ID']),int(os.environ['GITHUB_RUN_ATTEMPT']))
+    # The baseline may have moved since the `changes` job: prove web-only again against the one used here.
+    require_web_change(compare(m['baseline_sha'],m['sha']),m['baseline_sha'])
+    verify_run(m,*run_jobs(m))
+    create_and_await(m,'Verified web-only release '+m['sha'])
+
+
+def create_and_await(m,description):
     require(api('/git/ref/heads/main')['object']['sha']==m['sha'],'main moved; stale request not created')
     deployment=api('/deployments',{'ref':m['sha'],'task':'deploy','environment':'production',
         'auto_merge':False,'required_contexts':[],'production_environment':True,'transient_environment':False,
-        'description':'Verified three-image release '+m['sha'],'payload':m})
+        'description':description,'payload':m})
     ident=deployment['id']
     summary=Path(os.environ['GITHUB_STEP_SUMMARY'])
     with summary.open('a') as output:
@@ -156,10 +208,21 @@ def request():
                 with summary.open('a') as output: output.write(f"\nHost result: **{result['state']}**. {result['description']}\n")
                 require(result['state']=='success','host deployment did not succeed')
                 return
-        time.sleep(15)
+        time.sleep(5)
     # Do not label a timed-out but potentially active replacement as terminal on the host's behalf.
     with summary.open('a') as output: output.write('\nUNVERIFIED: host final result not received within 30 minutes. Inspect deployment history.\n')
     raise RuntimeError('Host result timed out; request creation is not deployment success')
+
+
+def request():
+    evidence=json.loads(Path('evidence.json').read_text())
+    m={'version':1,'repository':REPOSITORY,'environment':'production','sha':os.environ['GITHUB_SHA'],
+       'platform':'linux/amd64','runtime_contract':1,'config_sha256':evidence['config_sha256'],
+       'run_id':int(os.environ['GITHUB_RUN_ID']),'run_attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),
+       'images':evidence['images'],'baseline':evidence['baseline'],'evidence_sha256':digest(evidence)}
+    validate(m); verify_evidence(m,evidence)
+    verify_run(m,*run_jobs(m))
+    create_and_await(m,'Verified three-image release '+m['sha'])
 
 
 def main(argv):
@@ -177,6 +240,8 @@ def main(argv):
         print(json.dumps({'service':service,'image':image}))
     elif command=='inputs': inputs()
     elif command=='request': request()
+    elif command=='changes': changes()
+    elif command=='request-web': request_web()
     else: raise RuntimeError('unsupported release command')
     return 0
 

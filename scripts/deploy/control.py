@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import time
 from agent import BUSY_EXIT, BUSY_MESSAGE, Busy, Store, deliver, finish, serving, stopped
-from release import diagnose, digest, explain, release_label, require, validate
+from release import diagnose, digest, explain, is_web, release_label, require, validate
 from runtime import GitHub, Runtime, load_config
 
 
@@ -23,9 +23,31 @@ def retry(store,github,ident):
         'description':f'Retry of verified deployment {int(ident)}'})['id']
 
 
+def rollback_web(store,runtime,github,current,previous):
+    """A web release kept the previous server/sync: restore only the previous web image."""
+    runtime.prepare_web_rollback(current,previous)
+    deployment=github.repo('/deployments',{'ref':current['sha'],'task':'rollback','environment':'production',
+        'auto_merge':False,'required_contexts':[],'production_environment':True,
+        'payload':dict(previous,rollback_proof=current),'description':'Operator restore of recorded previous web image'})
+    ident=deployment['id']; requested=release_label(previous)
+    state=store.read()
+    state['active']={'id':ident,'manifest':current,'requested':requested,'phase':'rollback','kind':'web','phases':{}}
+    store.save(state)
+    try:
+        runtime.start_web(previous)
+        runtime.smoke(previous)
+    except Exception as error:
+        finish(store,ident,'error',running={'state':'unverified','release':None},requested=requested,
+               failure=dict(diagnose(error),phase='rollback'),rollback='failed'); raise
+    finish(store,ident,'success',running=serving(previous),rollback='succeeded',requested=requested,
+           commit={'current':previous,'previous':None,'paused':True})
+    return ident
+
+
 def rollback(store,runtime,github):
     state=store.read(); current=validate(state['current']); previous=state.get('previous')
     require(previous is not None and not state.get('active'),'no recorded previous release or replacement active')
+    if is_web(current): return rollback_web(store,runtime,github,current,previous)
     # The verified evidence retained at deployment avoids the artifact-retention window; it must still
     # match the recorded release's signed digest. GitHub stays required for the rollback record and
     # the previous images' attestation.

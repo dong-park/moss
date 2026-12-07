@@ -92,6 +92,12 @@ export function rehearsalInput(value, options) {
   if (!/^[a-f0-9]{40}$/.test(value.sha)) throw new Error('exact candidate SHA required');
   if (typeof value.legacy_baseline !== 'boolean') throw new Error('explicit legacy_baseline required');
   if (value.legacy_baseline ? value.baseline_sha !== null : !/^[a-f0-9]{40}$/.test(value.baseline_sha)) throw new Error('explicit baseline SHA or legacy null required');
+  if (value.baseline_service_shas !== undefined) {
+    // A web-only release baseline keeps older server/sync images; each runs with its own build SHA.
+    const shas = value.baseline_service_shas;
+    if (value.legacy_baseline || !shas || Object.keys(shas).sort().join(',') !== 'server,sync,web'
+      || !Object.values(shas).every(sha => /^[a-f0-9]{40}$/.test(sha)) || shas.web !== value.baseline_sha) throw new Error('invalid baseline service SHAs');
+  }
   const config = publicConfig(value.public_config);
   if (sha256(canonical(config)) !== value.config_sha256) throw new Error('public config fingerprint mismatch');
   return { ...value, images: pinnedImages(value.images, options), baseline: pinnedImages(value.baseline, options), public_config: config };
