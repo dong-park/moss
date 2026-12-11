@@ -521,3 +521,11 @@ body:has([data-mobile-more-open="true"]) [data-canvas-control="zoom"][data-compa
   visibility: hidden;
   pointer-events: none;
 }
+
+@media (max-width: 767px) {
+  /* The share trigger owns a stacking context; canvas controls must not
+     intercept its mobile panel. Restore them automatically on close. */
+  body:has([data-share-popover]) [data-canvas-control="privacy"] {
+    visibility: hidden;
+  }
+}
