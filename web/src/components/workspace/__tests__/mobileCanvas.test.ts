@@ -5,7 +5,7 @@ import { commitMobileLink, finishMobileConnection, reconcileMobileOperation, use
 const card = (id: string, x: number): Card => ({ id, kind: "text", x, y: 0, width: 240, content: serializeBlock({ type: "link", url: "https://example.com/" + id })! });
 beforeEach(() => {
   useMobileCanvas.getState().close();
-  useWorkspace.setState({ cards: [card("a", 0), card("b", 400), { ...card("photo", 800), kind: "photo" }], connections: [], currentBoardId: "test-mobile", selectedIds: [], penMode: false, editingId: null, view: "canvas" });
+  useWorkspace.setState({ cards: [card("a", 0), card("b", 400), { ...card("frame", 800), kind: "frame" }], connections: [], currentBoardId: "test-mobile", selectedIds: [], penMode: false, editingId: null, view: "canvas" });
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
 });
 it("a completed two-tap connection adds exactly one directed line and does not move cards", () => {
@@ -21,7 +21,7 @@ it("a completed two-tap connection adds exactly one directed line and does not m
 });
 it("self, invalid target and cancellation create no line or memo", () => {
   useMobileCanvas.getState().connect("a");
-  finishMobileConnection("a"); finishMobileConnection("photo"); finishMobileConnection("missing");
+  finishMobileConnection("a"); finishMobileConnection("frame"); finishMobileConnection("missing");
   expect(useWorkspace.getState().connections).toHaveLength(0);
   expect(useWorkspace.getState().cards).toHaveLength(3);
   useMobileCanvas.getState().close();

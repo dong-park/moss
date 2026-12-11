@@ -270,4 +270,14 @@ describe("FEAT-connectors · JSON Canvas export", () => {
     expect(doc.edges[0]).not.toHaveProperty("fromSide");
     expect(doc.edges[0]).not.toHaveProperty("toSide");
   });
+
+  it("spec 020: 사진은 노드로 내보내지 않으니 사진에 걸린 선도 빼고, 나머지 선은 남긴다", () => {
+    const conn = (id: string, s: string, t: string): Connection => ({
+      id, sourceNoteId: s, targetNoteId: t, source: "manual", status: "active", createdAt: 1,
+    });
+    const photo = { ...noteOf("p"), kind: "photo" } as Note;
+    const doc = buildJsonCanvas([noteOf("a"), noteOf("b"), photo], [conn("e1", "a", "p"), conn("e2", "p", "b"), conn("e3", "a", "b")]);
+    expect(doc.nodes.map((n) => n.id)).toEqual(["a", "b"]);
+    expect(doc.edges.map((e) => e.id)).toEqual(["e3"]);
+  });
 });

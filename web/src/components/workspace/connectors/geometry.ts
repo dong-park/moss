@@ -2,10 +2,11 @@ import type { ConnectionSide } from "@/state/db/schema";
 import type { Card, CardKind, Viewport } from "@/state/workspace";
 
 /**
- * FEAT-connectors: 연결점을 띄울 카드 종류. 한 곳에 모아 둔다 — 메모·함·텍스트([[FEAT-text-tool]]).
+ * FEAT-connectors: 연결점을 띄울 카드 종류. 한 곳에 모아 둔다 — 메모·함·텍스트([[FEAT-text-tool]])·사진(spec 020).
+ * 사진은 JSON Canvas 노드로 내보내지 않으므로 사진에 걸린 선도 내보내지 않는다(jsonCanvasExport).
  * 메모판(frame)은 제외(판 테두리 hover가 안쪽 핸들과 다툰다, spec §0).
  */
-export const CONNECTABLE_KINDS: readonly CardKind[] = ["text", "board", "textbox"];
+export const CONNECTABLE_KINDS: readonly CardKind[] = ["text", "board", "textbox", "photo"];
 
 export function isConnectableCard(card: Card): boolean {
   return CONNECTABLE_KINDS.includes(card.kind);

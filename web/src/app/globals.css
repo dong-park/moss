@@ -201,6 +201,15 @@ body {
   line-height: 1.6;
 }
 
+/* macOS 데스크톱 오버레이 모드(?desktop=1):
+ * --color-bg 자체는 유지해 카드·메뉴·다이얼로그·토스트가 불투명하게 남고,
+ * html·body·캔버스 바탕만 투명하게 만들어 배경화면 위에 메모지만 띄운다. */
+html[data-desktop="1"],
+html[data-desktop="1"] body,
+html[data-desktop="1"] [data-canvas-root="true"] {
+  background: transparent;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -231,6 +240,27 @@ body {
 @keyframes moss-scale-in {
   from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
+}
+
+/* KS-5 D5: 검색으로 날아온 포스트잇 반짝임 — 두 번 깜빡이고 1.2초 뒤 store가 걷는다.
+ * 색은 기존 검색 강조(rgba(79,124,243))를 쓴다. 줄인 모션이면 깜빡이지 않고 테두리만 보인다. */
+@keyframes moss-card-flash {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  40% { opacity: 0.2; }
+  65% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.moss-card-flash {
+  box-shadow:
+    0 0 0 2px rgba(79, 124, 243, 0.9),
+    0 0 16px 3px rgba(79, 124, 243, 0.45);
+  animation: moss-card-flash 1.2s ease-in-out 1 both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .moss-card-flash {
+    animation: none;
+  }
 }
 
 [data-state="open"][data-radix-tooltip-content],
@@ -326,6 +356,10 @@ body {
   height: 900px;
   transform: translate(-50%, -50%);
 }
+
+/* ─────────────────────────────────────────────────────────────
+ * 카드 앞면 공통 모양 — 캔버스 메모·할 일·링크 앞면이 쓴다 (spec/card-faces.md)
+ * ───────────────────────────────────────────────────────────── */
 .moss-card-face .card {
   box-sizing: border-box;
   border-radius: 6px;
@@ -337,6 +371,9 @@ body {
   box-shadow: var(--shadow-card);
 }
 .moss-card-face .card p { margin: 0; }
+/* 손잡이로 높이를 정한 앞면 — 카드 높이를 채우고 넘친 글은 안에서 스크롤한다. */
+[data-fixed-height] > .moss-card-face { height: 100%; }
+[data-fixed-height] > .moss-card-face > .card { height: 100%; overflow-y: auto; }
 .moss-card-face .card.far { filter: blur(1.4px); opacity: 0.78; }
 .moss-card-face .yellow { background: var(--color-card-yellow); }
 .moss-card-face .blue { background: var(--color-card-blue); }
@@ -363,7 +400,7 @@ body {
 .moss-card-face .photo span { display: block; margin: 6px 4px 0; font-size: 12px; color: var(--color-text-muted); }
 .moss-card-face .link small,
 .moss-card-face .board small { display: block; font-size: 11px; color: var(--color-text-muted); }
-.moss-card-face .link p { margin-top: 3px; font-size: 13px; font-weight: 600; }
+.moss-card-face .link p { margin-top: 3px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; word-break: break-word; }
 .moss-card-face .link .fav {
   display: inline-grid;
   place-items: center;
@@ -381,9 +418,10 @@ body {
 .moss-card-face .board .bd i:nth-child(2) { background: var(--color-card-yellow); }
 .moss-card-face .board .bd i:nth-child(3) { background: var(--color-card-lime); }
 .moss-card-face .board b { font-size: 13px; }
-/* 캔버스 메모 앞면(spec/card-faces.md)도 같은 카드 모양을 쓴다 — 캔버스에선 카드 상자가 위치를 잡는다. */
+/* 캔버스에선 카드 상자가 위치를 잡는다. */
 .moss-float .card { position: absolute; left: 0; top: 0; will-change: transform; }
 .moss-card-face .card.face { position: relative; width: 100%; box-sizing: border-box; }
+.moss-card-face .card.face.link { overflow: hidden; }
 /* 할 일 앞면(TodoFace) — 상자는 버튼, 글은 입력칸. 모양은 첫 화면 체크 카드와 같다. */
 .moss-card-face .check input { all: unset; flex: 1; min-width: 0; font: inherit; color: inherit; cursor: text; }
 .moss-card-face .check input::placeholder { color: var(--color-text-muted); }
@@ -392,7 +430,17 @@ body {
 /* 빈 링크 카드(LinkInputFace) — 주소 입력칸. */
 .moss-card-face .link input { all: unset; outline: none !important; box-shadow: none !important; display: block; width: 100%; margin-top: 3px; font-size: 13px; font-weight: 600; cursor: text; }
 .moss-card-face .link input::placeholder { color: var(--color-text-muted); font-weight: 400; }
+.moss-card-face .link input.title { font-weight: 400; color: var(--color-text-muted); border-top: 1px dashed var(--color-border, #d6d1c6); padding-top: 3px; }
+.moss-card-face .link .link-fields button { margin-top: 6px; font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--color-border, #d6d1c6); background: transparent; color: inherit; cursor: pointer; }
+.moss-card-face .link .link-edit { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--color-text-muted); font-size: 13px; cursor: pointer; }
+.moss-card-face .link .link-edit:hover { background: rgba(0, 0, 0, 0.06); color: var(--color-text); }
+.moss-card-face .link > p { padding-right: 18px; }
 .moss-card-face .link [role="alert"] { margin-top: 4px; color: #c0392b; }
+/* 링크 앞면의 "미리보기 가져오기"(LinkPreviewAction) — 공유하지 않은 벽에서만 보인다. */
+.moss-card-face .link .preview-act { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.moss-card-face .link .preview-act button { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--color-border, #d6d1c6); background: transparent; color: inherit; cursor: pointer; }
+.moss-card-face .link .preview-act button:disabled { opacity: 0.6; cursor: default; }
+.moss-card-face .link .preview-act small { margin-top: 0; font-size: 11px; font-weight: 400; color: var(--color-text-muted); }
 /* 편집 전: 입력칸은 글자일 뿐 — 클릭은 줄(토글)·카드(드래그)로 간다. */
 .moss-card-face .check input[readonly] { pointer-events: none; cursor: inherit; }
 .moss-card-face .check li[data-todo-input] { cursor: pointer; }
@@ -467,10 +515,9 @@ body {
   --board-name-floor: 13px;
 }
 
-@media (max-width: 767px) {
-  /* The share trigger owns a stacking context; canvas controls must not
-     intercept its mobile panel. Restore them automatically on close. */
-  body:has([data-share-popover]) [data-canvas-control="privacy"] {
-    visibility: hidden;
-  }
+/* The compact More menu owns this space until Radix closes it. */
+body:has([data-mobile-more-open="true"]) [data-canvas-control="zoom"][data-compact="true"],
+[data-mobile-more-open="true"] [data-dock-label="true"] {
+  visibility: hidden;
+  pointer-events: none;
 }

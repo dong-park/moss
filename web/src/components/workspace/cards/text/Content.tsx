@@ -8,6 +8,8 @@ import { MemoTitleRow } from "../_shared/MemoTitleRow"; // FEAT-memo-title
 import { isFocusInSameCard } from "../_shared/memoTitleFocus"; // FEAT-memo-title-front-edit
 import { useAutoFocusOnEdit } from "../_shared/useAutoFocusOnEdit"; // ponytail: 기존 파일 재사용, import 누락만 보강
 import { MemoFrontBadges } from "../_shared/MemoFrontBadges"; // FEAT-sticky-redesign n5
+import { MemoFrontThumb } from "../_shared/MemoFrontThumb"; // moss/090
+import { imageRefs } from "@/state/blocks";
 import { useT } from "@/i18n/Provider";
 import { memoTint } from "../../memoVariety"; // FEAT-memo-variety 색조
 import type { CardContentProps } from "../_shared/types";
@@ -15,6 +17,7 @@ import { memoFace } from "./face";
 import { TodoFace } from "./TodoFace";
 import { LinkFace } from "./LinkFace";
 import { LinkInputFace } from "./LinkInputFace";
+import { IndexFace } from "./IndexFace";
 
 // 종이 사진. 색조 층 mask도 같은 파일이어야 종이 바깥 투명부에 색이 안 칠해진다.
 export const MEMO_PAPER = 'url("/cards/v2/text.png") 0 0 / 100% 100% no-repeat';
@@ -91,7 +94,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
   // 재심사 P1: 가운데 클릭(auxclick)과 키보드로 활성화된 <a>도 같은 경로로 막는다.
   const onFrontClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (target.closest("img, [data-moss-block], a")) {
+    if (target.closest("img, [data-moss-block], [data-memo-thumb], a")) {
       e.preventDefault();
       e.stopPropagation();
       setExpandedCard(card.id);
@@ -100,6 +103,8 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
 
   // spec/card-faces.md: 링크 한 줄·체크리스트뿐인 메모는 흰 카드 앞면으로 그린다.
   const face = useMemo(() => memoFace(card.content), [card.content]);
+  // moss/090: 붙인 이미지를 앞면 썸네일로 보인다.
+  const images = useMemo(() => imageRefs(markdown), [markdown]);
   // 링크 앞면엔 고칠 칸이 없다 — 클릭으로 켜진 편집 상태를 바로 끈다. 내용은 메모 창에서 고친다.
   useEffect(() => {
     if (editing && face.t === "link") onCommitEdit();
@@ -110,6 +115,9 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
 
   if (face.t === "linkEmpty") {
     return <LinkInputFace cardId={card.id} editing={editing} onCommitEdit={onCommitEdit} />;
+  }
+  if (face.t === "index") {
+    return <IndexFace card={card} editing={editing} onCommitEdit={onCommitEdit} />;
   }
   if (face.t === "todo") {
     return <TodoFace card={card} items={face.items} editing={editing} onCommitEdit={onCommitEdit} />;
@@ -153,18 +161,20 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
           mask: MEMO_PAPER,
         }}
       />
-      {/* 2026-09-22 사용자 결정: 메모지 앞면은 제목 하나만 정가운데에 보여준다.
+      {/* 2026-12-05 사용자 결정: 메모지 앞면은 제목 하나만 왼쪽 위에 손글씨로 보여준다.
         * 본문·펜 overlay·백링크는 더블클릭으로 여는 메모 창이 맡는다. */}
       {/* 제목 글자 크기가 카드 폭(cqw)을 따르도록 크기 컨테이너로 둔다. */}
       <div
         data-memo-front-title=""
-        className="absolute inset-0 flex items-center justify-center"
-        style={{ containerType: "inline-size" }}
+        className="absolute inset-0 flex items-start justify-start"
+        style={{ containerType: "inline-size", padding: "9%" }}
       >
         <MemoTitleRow
           title={card.title ?? ""}
           editable={editing}
-          variant="center"
+          variant="front"
+          // 썸네일이 왼쪽 아래를 쓰면 제목은 두 줄까지 — 겹치지 않는다.
+          frontLines={images.length > 0 ? 2 : 4}
           placeholder={t("workspace.memo.placeholder.hint")}
           inputRef={titleInputRef}
           onCommit={(title) => setTitle(card.id, title)}
@@ -176,6 +186,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
       {/* FEAT-sticky-redesign n5: 앞면 전용 배지 — 카드 박스 기준 하단에 겹쳐 올린다
         * (컬럼이 아니라 이 바깥 relative 박스 기준이라야 카드 폭 안에 항상 붙는다). */}
       {/* 제목을 고치는 중에도 배지는 그대로 둔다 — 앞면 배치가 흔들리지 않는다. */}
+      {images.length > 0 && <MemoFrontThumb refs={images} />}
       <MemoFrontBadges markdown={markdown} onActivate={() => setExpandedCard(card.id)} />
       <MemoSaveGuard cardId={card.id} content={markdown} editing={editing} />
     </div>

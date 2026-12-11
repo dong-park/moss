@@ -25,8 +25,16 @@ import {
 import { useT } from "@/i18n/Provider";
 import { layout } from "@/design/tokens";
 import { PANEL_WIDTH as SIGNALS_PANEL_WIDTH } from "@/components/signals/SignalsPanel";
-import { PHOTO_DEFAULT_WIDTH, runAsUserAction } from "@/state/workspace";
-import { EMPTY_LINK_CONTENT } from "./linkMemo";
+import { PHOTO_DEFAULT_WIDTH } from "@/state/workspace";
+import { INDEX_WIDTH } from "@/state/indexContent";
+import {
+  createDockOnly,
+  createToolAtCenter,
+  isDockOnly,
+  shortcutLetterOf,
+  type DockToolId,
+} from "./dockTools";
+import { MarkerTray } from "./MarkerTray";
 
 /** 드래그로 인정하기 위한 최소 이동 거리 — 단순 클릭과 구분. */
 const DRAG_THRESHOLD = 4;
@@ -53,26 +61,17 @@ const MAGNIFY_SPREAD = 90;
 /** 이 거리 안에 있는 아이콘만 이름표를 보여준다("hover한 그 아이콘"만). */
 const LABEL_THRESHOLD = 30;
 
-/**
- * 도크 전용 버튼 (spec/dock-link-todo-photo.md). 옛 도구 id(checklist·link·image)를 쓰면
- * 렌더러 없는 옛 카드 종류가 생기므로 따로 둔다. 할 일·링크는 메모, 사진은 사진 카드를 만든다.
- */
-type DockOnlyId = "todo" | "linkMemo" | "photo";
-type DockToolId = ToolId | "signals" | DockOnlyId;
-
-const DOCK_ONLY: readonly DockOnlyId[] = ["todo", "linkMemo", "photo"];
-const isDockOnly = (id: DockToolId): id is DockOnlyId => (DOCK_ONLY as readonly string[]).includes(id);
-
 /** 드래그 미리보기는 만들어질 카드 모양을 따른다 — 할 일·링크는 메모, 사진은 이미지. */
-function previewFaceOf(id: DockToolId): "todo" | "link" | "photo" | undefined {
+function previewFaceOf(id: DockToolId): "todo" | "link" | "photo" | "index" | undefined {
   if (id === "todo") return "todo";
+  if (id === "index") return "index";
   if (id === "linkMemo") return "link";
   if (id === "photo") return "photo";
   return undefined;
 }
 
 function previewToolOf(id: DockToolId): ToolId {
-  if (id === "todo" || id === "linkMemo") return "text";
+  if (id === "todo" || id === "linkMemo" || id === "index") return "text";
   if (id === "photo") return "image";
   return id as ToolId;
 }
@@ -87,19 +86,17 @@ type DockItem = {
 };
 
 const DOCK_ITEMS: DockItem[] = [
-  // 2026-10-18 macOS 오마주 아이콘(mockup/mac-homage-assets.html). sw.js가 /icons/를 SWR로
-  // 내주므로 옛 파일을 덮어쓰지 않고 mac/ 아래 새 이름을 쓴다.
+  // 2026-10-18 macOS 오마주 아이콘. sw.js가 /icons/를 SWR로 내주므로 mac/ 아래 새 이름을 쓴다.
   { toolId: "frame", icon: "/icons/dock/mac/board.svg", labelKey: "workspace.tool.frame", draggable: true },
   { toolId: "text", icon: "/icons/dock/mac/memo.svg", labelKey: "capture.tool.text", draggable: true },
   { toolId: "todo", icon: "/icons/dock/mac/todo.svg", labelKey: "workspace.tool.todo", draggable: true },
   { toolId: "linkMemo", icon: "/icons/dock/mac/link.svg", labelKey: "workspace.tool.link", draggable: true },
   { toolId: "photo", icon: "/icons/dock/mac/photo.svg", labelKey: "workspace.tool.photo", draggable: true },
-  // FEAT-text-tool §2/§7: 캔버스 평문 텍스트 — "T" 아이콘. 끌어놓기 생성.
   { toolId: "textbox", icon: "/icons/dock/mac/text.svg", labelKey: "workspace.tool.textbox", draggable: true },
+  // moss/070: 인덱스 메모지 — 판을 구역으로 나누는 책갈피 색 메모지. 글자 키 I.
+  { toolId: "index", icon: "/icons/dock/mac/index.svg", labelKey: "workspace.tool.index", draggable: true },
   { toolId: "board", icon: "/icons/dock/mac/folder.svg", labelKey: "workspace.tool.board", draggable: true },
-  { toolId: "pen", icon: "/icons/sidebar/draw-v2.png", labelKey: "workspace.tool.pen", draggable: false },
   { toolId: "signals", icon: "/icons/sidebar/signals-v2.png", labelKey: "signals.sidebar.label", draggable: false },
-  // FEAT-trash: 독 맨 끝 휴지통 — 클릭 전용(카드를 끌어 위에 놓으면 버린다, FEAT-trash-drag).
   { toolId: "trash", icon: "/icons/dock/mac/trash.svg", labelKey: "workspace.tool.trash", draggable: false },
 ];
 
@@ -117,6 +114,11 @@ export function magnifiedSize(distance: number): number {
   if (!Number.isFinite(distance)) return base;
   const tt = Math.max(0, 1 - Math.abs(distance) / MAGNIFY_SPREAD);
   return base + (hover - base) * tt;
+}
+
+/** 도구의 단축키 표기 — 글자 키 하나("M"). 배정이 없으면 undefined. moss/110 */
+function shortcutText(id: DockToolId): string | undefined {
+  return shortcutLetterOf(id) ?? undefined;
 }
 
 type Centers = Partial<Record<DockToolId, number>>;
@@ -145,22 +147,14 @@ export function Dock({
   // FEAT-trash-drag: 카드가 이 독의 휴지통 위에 있을 때 강조.
   const dropTargetTrash = useWorkspace((s) => s.dropTargetTrash);
   const addCardAt = useWorkspace((s) => s.addCardAt);
-  const addCardAtViewportCenter = useWorkspace((s) => s.addCardAtViewportCenter);
   const addFrameAt = useWorkspace((s) => s.addFrameAt);
-  const addFrameAtViewportCenter = useWorkspace((s) => s.addFrameAtViewportCenter);
   const createSubcanvas = useWorkspace((s) => s.createSubcanvas);
-  const createSubcanvasAtViewportCenter = useWorkspace((s) => s.createSubcanvasAtViewportCenter);
-  const addPhotoAt = useWorkspace((s) => s.addPhotoAt);
-  const setEditing = useWorkspace((s) => s.setEditing);
   const setExpandedCard = useWorkspace((s) => s.setExpandedCard);
-  const setContent = useWorkspace((s) => s.setContent);
   /** 링크 주소 입력칸 — 열렸으면 놓을 자리(없으면 화면 가운데). */
   /** 사진 파일 창을 연 뒤 고른 사진을 놓을 자리(없으면 화면 가운데). */
   // 무소속 토스트와 함께 임시 숨김(2026-09-22).
   // const promoteCardToNewBoard = useWorkspace((s) => s.promoteCardToNewBoard);
-  // 2026-09-19 사용자 결정: 펜·시그널스 진입점 임시 숨김 — 버튼 복원 시 함께 되살린다.
-  // const penMode = useWorkspace((s) => s.penMode);
-  // const togglePenMode = useWorkspace((s) => s.togglePenMode);
+  // 2026-09-19 사용자 결정: 시그널스 진입점 임시 숨김 — 버튼 복원 시 함께 되살린다.
   // const pushToast = useToasts((s) => s.push);
 
   const compact = useCompactControls();
@@ -175,6 +169,7 @@ export function Dock({
   const [reducedMotion, setReducedMotion] = useState(false);
   // 이름표를 보여줄 아이콘 — 바뀔 때만 setState(렌더). 크기는 아래 MotionValue가 맡는다.
   const [hoveredId, setHoveredId] = useState<DockToolId | null>(null);
+  // spec 030: 이름표 옆 단축키 표기. 맥은 ⌘, 그 밖은 Ctrl+. 하이드레이션은 ⌘로 맞추고 마운트 뒤 반영한다.
   const hoveredRef = useRef<DockToolId | null>(null);
   /** 커서 x(화면 좌표). 독 밖·확대 꺼짐이면 Infinity → 모든 아이콘 기본 크기. */
   const mouseX = useMotionValue(Infinity);
@@ -339,45 +334,6 @@ export function Dock({
     setHoveredId(null);
   };
 
-  /** 도크 전용 버튼 — `at`이 있으면 끌어 놓은 월드 좌표, null이면 화면 가운데. */
-  function createDockOnly(toolId: DockOnlyId, at: { x: number; y: number } | null) {
-    // cmd-z-undo 웨이브 3: 버튼 한 번 = 생성 1단계(앞면 본문 포함). 편집 묶음은 그 뒤 열린다.
-    if (toolId === "todo") {
-      runAsUserAction(
-        () => {
-          const id = at ? addCardAt("text", at.x, at.y) : addCardAtViewportCenter("text");
-          // 빈 항목 하나로 할 일 앞면을 띄우고 카드에서 바로 적는다(TodoFace가 제목에 포커스).
-          setContent(id, "- [ ] ");
-          setEditing(id);
-        },
-        { creates: true },
-      );
-      return;
-    }
-    if (toolId === "linkMemo") {
-      runAsUserAction(
-        () => {
-          // 빈 링크 카드 — 카드 안 입력칸에 주소를 넣는다(LinkInputFace가 포커스).
-          const id = at ? addCardAt("text", at.x, at.y) : addCardAtViewportCenter("text");
-          setContent(id, EMPTY_LINK_CONTENT);
-          if (touchControls) useMobileCanvas.getState().editLink(id);
-          else setEditing(id);
-        },
-        { creates: true },
-      );
-      return;
-    }
-    // 빈 사진 카드 — 카드의 "사진 고르기"를 눌러 파일 창을 연다.
-    if (!at) {
-      const v = useWorkspace.getState().viewport;
-      at = {
-        x: (window.innerWidth / 2 - v.x) / v.scale - PHOTO_DEFAULT_WIDTH / 2,
-        y: (window.innerHeight / 2 - v.y) / v.scale - 20,
-      };
-    }
-    addPhotoAt(at.x, at.y);
-  }
-
   /**
    * mouseup 위치가 캔버스 위면 그 위치에 카드/판/함을 만든다. 캔버스 밖(독 위 포함)이면 no-op.
    * Sidebar.tsx의 tryDrop을 그대로 이식 — 좌표 변환·시스템 보드 토스트 동일.
@@ -395,12 +351,14 @@ export function Dock({
       // 중심과 일치한다(예전엔 세 kind 모두 -120 하나로 고정 — frame(320폭)·board
       // (200폭)에서는 중심이 어긋났다).
       const halfWidth =
-        toolId === "photo" ? PHOTO_DEFAULT_WIDTH / 2 : widthForKind(kindForTool(previewToolOf(toolId))) / 2;
+        toolId === "photo" ? PHOTO_DEFAULT_WIDTH / 2
+        : toolId === "index" ? INDEX_WIDTH / 2
+        : widthForKind(kindForTool(previewToolOf(toolId))) / 2;
       const wx = (sx - viewportNow.x) / viewportNow.scale - halfWidth;
       const wy = (sy - viewportNow.y) / viewportNow.scale - 20;
 
       if (isDockOnly(toolId)) {
-        createDockOnly(toolId, { x: wx, y: wy });
+        createDockOnly(toolId, { x: wx, y: wy }, { touchControls });
         return;
       }
       if (toolId === "frame") {
@@ -432,7 +390,6 @@ export function Dock({
       //   });
       // }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- createDockOnly는 스토어 액션·ref만 쓴다
     [addCardAt, addFrameAt, createSubcanvas, touchControls, compact, setExpandedCard],
   );
 
@@ -443,31 +400,8 @@ export function Dock({
    * 모았다 — Dock은 호출만 한다(좌표 계산 중복 제거).
    */
   const createAtCenter = useCallback(
-    (toolId: DockToolId) => {
-      if (isDockOnly(toolId)) {
-        createDockOnly(toolId, null);
-        return;
-      }
-      if (toolId === "text") {
-        const id = addCardAtViewportCenter("text");
-        if (compact) setExpandedCard(id, "edit");
-        return;
-      }
-      // FEAT-text-tool: 클릭/Enter로도 화면 가운데에 텍스트 생성(§8 접근성).
-      if (toolId === "textbox") {
-        addCardAtViewportCenter("textbox");
-        return;
-      }
-      if (toolId === "frame") {
-        addFrameAtViewportCenter();
-        return;
-      }
-      if (toolId === "board") {
-        createSubcanvasAtViewportCenter();
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- createDockOnly는 스토어 액션·ref만 쓴다
-    [addCardAtViewportCenter, addFrameAtViewportCenter, createSubcanvasAtViewportCenter, touchControls, compact, setExpandedCard],
+    (toolId: DockToolId) => createToolAtCenter(toolId, { compact, touchControls }),
+    [compact, touchControls],
   );
 
   const LABELS: Record<string, string> = {
@@ -477,8 +411,8 @@ export function Dock({
     "workspace.tool.link": t("workspace.tool.link"),
     "workspace.tool.photo": t("workspace.tool.photo"),
     "workspace.tool.textbox": t("workspace.tool.textbox"),
+    "workspace.tool.index": t("workspace.tool.index"),
     "workspace.tool.board": t("workspace.tool.board"),
-    "workspace.tool.pen": t("workspace.tool.pen"),
     "signals.sidebar.label": t("signals.sidebar.label"),
     "workspace.tool.trash": t("workspace.tool.trash"),
   };
@@ -502,6 +436,7 @@ export function Dock({
       ref={dockRef}
       data-canvas-control="dock"
       data-compact={compact}
+      data-mobile-more-open={compact && moreOpen}
       role="toolbar"
       aria-label={t("workspace.dock.label")}
       onMouseEnter={() => {
@@ -529,6 +464,8 @@ export function Dock({
         x: shiftX,
       }}
     >
+      <MarkerTray />
+
       {DOCK_ITEMS.filter((item) => item.draggable && (!compact || ["text", "todo", "photo"].includes(item.toolId))).map((item) => (
         <DockButton
           key={item.toolId}
@@ -538,6 +475,7 @@ export function Dock({
           centers={centers}
           registerSize={registerSize}
           showLabel={compact || hoveredId === item.toolId}
+          shortcut={compact ? undefined : shortcutText(item.toolId)}
           description={t(`reviewCanvas.descriptions.${item.toolId}`)}
           reducedMotion={reducedMotion}
           onDragStart={(screenX, screenY) =>
@@ -570,7 +508,8 @@ export function Dock({
               }}
               className={styles.moreMenu}>
               {/* Extra tools create at viewport center; primary tools retain drag/drop. */}
-              {DOCK_ITEMS.filter(item => item.draggable && !["text", "todo", "photo"].includes(item.toolId)).map(item => (
+              {/* moss/070: 인덱스는 모바일 도크 범위 밖이라 더보기 메뉴에 넣지 않는다. */}
+              {DOCK_ITEMS.filter(item => item.draggable && !["text", "todo", "photo", "index"].includes(item.toolId)).map(item => (
                 <DropdownMenu.Item key={item.toolId}
                   aria-label={LABELS[item.labelKey]}
                   className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 outline-none data-[highlighted]:bg-[color:var(--color-hover)]"
@@ -602,22 +541,10 @@ export function Dock({
       />
 
       {/*
-       * 2026-09-19 사용자 결정: 펜·시그널스 진입점 임시 숨김(삭제 아님).
-       * 되돌리려면 이 블록의 주석을 풀고, 위 penMode·togglePenMode selector와
-       * Dock의 onSignalsClick prop도 함께 복원한다.
+       * 2026-09-19 사용자 결정: 시그널스 진입점 임시 숨김(삭제 아님).
+       * 되돌리려면 이 블록의 주석을 풀고 Dock의 onSignalsClick prop도 함께 복원한다.
+       * (펜 버튼 자리는 wall-marker n2에서 왼쪽 마카 트레이가 대신한다.)
       <div className="mx-1 h-6 w-px bg-border" aria-hidden />
-
-      <DockButton
-        item={DOCK_ITEMS.find((i) => i.toolId === "pen")!}
-        label={LABELS["workspace.tool.pen"]}
-        mouseX={mouseX}
-        centers={centers}
-        registerSize={registerSize}
-        showLabel={hoveredId === "pen"}
-        reducedMotion={reducedMotion}
-        pressed={penMode}
-        onClick={() => togglePenMode()}
-      />
 
       <DockButton
         item={DOCK_ITEMS.find((i) => i.toolId === "signals")!}
@@ -642,6 +569,7 @@ function DockButton({
   registerSize,
   showLabel,
   description,
+  shortcut,
   reducedMotion,
   pressed,
   badge,
@@ -661,6 +589,8 @@ function DockButton({
   registerSize: (id: DockToolId, mv: MotionValue<number> | null) => void;
   showLabel: boolean;
   description?: string;
+  /** 이름표 옆에 보일 단축키(예: "T"). 없으면 이름만. */
+  shortcut?: string;
   reducedMotion: boolean;
   pressed?: boolean;
   /** FEAT-trash: 점 배지 — 휴지통에 메모가 있을 때. */
@@ -759,8 +689,9 @@ function DockButton({
       onClick={handleClick}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      title={description ? `${label} · ${description}` : label}
+      title={[shortcut ? `${label} ${shortcut}` : label, description].filter(Boolean).join(" · ")}
       aria-label={label}
+      aria-keyshortcuts={shortcut}
       aria-pressed={pressed}
       className={[
         "group relative flex flex-col items-center justify-center outline-none focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-accent-blue",
@@ -813,6 +744,11 @@ function DockButton({
       {(showLabel || focused) && (
         <span data-dock-label="true" className="pointer-events-none absolute -top-6 whitespace-nowrap rounded bg-bg/95 px-1.5 py-1 text-[11px] leading-none text-text">
           {label}
+          {shortcut && (
+            <span data-dock-shortcut="true" className="ml-1.5 text-text-muted">
+              {shortcut}
+            </span>
+          )}
         </span>
       )}
     </motion.button>

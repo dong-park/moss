@@ -1,18 +1,21 @@
 import { parseBlock } from "@/state/blocks";
 import { blocksToMarkdown } from "@/state/cardContent";
 import { EMPTY_LINK_CONTENT } from "./linkContent";
+import { INDEX_CONTENT } from "./indexContent";
 
 /**
  * 메모 앞면 모양 (spec/card-faces.md). 새 카드 종류 없이 본문으로 정한다.
  * - linkEmpty: 도크 링크 버튼이 만든 빈 카드 → 주소 입력칸
  * - link: 본문이 링크 블록 한 줄뿐 → 파비콘·사이트·제목 흰 카드
  * - todo: 빈 줄을 빼고 모든 줄이 체크박스 → 제목 + 체크리스트 흰 카드
+ * - index: 도크 인덱스 버튼이 만든 카드(moss/070) → 130×34 책갈피 색 메모지. 글은 제목 한 줄
  * - paper: 그 밖 → 정사각 포스트잇
  */
 export type TodoItem = { text: string; done: boolean; line: number };
 export type MemoFace =
   | { t: "paper" }
   | { t: "linkEmpty" }
+  | { t: "index" }
   | { t: "link"; url: string; title: string; site: string }
   | { t: "todo"; items: TodoItem[] };
 
@@ -20,6 +23,7 @@ const TASK_RE = /^\s*[-*+] \[([ xX])\]\s?(.*)$/;
 
 export function memoFace(content: string): MemoFace {
   if (content === EMPTY_LINK_CONTENT) return { t: "linkEmpty" };
+  if (content === INDEX_CONTENT) return { t: "index" };
   const md = blocksToMarkdown(content).trim();
   if (!md) return { t: "paper" };
 

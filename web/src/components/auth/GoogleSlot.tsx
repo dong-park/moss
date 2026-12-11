@@ -1,16 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useT } from "@/i18n/Provider";
 import {
   attachGoogleSignIn,
   AuthRequestError,
   decodeJwtPayload,
   GoogleClientIdMissingError,
+  googlePromptAvailable,
   loadGis,
+  signInWithGooglePrompt,
   useAuth,
 } from "@/state/auth";
 import { termsVersion } from "@/state/auth/terms";
+import {
+  isMossDesktopHost,
+  startBrowserGoogleAuth,
+} from "@/components/workspace/desktopHost";
 import { TermsCheckbox } from "./TermsCheckbox";
 
 /**
@@ -42,6 +48,9 @@ export interface GoogleSlotStatus {
   hideMail: boolean;
 }
 
+const noopSubscribe = () => () => {};
+const getServerFalse = () => false;
+
 function initialState(): SlotState {
   return {
     phase: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ? { kind: "loading" } : { kind: "unavailable" },
@@ -49,9 +58,9 @@ function initialState(): SlotState {
   };
 }
 
-function statusOf(phase: SlotPhase): GoogleSlotStatus {
+function statusOf(phase: SlotPhase, browserWaiting = false): GoogleSlotStatus {
   return {
-    locked: phase.kind === "verifying" || phase.kind === "submitting",
+    locked: phase.kind === "verifying" || phase.kind === "submitting" || browserWaiting,
     hideMail:
       phase.kind === "finish" || phase.kind === "submitting" || phase.kind === "closed" || phase.kind === "mismatch",
   };
@@ -59,6 +68,29 @@ function statusOf(phase: SlotPhase): GoogleSlotStatus {
 
 function isOnlineNow(): boolean {
   return typeof navigator === "undefined" || navigator.onLine !== false;
+}
+
+function GoogleLogoIcon() {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
+      <path
+        fill="#4285F4"
+        d="M17.64 9.205c0-.639-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615z"
+      />
+      <path
+        fill="#34A853"
+        d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"
+      />
+      <path
+        fill="#EA4335"
+        d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"
+      />
+    </svg>
+  );
 }
 
 export function GoogleSlot({
@@ -72,7 +104,9 @@ export function GoogleSlot({
   onStatus: (status: GoogleSlotStatus) => void;
 }) {
   const t = useT();
+  const isDesktopHost = useSyncExternalStore(noopSubscribe, isMossDesktopHost, getServerFalse);
   const [state, setState] = useState<SlotState>(initialState);
+  const [browserWaiting, setBrowserWaiting] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -92,12 +126,13 @@ export function GoogleSlot({
     statusRef.current(statusOf(next));
   }, []);
 
-  const requestLocked = phase.kind === "verifying" || phase.kind === "submitting";
+  const requestLocked = phase.kind === "verifying" || phase.kind === "submitting" || browserWaiting;
   const locked = requestLocked || mailBusy;
   const covered = !online || locked;
 
-  // 스크립트 받기 — 오프라인이면 미루고, 연결이 돌아오면 다시 받는다.
+  // 스크립트 받기 — 데스크톱 앱 호스트에서는 WKWebView 대신 시스템 브라우저에서 GIS를 연다.
   useEffect(() => {
+    if (isDesktopHost) return;
     if (phase.kind !== "loading") return;
     if (!online || !isOnlineNow()) return;
     let cancelled = false;
@@ -113,7 +148,7 @@ export function GoogleSlot({
     return () => {
       cancelled = true;
     };
-  }, [phase.kind, online, attempt, go]);
+  }, [isDesktopHost, phase.kind, online, attempt, go]);
 
   // 불러오기 실패 중 연결이 끊겼다 돌아오면 새로고침 없이 다시 받는다.
   useEffect(() => {
@@ -121,9 +156,11 @@ export function GoogleSlot({
       wasOffline.current = true;
       return;
     }
-    if (wasOffline.current && phaseRef.current.kind === "loadFailed") go({ kind: "loading" });
+    if (!isDesktopHost && wasOffline.current && phaseRef.current.kind === "loadFailed") {
+      go({ kind: "loading" });
+    }
     wasOffline.current = false;
-  }, [online, go]);
+  }, [isDesktopHost, online, go]);
 
   const sendToServer = useCallback(
     async (token: string, signup: boolean) => {
@@ -163,10 +200,10 @@ export function GoogleSlot({
   });
 
   // 버튼 단계: Google 버튼을 칸에 그린다. 칸이 사라지면 떼고, 그 뒤 온 토큰은 버린다.
-  const showHost = phase.kind === "button" || phase.kind === "verifying";
+  const showHost = !isDesktopHost && (phase.kind === "button" || phase.kind === "verifying");
   useEffect(() => {
     const host = hostRef.current;
-    if (!showHost || !host) return;
+    if (isDesktopHost || !showHost || !host) return;
     let cancelled = false;
     let detach: (() => void) | undefined;
     const onToken = (token: string) => {
@@ -191,7 +228,7 @@ export function GoogleSlot({
       detach?.();
       host.replaceChildren();
     };
-  }, [showHost, go]);
+  }, [isDesktopHost, showHost, go]);
 
   // inert는 이미 들어간 포커스를 빼지 않는다. 덮개가 씌워질 때 Google 버튼에 남은 포커스를 뺀다.
   // 빼지 않으면 오프라인이나 요청 중에도 Enter가 Google 창을 연다.
@@ -222,6 +259,28 @@ export function GoogleSlot({
     void sendToServer(phase.token, true);
   };
 
+  const handleDesktopGoogleClick = async () => {
+    if (!online || mailBusy || browserWaiting || phaseRef.current.kind === "verifying") return;
+    setBrowserWaiting(true);
+    setState((prev) => ({ ...prev, notice: null }));
+    statusRef.current(statusOf(phaseRef.current, true));
+    try {
+      const token = await startBrowserGoogleAuth();
+      setBrowserWaiting(false);
+      await sendRef.current(token, false);
+    } catch (err) {
+      setBrowserWaiting(false);
+      statusRef.current(statusOf(phaseRef.current, false));
+      const msg = err instanceof Error ? err.message : "";
+      if (msg !== "cancelled") {
+        setState((prev) => ({
+          ...prev,
+          notice: t("collab.auth.desktopBrowserFailed"),
+        }));
+      }
+    }
+  };
+
   // 오프라인이면 Google 칸 문구는 카드의 오프라인 안내 하나다.
   const noticeEl = notice && online ? (
     <p role="alert" className="mt-1.5 text-[11px] text-[#c0392b]">
@@ -232,10 +291,24 @@ export function GoogleSlot({
   const linkClass = "mt-2 text-[12px] text-[#2c2e33] underline disabled:opacity-60 disabled:no-underline";
 
   if (phase.kind === "unavailable") {
-    return <p className="mt-4 text-[12px] text-[#8e8e93]">{t("collab.auth.googleNoClient")}</p>;
+    if (!googlePromptAvailable()) {
+      return <p className="mt-4 text-[12px] text-[#8e8e93]">{t("collab.auth.googleNoClient")}</p>;
+    }
+    return (
+      <button
+        type="button"
+        disabled={!online || mailBusy}
+        onClick={() => {
+          void signInWithGooglePrompt().catch(() => {});
+        }}
+        className="mt-4 w-full rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-60"
+      >
+        {t("collab.auth.googleAria")}
+      </button>
+    );
   }
 
-  if (phase.kind === "loadFailed" && online) {
+  if (phase.kind === "loadFailed" && online && !isDesktopHost) {
     return (
       <div className="mt-4">
         <p className="text-[12px] text-[#8e8e93]">{t("collab.auth.googleLoadFailed")}</p>
@@ -280,6 +353,28 @@ export function GoogleSlot({
         <button type="button" onClick={otherAccount} disabled={locked} className={linkClass}>
           {t("collab.auth.googleOtherAccount")}
         </button>
+      </div>
+    );
+  }
+
+  if (isDesktopHost) {
+    const waiting = browserWaiting || phase.kind === "verifying";
+    return (
+      <div className="mt-4">
+        <button
+          type="button"
+          aria-label={t("collab.auth.googleAria")}
+          disabled={!online || mailBusy || waiting}
+          onClick={() => void handleDesktopGoogleClick()}
+          className="flex h-[42px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border border-black/15 bg-white px-4 text-[13px] font-medium text-[#1d1d1f] shadow-sm transition-colors hover:bg-[#f7f7f8] disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <GoogleLogoIcon />
+          <span>{waiting ? t("collab.auth.desktopBrowserWaiting") : t("collab.auth.google")}</span>
+        </button>
+        <p className="mt-1.5 text-[11px] text-[#8e8e93]">
+          {t("collab.auth.desktopBrowserHint")}
+        </p>
+        {noticeEl}
       </div>
     );
   }

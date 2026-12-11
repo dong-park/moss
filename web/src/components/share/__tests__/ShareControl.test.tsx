@@ -40,12 +40,12 @@ function fakeAuthApi(): AuthApi {
     googleLogin: vi.fn(async () => session),
     signup: vi.fn(async () => session),
     login: vi.fn(async () => session),
-    requestPasswordReset: vi.fn(async () => {}),
-    confirmPasswordReset: vi.fn(async () => undefined),
     refresh: vi.fn(async () => session),
-    logout: vi.fn(async () => undefined),
     previewInvite: vi.fn(async () => ({ boardName: "이번 주 기획", ownerName: "동환" })),
     acceptInvite: vi.fn(async () => board),
+    requestPasswordReset: vi.fn(async () => {}),
+    confirmPasswordReset: vi.fn(async () => {}),
+    logout: vi.fn(async () => {}),
   };
 }
 
@@ -58,7 +58,7 @@ function fakeShareApi(overrides: Partial<ShareApi> = {}): ShareApi {
     removeMember: vi.fn(async () => undefined),
     members: vi.fn(async () => []),
     myBoards: vi.fn(async () => []),
-    usage: vi.fn(async () => ({ boards: 0, maxBoards: 100, fileBytes: 0, maxFileBytes: 1024 ** 3 })),
+    usage: vi.fn(async (_accessToken: string) => ({ boards: 0, maxBoards: 10, fileBytes: 0, maxFileBytes: 1 })),
     ...overrides,
   };
 }
@@ -111,29 +111,49 @@ afterEach(() => {
 });
 
 describe("AC-4 · 공유 시작과 로그인", () => {
-  test("로그인 안 한 상태: 팝오버에 Google 버튼이 없고 공유 시작이 비활성이다", async () => {
+  test("로그인 안 한 상태: 공유 ↗ → 시트(Google로 로그인하고 공유), 서버 호출 없음", async () => {
     const shareApi = fakeShareApi();
-    configureShare({ api: shareApi });
-    configureAuth({ api: fakeAuthApi() });
+    configureShare({ api: shareApi, uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
     mount();
 
-    await openPopover();
-    expect(screen.queryAllByRole("button", { name: /Google/ })).toHaveLength(0);
-    const start = screen.getByRole("button", { name: "공유 시작" }) as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
-    fireEvent.click(start);
+    fireEvent.click(shareButton());
+    expect(await screen.findByRole("dialog", { name: "이 벽을 공유할까요?" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Google로 로그인하고 공유" })).toBeTruthy();
     expect(shareApi.share).not.toHaveBeenCalled();
   });
 
-  test("이미 로그인돼 있으면 '공유 시작' 1클릭으로 끝난다", async () => {
+  test("시트의 주 버튼 뒤 이 보드만 올라가고 팝오버가 링크 복사·내 이름으로 바뀐다", async () => {
     const shareApi = fakeShareApi();
-    configureShare({ api: shareApi });
-    configureAuth({ api: fakeAuthApi() });
+    const onStartShare = vi.fn();
+    configureShare({ api: shareApi, uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
+    mount({ onStartShare });
+
+    fireEvent.click(shareButton());
+    fireEvent.click(await screen.findByRole("button", { name: "Google로 로그인하고 공유" }));
+
+    await waitFor(() => expect(shareApi.share).toHaveBeenCalledTimes(1));
+    expect(shareApi.share).toHaveBeenCalledWith("b1", "이번 주 기획", session.accessToken);
+    // 이 보드만 업로드 — 다른 보드 호출 없음.
+    await waitFor(() => expect(onStartShare).toHaveBeenCalledTimes(1));
+    expect(onStartShare).toHaveBeenCalledWith("b1");
+
+    expect(await screen.findByText("링크 복사")).toBeTruthy();
+    expect(screen.getByText("동환")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Google로 로그인하고 공유" })).toBeNull();
+  });
+
+  test("이미 로그인돼 있으면 시트의 '공유' 1클릭으로 끝난다", async () => {
+    const shareApi = fakeShareApi();
+    configureShare({ api: shareApi, uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
     await loginState();
     mount();
 
-    await openPopover();
-    fireEvent.click(screen.getByRole("button", { name: "공유 시작" }));
+    fireEvent.click(shareButton());
+    await screen.findByRole("dialog", { name: "이 벽을 공유할까요?" });
+    fireEvent.click(screen.getByRole("button", { name: "공유" }));
     await waitFor(() => expect(shareApi.share).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("링크 복사")).toBeTruthy();
   });
@@ -145,8 +165,8 @@ describe("AC-6 · 링크 재발급", () => {
     const shareApi = fakeShareApi({
       reissueInvite: vi.fn(async () => "tok-2"),
     });
-    configureShare({ api: shareApi });
-    configureAuth({ api: fakeAuthApi() });
+    configureShare({ api: shareApi, uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
     await loginState();
     useShare.setState({
       byBoard: { b1: { status: "shared", inviteToken: "tok-1" } },
@@ -169,8 +189,8 @@ describe("AC-6 · 링크 재발급", () => {
     const owner: BoardMember = { id: "u1", name: "동환", avatar: null, role: "owner" };
     const editor: BoardMember = { id: "u2", name: "민지", avatar: null, role: "editor" };
     const shareApi = fakeShareApi();
-    configureShare({ api: shareApi });
-    configureAuth({ api: fakeAuthApi() });
+    configureShare({ api: shareApi, uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
     await loginState();
     useShare.setState({
       byBoard: { b1: { status: "shared", inviteToken: "tok-1" } },
@@ -194,8 +214,8 @@ describe("AC-15 · 한도", () => {
       avatar: null,
       role: i === 0 ? "owner" : "editor",
     }));
-    configureShare({ api: fakeShareApi() });
-    configureAuth({ api: fakeAuthApi() });
+    configureShare({ api: fakeShareApi(), uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
     await loginState();
     useShare.setState({
       byBoard: { b1: { status: "shared", inviteToken: "tok-1" } },
@@ -211,8 +231,8 @@ describe("AC-15 · 한도", () => {
 describe("n8a 리뷰 2 · 새로고침 복원 — 링크가 없으면 명시 버튼", () => {
   test("공유 상태인데 링크가 없으면 '링크 새로 만들기'를 누를 때만 재발급한다", async () => {
     const shareApi = fakeShareApi({ reissueInvite: vi.fn(async () => "tok-new") });
-    configureShare({ api: shareApi });
-    configureAuth({ api: fakeAuthApi() });
+    configureShare({ api: shareApi, uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
     await loginState();
     // `/me/boards` 복원 직후 — shared인데 옛 토큰은 서버가 해시만 저장해 알 수 없다.
     useShare.setState({
@@ -230,8 +250,8 @@ describe("n8a 리뷰 2 · 새로고침 복원 — 링크가 없으면 명시 버
   });
 
   test("편집자에게는 '링크 새로 만들기'가 없다 — 서버가 403으로 막는 동작이다", async () => {
-    configureShare({ api: fakeShareApi() });
-    configureAuth({ api: fakeAuthApi() });
+    configureShare({ api: fakeShareApi(), uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
     await loginState();
     useShare.setState({
       byBoard: { b1: { status: "shared", inviteToken: null, role: "editor" } },
@@ -247,8 +267,8 @@ describe("n8a 리뷰 보안 P1 — 역할을 모르면 소유자 메뉴를 숨�
   test("role 을 주지 않으면 편집자 메뉴에 내보내기가 없다", async () => {
     const owner: BoardMember = { id: "u1", name: "동환", avatar: null, role: "owner" };
     const editor: BoardMember = { id: "u2", name: "민지", avatar: null, role: "editor" };
-    configureShare({ api: fakeShareApi() });
-    configureAuth({ api: fakeAuthApi() });
+    configureShare({ api: fakeShareApi(), uploadDoc: vi.fn(async () => {}) });
+    configureAuth({ api: fakeAuthApi(), googleIdToken: vi.fn(async () => "id-token") });
     await loginState();
     useShare.setState({ byBoard: { b1: { status: "shared", inviteToken: "tok-1" } } });
     mount({ role: undefined, members: [owner, editor] });

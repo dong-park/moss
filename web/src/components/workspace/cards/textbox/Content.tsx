@@ -2,14 +2,15 @@
 
 import { useLayoutEffect, useRef } from "react";
 import {
-  TEXT_SIZE_PX,
   TEXTBOX_PADDING_X,
+  textboxFontPx,
   useWorkspace,
 } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
 import { useAutoFocusOnEdit } from "../_shared/useAutoFocusOnEdit";
 import type { CardContentProps } from "../_shared/types";
 import { TextStyleToolbar } from "./TextStyleToolbar";
+import { useImeSafeBlur } from "../../ime";
 import { TEXT_DEFAULT_COLOR, TEXTBOX_AUTO_MAX_WIDTH } from "./style";
 
 /* ─────────────────────────────────────────────────────────────
@@ -36,9 +37,13 @@ export function TextboxCardContent({
     (s) => s.selectedIds.length === 1 && s.selectedIds[0] === card.id,
   );
 
-  const sizePx = TEXT_SIZE_PX[card.textSize ?? "m"];
+  const sizePx = textboxFontPx(card);
+  // 새 텍스트 칸의 최소 높이(220×130). 옛 텍스트는 없다 — 내용 높이 그대로.
+  const minHeight = card.minHeight;
   const color = card.color ?? TEXT_DEFAULT_COLOR;
   const autoWidth = card.autoWidth !== false;
+  // 손잡이로 높이를 정한 텍스트 — 칸 높이를 채우고 넘친 글은 안에서 스크롤한다.
+  const fixedHeight = card.fixedHeight === true;
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
@@ -85,6 +90,8 @@ export function TextboxCardContent({
     }
     onCommitEdit();
   };
+  // 한글 조합 중 blur면 확정된 글자로 저장한다(T11) — 비어 보여 카드가 지워지는 일도 막는다.
+  const onTextBlur = useImeSafeBlur<HTMLTextAreaElement>(() => commit());
 
   const textStyle: React.CSSProperties = {
     fontSize: sizePx,
@@ -100,8 +107,9 @@ export function TextboxCardContent({
   return (
     <div
       // spec/card-faces.md: T는 흰 카드에 굵은 글씨 — 첫 화면 카드와 같은 모양.
-      className="relative w-full"
+      className={fixedHeight ? "relative flex h-full w-full flex-col" : "relative w-full"}
       style={{
+        ...(minHeight !== undefined && !fixedHeight ? { minHeight } : {}),
         padding: `12px ${TEXTBOX_PADDING_X}px`,
         borderRadius: 6,
         background: "var(--color-card-base)",
@@ -128,33 +136,39 @@ export function TextboxCardContent({
         </span>
       )}
 
-      {editing ? (
-        <textarea
-          ref={textareaRef}
-          data-textbox-input
-          aria-label={t("workspace.textbox.inputLabel")}
-          value={card.content}
-          wrap="soft"
-          onChange={(e) => onChange(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              commit();
-            }
-          }}
-          className="block w-full resize-none border-none bg-transparent p-0 outline-none"
-          style={{ ...textStyle, overflow: "hidden" }}
-        />
-      ) : (
-        <div
-          data-textbox-text
-          style={{ ...textStyle, minHeight: `${Math.round(sizePx * 1.3)}px` }}
-        >
-          {card.content}
+      <div className={fixedHeight ? "min-h-0 flex-1 overflow-y-auto" : undefined}>
+        {editing ? (
+          <textarea
+            ref={textareaRef}
+            data-textbox-input
+            aria-label={t("workspace.textbox.inputLabel")}
+            value={card.content}
+            wrap="soft"
+            onChange={(e) => onChange(e.target.value)}
+            onBlur={onTextBlur}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                commit();
+              }
+            }}
+            className="block w-full resize-none border-none bg-transparent p-0 outline-none"
+            style={{
+              ...textStyle,
+              overflow: "hidden",
+              ...(minHeight !== undefined && !fixedHeight ? { minHeight: Math.max(0, minHeight - 24) } : {}),
+            }}
+          />
+        ) : (
+          <div
+            data-textbox-text
+            style={{ ...textStyle, minHeight: `${Math.round(sizePx * 1.3)}px` }}
+          >
+            {card.content}
         </div>
       )}
+      </div>
 
       {isOnlySelected && !editing && <TextStyleToolbar card={card} />}
     </div>

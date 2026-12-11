@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   useWorkspace,
   SYSTEM_BOARD_ID,
@@ -24,16 +24,36 @@ import { useCollab } from "@/state/collab";
 import { memoRotationDeg } from "./memoVariety";
 import { SystemBoard } from "./SystemBoard";
 import { SystemBoardEmpty } from "./cards/SystemBoardEmpty";
+import { isWallEmpty, useWallStrokeCount } from "./wallEmpty";
 import { ZoomBar } from "./ZoomBar";
-import { PenModeHud } from "./PenModeHud";
-import { PenToolbar } from "./PenToolbar";
+import { AlignBar } from "./AlignBar";
+import {
+  CanvasContextMenu,
+  preloadRadialPaletteIcons,
+  type RadialPaletteItemId,
+} from "./CanvasContextMenu";
+import {
+  clientToWorld,
+  isEmptyCanvasTarget,
+  MOSS_OPEN_PALETTE_EVENT,
+  type CreateNoteOptions,
+} from "./desktopMode";
+import { useDesktopHitRegionSync } from "./desktopHitRegions";
+import { heldToolCursor } from "./markerCursor";
+import {
+  WALL_DRAW_DBLCLICK_GUARD_MS,
+  WallStrokeLayer,
+  type WallInput,
+} from "./WallStrokeLayer";
+import { wallStrokesTouching } from "./wallStrokeHit";
+import { strokeOwnerOf } from "@/state/marker/strokeOwner";
 import { MemoSearchLayer } from "./MemoSearchLayer";
 import { TrashPanel } from "./TrashPanel";
 import { useVirtualizedCards } from "./useVirtualizedCards";
 import { ConnectorLayer } from "./connectors/ConnectorLayer";
 import { ConnectionHandlesLayer } from "./connectors/ConnectionHandles";
 import { isUrlOnly } from "@/state/cardContent";
-import { createLinkMemo } from "./linkMemo";
+import { createLinkMemo, EMPTY_LINK_CONTENT } from "./linkMemo";
 import { handleUndoKeyDown, isTypingTarget, isUndoZKey } from "./undoKeys";
 import { serializeBlock } from "@/state/blocks";
 import {
@@ -45,6 +65,12 @@ import {
   storePhoto,
   warnDropLimitExceeded,
 } from "./canvasCapture";
+import {
+  appendImagesToMemo,
+  handleCardCopy,
+  imagePasteTarget,
+  pasteCopiedCards,
+} from "./canvasClipboard";
 
 /** FEAT-home AC-2: 시스템 보드에서 빈 안내로 전환되는 메모 임계치. */
 const SYSTEM_EMPTY_THRESHOLD = 10;
@@ -53,11 +79,29 @@ const SYSTEM_EMPTY_THRESHOLD = 10;
 const VIRTUALIZATION_TOAST_THRESHOLD = 200;
 
 const WHEEL_ZOOM_INTENSITY = 0.0015;
-const MARQUEE_THRESHOLD = 4; // px — 박스로 인식할 최소 드래그 거리
+/** 줄 단위(deltaMode=1, Firefox 마우스 휠) 한 줄의 픽셀 — 브라우저 기본 줄 높이 근사. */
+const WHEEL_LINE_PX = 16;
 
-/** FEAT-markdown-memo-pen: 펜 모드 커서 — 펜 모양 SVG. hotspot은 펜촉(좌하단). */
-const PEN_CURSOR =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3 21l3.5-1L17 9.5 14.5 7 4 17.5 3 21z' fill='%23333' stroke='white' stroke-width='1'/%3E%3Cpath d='M15 6.5l2.5 2.5 2-2a1.4 1.4 0 0 0 0-2l-.5-.5a1.4 1.4 0 0 0-2 0l-2 2z' fill='%234f7cf3' stroke='white' stroke-width='1'/%3E%3C/svg%3E\") 2 22, crosshair";
+/** wheel delta → 픽셀. 줄·쪽 단위로 오는 휠도 픽셀로 맞춘다. */
+export function wheelPixels(delta: number, deltaMode: number): number {
+  if (deltaMode === 1) return delta * WHEEL_LINE_PX;
+  if (deltaMode === 2) return delta * (typeof window === "undefined" ? 800 : window.innerHeight);
+  return delta;
+}
+
+/** 높이를 정한 카드 안에서, 휠 방향으로 아직 더 스크롤할 칸이 있는가. */
+export function canScrollInFixedCard(target: EventTarget | null, deltaY: number): boolean {
+  if (!(target instanceof Element) || deltaY === 0) return false;
+  const card = target.closest("[data-fixed-height]");
+  for (let el: Element | null = target; el && card && card.contains(el); el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if (overflowY !== "auto" && overflowY !== "scroll") continue;
+    const room = deltaY > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+    if (room > 0) return true;
+  }
+  return false;
+}
+const MARQUEE_THRESHOLD = 4; // px — 박스로 인식할 최소 드래그 거리
 
 interface Marquee {
   startX: number;
@@ -83,9 +127,19 @@ function rectsIntersect(
 
 export function Canvas() {
   const canvasRef = useRef<HTMLDivElement>(null);
+  // wall-marker n4: 벽 획 레이어가 내주는 포인터 입력 — root 이벤트를 그대로 건넨다.
+  const wallInputRef = useRef<WallInput>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const [panning, setPanning] = useState(false);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    screenX: number;
+    screenY: number;
+    worldX: number;
+    worldY: number;
+    openedAt: number;
+  } | null>(null);
+  const contextMenuOpen = contextMenu !== null;
   const [canvasRect, setCanvasRect] = useState<{
     left: number;
     top: number;
@@ -95,37 +149,40 @@ export function Canvas() {
 
   const cards = useWorkspace((s) => s.cards);
   const currentBoardId = useWorkspace((s) => s.currentBoardId);
+  const wallStrokeCount = useWallStrokeCount();
   useTouchCanvas(canvasRef, currentBoardId);
   const boardTransitioning = useWorkspace((s) => s.boardTransitioning);
+  const simpleMode = useWorkspace((s) => s.simpleMode);
+  const desktopMode = useWorkspace((s) => s.desktopMode);
   const viewport = useWorkspace((s) => s.viewport);
   const selectedIds = useWorkspace((s) => s.selectedIds);
   const editingId = useWorkspace((s) => s.editingId);
   const draggingId = useWorkspace((s) => s.draggingId);
+  const connectionDraft = useWorkspace((s) => s.connectionDraft);
+  const expandedCardId = useWorkspace((s) => s.expandedCardId);
+  const templatePickerOpen = useWorkspace((s) => s.templatePickerOpen);
+  const deleteDialogBoardId = useWorkspace((s) => s.deleteDialogBoardId);
+  const trashOpen = useWorkspace((s) => s.trashOpen);
   const selectMany = useWorkspace((s) => s.selectMany);
   const clearSelection = useWorkspace((s) => s.clearSelection);
   const removeSelected = useWorkspace((s) => s.removeSelected);
   const panBy = useWorkspace((s) => s.panBy);
   const zoomAt = useWorkspace((s) => s.zoomAt);
-  const fitToCards = useWorkspace((s) => s.fitToCards);
-  // P2-4: 최초 fit 여부를 스토어가 들고 있다 — panToCard(programmatic 이동)와
-  // 경쟁하지 않는다(모듈 전역이던 기존 플래그 제거).
-  const canvasHasFitted = useWorkspace((s) => s.canvasHasFitted);
+  // P2-4: 이 벽의 화면을 이미 정했는지(viewSettledBoardIds)는 스토어가 들고 있다 —
+  // panToCard(programmatic 이동)와 경쟁하지 않는다. 아래 최초 fit 효과가 getState()로 읽는다.
   // FEAT-sticky-redesign n6: 파일 드롭 — 놓은 좌표에 블록 든 메모를 만든다.
   const addCardAt = useWorkspace((s) => s.addCardAt);
   // FEAT-photo-card: 이미지 드롭·붙여넣기는 메모 대신 사진 카드를 만든다.
   const addPhotoAt = useWorkspace((s) => s.addPhotoAt);
+  const addFrameAt = useWorkspace((s) => s.addFrameAt);
   // 무소속 토스트와 함께 임시 숨김(2026-09-22).
   // const promoteCardToNewBoard = useWorkspace((s) => s.promoteCardToNewBoard);
   const setContent = useWorkspace((s) => s.setContent);
   const setEditing = useWorkspace((s) => s.setEditing);
-  // FEAT-text-tool AC-2: T 배치 모드 — 캔버스 클릭 지점에 textbox를 만든다.
-  const textPlacementArmed = useWorkspace((s) => s.textPlacementArmed);
-  const disarmTextPlacement = useWorkspace((s) => s.disarmTextPlacement);
-  // FEAT-markdown-memo-pen: 펜 모드 — 전역 커서 변경 + E/[/]/Esc 키.
-  const penMode = useWorkspace((s) => s.penMode);
-  const setPenMode = useWorkspace((s) => s.setPenMode);
-  const setPenTool = useWorkspace((s) => s.setPenTool);
-  const setPenWidth = useWorkspace((s) => s.setPenWidth);
+  // wall-marker n2: 손에 든 마카·천 — 벽 위 포인터 모양 + Esc 내려놓기·⌘Z 되돌리기.
+  const heldTool = useWorkspace((s) => s.heldTool);
+  const toolHeld = heldTool !== null;
+  const releaseTool = useWorkspace((s) => s.releaseTool);
   // FEAT-subcanvas: 선택이 없을 때 Esc → 부모 캔버스로 한 단계 위.
   const goToParent = useWorkspace((s) => s.goToParent);
   const pushToast = useToasts((s) => s.push);
@@ -156,10 +213,10 @@ export function Canvas() {
         y: c.y,
         width: c.width,
         height: c.height ?? c.width,
-        rotation: c.kind === "text" && !penMode ? memoRotationDeg(c.id) : 0,
+        rotation: c.kind === "text" ? memoRotationDeg(c.id) : 0,
       }));
     publishSelection(rects);
-  }, [cards, selectedIds, penMode, publishSelection]);
+  }, [cards, selectedIds, publishSelection]);
 
   useEffect(() => {
     const dragged = draggingId ? cards.find((c) => c.id === draggingId) : undefined;
@@ -171,9 +228,9 @@ export function Canvas() {
       noteId: dragged.id,
       x: dragged.x,
       y: dragged.y,
-      rotation: dragged.kind === "text" && !penMode ? memoRotationDeg(dragged.id) : 0,
+      rotation: dragged.kind === "text" ? memoRotationDeg(dragged.id) : 0,
     });
-  }, [cards, draggingId, penMode, publishDragging]);
+  }, [cards, draggingId, publishDragging]);
 
   /* ─ 캔버스 실측 위치·크기 추적 (ResizeObserver + window resize) ─ */
   useEffect(() => {
@@ -196,21 +253,26 @@ export function Canvas() {
     };
   }, []);
 
-  /* ─ 새로고침 직후 1회: 메모들이 화면에 꽉 차도록 포커싱 ─ */
-  const didFitRef = useRef(false);
+  /* ─ 벽을 불러온 직후 1회: 메모들이 화면에 꽉 차도록 포커싱 ─
+   * 판정은 벽(보드)마다 "불러온 직후" 한 번뿐이다. 불러왔을 때 비어 있었으면 그 벽에서는
+   * fit을 소진한 것으로 보고, 이후 사용자가 만든 카드로는 돌지 않는다(first-wall T4 —
+   * 첫 포스트잇이 누른 자리가 아니라 화면 가운데로 튀던 원인). 벽을 바꾸면 다시 판정한다.
+   * 단, 원격에서 처음 카드가 들어오면 스토어가 이 벽의 판정을 풀어 한 번 다시 맞춘다(W7).
+   * 판정 기록은 표↔캔버스 재마운트에도 남도록 스토어가 든다. */
+  const bootstrapComplete = useWorkspace((s) => s.bootstrapComplete);
   useEffect(() => {
-    if (didFitRef.current) return;
-    // 표에서 돌아온 재마운트·programmatic panToCard 이후면 이미 자리 잡았다 —
-    // 사용자가 보던/지정한 뷰포트를 보존한다(P2-4).
-    if (canvasHasFitted) {
-      didFitRef.current = true;
-      return;
-    }
-    if (cards.length === 0) return;
+    // 부팅 전의 빈 카드 목록은 "비어 있는 벽"이 아니라 "아직 못 불러온 벽"이다.
+    if (!bootstrapComplete) return;
     if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
-    didFitRef.current = true;
-    fitToCards({ width: canvasRect.width, height: canvasRect.height });
-  }, [cards.length, canvasRect.width, canvasRect.height, fitToCards, canvasHasFitted]);
+    const st = useWorkspace.getState();
+    // 표에서 돌아온 재마운트·programmatic panToCard 이후면 이 벽은 이미 자리 잡았다 —
+    // 사용자가 보던/지정한 뷰포트를 보존한다(P2-4).
+    if (st.viewSettledBoardIds.includes(currentBoardId)) return;
+    st.markViewSettled(currentBoardId);
+    // 비어 있는 벽으로 불러왔다 — fit 소진. 뷰포트는 그대로 둔다.
+    if (st.cards.length === 0) return;
+    st.fitToCards({ width: canvasRect.width, height: canvasRect.height });
+  }, [bootstrapComplete, currentBoardId, cards.length, canvasRect.width, canvasRect.height]);
 
   /* ─ FEAT-canvas AC-3: 200 임계 도달 시 1회 안내 토스트 ─ */
   const toastFiredRef = useRef(false);
@@ -242,6 +304,13 @@ export function Canvas() {
       if (active?.matches("input, textarea, [contenteditable='true']")) return;
 
       const imageFiles = extractImageFilesFromClipboard(e);
+      // 메모 1장만 고른 채(편집 아님) 이미지를 붙이면 그 메모 끝에 이미지 블록.
+      const memoTarget = imageFiles.length > 0 ? imagePasteTarget() : null;
+      if (memoTarget) {
+        e.preventDefault();
+        void appendImagesToMemo(memoTarget, imageFiles);
+        return;
+      }
       if (imageFiles.length > 0) {
         e.preventDefault();
         void (async () => {
@@ -272,14 +341,29 @@ export function Canvas() {
       }
 
       const text = e.clipboardData?.getData("text/plain") ?? "";
+      // ⌘C로 복사한 카드 그대로면 24px 비켜 복제한다.
+      if (pasteCopiedCards(text)) {
+        e.preventDefault();
+        return;
+      }
       // 주소 하나만 붙여넣으면 링크 메모. 허용 스킴 밖이면 일반 붙여넣기로 떨어뜨린다
       // (1단계 리뷰: javascript: 등 링크 저장형 XSS 차단, blocks.ts 참고).
       if (!isUrlOnly(text.trim()) || !serializeBlock({ type: "link", url: text.trim() })) return;
       e.preventDefault();
       createLinkMemo(text, { centerSize: centerSize() });
     };
+    // ⌘C — 고른 카드의 글을 시스템 클립보드에 쓴다(남은 이미지가 다시 붙지 않게).
+    const onCopy = (e: ClipboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.matches("input, textarea, [contenteditable='true']")) return;
+      handleCardCopy(e);
+    };
     window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
+    window.addEventListener("copy", onCopy);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("copy", onCopy);
+    };
   }, [canvasRect, addPhotoAt]);
 
   /* ─ 캔버스 파일 드롭(FEAT-sticky-redesign n6, spec AC-6·AC-7·§4):
@@ -380,45 +464,46 @@ export function Canvas() {
     const isTyping = () => isTypingTarget(document.activeElement);
 
     const onDown = (e: KeyboardEvent) => {
+      // 빈 캔버스 우클릭 메뉴가 열려 있으면 Escape는 메뉴 닫기만 수행한다.
+      if (contextMenuOpen && e.key === "Escape") return;
       // FEAT-connectors: 연결 드래그 중이면 이 핸들러가 Escape를 먼저 잡아 부모 보드로
       // 튕기는 일이 없도록 모든 캔버스 단축키를 양보한다(dragSession이 취소를 처리).
       if (useWorkspace.getState().connectionDraft) return;
-      if (e.code === "Space" && !isTyping()) {
+      if (!desktopMode && e.code === "Space" && !isTyping()) {
         e.preventDefault();
         setSpaceDown(true);
         return;
       }
-      // cmd-z-undo n3: cmd+z·cmd+shift+z 경로 판정은 undoKeys 한 곳에서 한다 —
-      // 펜 모드면 펜 획 기록(FEAT-pen-drawing-engine D3), 편집·펼친 창·입력칸이면
-      // 그쪽 기본 동작, 그 밖에는 보드 기록. e.code KeyZ도 받는다(한글 입력기).
+      // wall-marker n2: 마카·천을 든 동안의 키 — 다른 캔버스 키보다 우선.
+      // Esc는 내려놓고, ⌘Z·⇧⌘Z는 마카 기록만 되돌린다(D9=A). 글 입력칸 안의 ⌘Z는 입력칸 몫.
+      if (useWorkspace.getState().heldTool) {
+        const mod = e.metaKey || e.ctrlKey;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          releaseTool();
+        } else if (mod && (e.key === "z" || e.key === "Z") && !isTyping()) {
+          e.preventDefault();
+          if (e.shiftKey) useWorkspace.getState().markerRedo();
+          else useWorkspace.getState().markerUndo();
+        }
+        return; // 든 동안 삭제 등 다른 캔버스 키 차단
+      }
+      // wall-marker n6: 벽 획을 끌어 옮기는 중 Esc는 제자리로(묶음은 남는다, T19). 옮기는 중이 아니고
+      // 묶음만 있으면 Esc가 묶음을 푼다 — 부모 캔버스로 올라가지 않는다.
       if (handleUndoKeyDown(e)) {
         e.preventDefault();
         return;
       }
-      // FEAT-markdown-memo-pen: 펜 모드 키 — 다른 캔버스 키보다 우선.
-      if (penMode) {
-        const mod = e.metaKey || e.ctrlKey;
-        if (e.key === "Escape") {
+      if (e.key === "Escape" && !editingId && !isTyping()) {
+        if (wallInputRef.current?.cancelMove()) {
           e.preventDefault();
-          setPenMode(false);
-        } else if (mod && isUndoZKey(e)) {
-          // 펜 모드의 cmd+z는 위 handleUndoKeyDown이 처리했다. 다른 키로 새지 않게 막는다.
-          e.preventDefault();
-        } else if (mod && e.key === "Backspace") {
-          e.preventDefault();
-          useWorkspace.getState().penClear();
-        } else if (!mod && (e.key === "e" || e.key === "E")) {
-          e.preventDefault();
-          const cur = useWorkspace.getState().penTool;
-          setPenTool(cur === "pen" ? "eraser" : "pen");
-        } else if (e.key === "[") {
-          e.preventDefault();
-          setPenWidth(useWorkspace.getState().penWidth - 1);
-        } else if (e.key === "]") {
-          e.preventDefault();
-          setPenWidth(useWorkspace.getState().penWidth + 1);
+          return;
         }
-        return; // 펜 모드 중 삭제 등 다른 키 차단
+        if (useWorkspace.getState().selectedWallStrokeIds.length > 0) {
+          e.preventDefault();
+          useWorkspace.getState().selectWallStrokes([]);
+          return;
+        }
       }
       if (editingId) return;
       if (isTyping()) return;
@@ -470,32 +555,70 @@ export function Canvas() {
     editingId,
     removeSelected,
     clearSelection,
-    penMode,
-    setPenMode,
-    setPenTool,
-    setPenWidth,
+    releaseTool,
     goToParent,
+    contextMenuOpen,
+    desktopMode,
   ]);
 
-  /* ─ 휠 줌 (캔버스 위에서 wheel은 항상 줌으로 처리) ─ */
+  /* ─ 휠: 쓸기·휠=이동, 오므리기·⌘+휠=줌 (desktopMode에서는 캔버스 1:1 고정: 일반 스크롤은 통과, 핀치·단축키 줌은 차단) ─ */
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      // pinch 트랙패드는 ctrlKey=true로 들어옴. 일반 휠도 줌으로.
+      if (desktopMode) {
+        if (e.ctrlKey) {
+          e.preventDefault();
+        }
+        return;
+      }
+      // spec 030: 오므리기(트랙패드 핀치는 ctrlKey=true)와 ⌘+휠만 확대·축소.
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const rect = el.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const factor = Math.exp(-wheelPixels(e.deltaY, e.deltaMode) * WHEEL_ZOOM_INTENSITY);
+        zoomAt(factor, sx, sy);
+        return;
+      }
+      // 높이를 정한 카드의 넘친 글은 그 칸이 스크롤한다 — 더 갈 수 없을 때만 판을 옮긴다.
+      if (canScrollInFixedCard(e.target, e.deltaY)) return;
       e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-      const factor = Math.exp(-e.deltaY * WHEEL_ZOOM_INTENSITY);
-      zoomAt(factor, sx, sy);
+      // 두 손가락 쓸기·마우스 휠은 판 이동 — 트랙패드와 마우스를 가르지 않는다(주인 결정).
+      // 쓸어 올리면(deltaY>0) 판 아래쪽이 보이게 판을 위로 옮긴다. 배율은 그대로.
+      panBy(-wheelPixels(e.deltaX, e.deltaMode), -wheelPixels(e.deltaY, e.deltaMode));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [zoomAt]);
+
+    if (!desktopMode) {
+      return () => el.removeEventListener("wheel", onWheel);
+    }
+
+    const onGesture: EventListener = (e) => {
+      e.preventDefault();
+    };
+    const onZoomShortcut = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_" || e.key === "0") {
+        e.preventDefault();
+      }
+    };
+    el.addEventListener("gesturestart", onGesture, { passive: false });
+    el.addEventListener("gesturechange", onGesture, { passive: false });
+    window.addEventListener("keydown", onZoomShortcut);
+
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("gesturestart", onGesture);
+      el.removeEventListener("gesturechange", onGesture);
+      window.removeEventListener("keydown", onZoomShortcut);
+    };
+  }, [zoomAt, panBy, desktopMode]);
 
   /* ─ Space+drag / 미들 마우스 팬 — capture phase로 등록해 카드 위에서도 가로챔 ─ */
   useEffect(() => {
+    if (desktopMode) return;
     const el = canvasRef.current;
     if (!el) return;
 
@@ -527,46 +650,33 @@ export function Canvas() {
     el.addEventListener("mousedown", onMouseDownCapture, true);
     return () =>
       el.removeEventListener("mousedown", onMouseDownCapture, true);
-  }, [spaceDown, panBy]);
+  }, [spaceDown, panBy, desktopMode]);
 
-  /* ─ FEAT-text-tool AC-2: 배치 모드는 capture 단계에서 잡는다 ─
-   * 카드(메모판 포함)의 onMouseDown이 stopPropagation으로 버블을 막아, 판 위 클릭은
-   * 버블 onMouseDown까지 오지 않는다. 배치 모드일 때만 capture에서 먼저 처리한다.
-   * 판(frame)·빈 영역 위 클릭은 클릭 지점에 textbox를 만들고(판이면 frameId 소속),
-   * 메모·함 카드 위 클릭은 모드만 풀고 그 카드 기본 동작에 양보한다(P1-3). */
-  const onMouseDownCapture = (e: React.MouseEvent) => {
-    if (!textPlacementArmed || e.button !== 0 || spaceDown) return;
-    const target = e.target as HTMLElement;
-    if (target.matches?.("input, textarea, [contenteditable='true']")) return;
-    const cardEl = target.closest<HTMLElement>("[data-card-id]");
-    if (cardEl) {
-      const card = useWorkspace
-        .getState()
-        .cards.find((c) => c.id === cardEl.dataset.cardId);
-      if (!card || card.kind !== "frame") {
-        // 메모·함 등 카드 위 — 배치 대신 모드를 풀고 카드 기본 동작 유지.
-        disarmTextPlacement();
-        return;
-      }
-    } else if (target !== e.currentTarget) {
-      // 캔버스 UI(검색·툴바 등) 위 — 배치 대상이 아니다.
-      return;
-    }
+  /* ─ FEAT-first-wall n4: 빈 곳 두 번 누르기 → 그 자리에 기본 노랑 포스트잇 ─
+   * 카드·UI 위는 target이 캔버스 바탕이 아니라 걸러진다(마카 모드는 D7: 만들지 않는다).
+   * 색은 저장하지 않는다 — 빈 값이 기본 노랑이다. 빈 채로 떠나도 남긴다(D6). */
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if (e.target !== e.currentTarget) return;
+    if (toolHeld || spaceDown) return;
+    // 펜으로 방금 두 번 찍었다면(D5) 그건 점 두 개지 포스트잇 만들기가 아니다.
+    if (Date.now() - (wallInputRef.current?.lastDrawAt() ?? 0) < WALL_DRAW_DBLCLICK_GUARD_MS) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     e.preventDefault();
-    e.stopPropagation();
     const v = useWorkspace.getState().viewport;
     const wx = (e.clientX - rect.left - v.x) / v.scale;
     const wy = (e.clientY - rect.top - v.y) / v.scale;
-    addCardAt("textbox", wx, wy);
-    disarmTextPlacement();
+    addCardAt("text", wx, wy);
   };
 
   /* ─ 빈 캔버스 좌클릭 → rubber-band 박스 시작 (modifier 없으면 선택 치환, 있으면 합집합) ─ */
   const onMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     if (spaceDown) return;
+    // wall-marker n4: 마카·천을 들면 획의 주인이 있는 자리의 끌기는 고르기 상자가 아니라 획이다.
+    if (useWorkspace.getState().heldTool && strokeOwnerOf(e.target, e.currentTarget).kind !== "none") {
+      return;
+    }
     if (e.target !== e.currentTarget) return;
 
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -606,8 +716,11 @@ export function Canvas() {
       const dist = Math.hypot(ex - sx, ey - sy);
 
       if (dist <= MARQUEE_THRESHOLD) {
-        // 단순 클릭 → modifier 없으면 선택 해제
-        if (!additive) clearSelection();
+        // 단순 클릭 → modifier 없으면 선택 해제(카드도, 고른 벽 획 묶음도)
+        if (!additive) {
+          clearSelection();
+          useWorkspace.getState().selectWallStrokes([]);
+        }
         setMarquee(null);
         window.removeEventListener("mousemove", onMove);
         window.removeEventListener("mouseup", onUp);
@@ -637,6 +750,21 @@ export function Canvas() {
       }
       selectMany(hits, additive);
 
+      // wall-marker n6: 상자에 조금이라도 닿은 벽 획을 묶는다(카드 선택과 별개 묶음).
+      // 상자 좌표(화면)를 보드 좌표로 바꿔 획 경계 상자 → 점·선분 순으로 판정한다.
+      const ws = useWorkspace.getState();
+      const v = ws.viewport;
+      const boardBox = {
+        left: (boxL - v.x) / v.scale,
+        top: (boxT - v.y) / v.scale,
+        right: (boxL + boxW - v.x) / v.scale,
+        bottom: (boxT + boxH - v.y) / v.scale,
+      };
+      const wallHits = wallStrokesTouching(ws.wallStrokes, boardBox);
+      ws.selectWallStrokes(
+        additive ? [...ws.selectedWallStrokeIds, ...wallHits] : wallHits,
+      );
+
       setMarquee(null);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -644,6 +772,140 @@ export function Canvas() {
 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+  };
+
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+
+  /* ─ 데스크톱·간편모드 진입 시 원형 팔레트 SVG 아이콘을 미리 래스터화·디코딩 ─ */
+  useEffect(() => {
+    if (desktopMode || simpleMode) {
+      preloadRadialPaletteIcons();
+    }
+  }, [desktopMode, simpleMode]);
+
+  /* ─ 데스크톱 오버레이 자동 공존: 카드·팔레트·모달 사각형만 캡처하고 빈 바탕화면은 통과 ─ */
+  const forceDesktopCaptureAll =
+    draggingId !== null ||
+    connectionDraft !== null ||
+    contextMenuOpen ||
+    expandedCardId !== null ||
+    templatePickerOpen ||
+    deleteDialogBoardId !== null ||
+    trashOpen;
+
+  const hitRegionDepsKey = useMemo(() => {
+    const cardsSig = cards
+      .map(
+        (c) =>
+          `${c.id}:${Math.round(c.x)},${Math.round(c.y)},${Math.round(c.width)},${Math.round(c.height ?? 0)}`,
+      )
+      .join("|");
+    return `${viewport.x.toFixed(1)},${viewport.y.toFixed(1)},${viewport.scale.toFixed(3)}|${cardsSig}`;
+  }, [cards, viewport.x, viewport.y, viewport.scale]);
+
+  useDesktopHitRegionSync({
+    enabled: desktopMode,
+    forceCaptureAll: forceDesktopCaptureAll,
+    depsKey: hitRegionDepsKey,
+  });
+
+  /* ─ 네이티브 메뉴·브리지(`moss:open-palette`)로 원형 메모 팔레트 열기 ─ */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOpenPalette = (e: Event) => {
+      const ws = useWorkspace.getState();
+      if (!(ws.desktopMode || ws.simpleMode)) return;
+      const el = canvasRef.current;
+      const rect = el?.getBoundingClientRect() ?? {
+        left: 0,
+        top: 0,
+        width: window.innerWidth,
+        height: window.innerHeight,
+      };
+      const detail = (e as CustomEvent<CreateNoteOptions | undefined>).detail;
+      const screenX =
+        typeof detail?.clientX === "number" && Number.isFinite(detail.clientX)
+          ? detail.clientX
+          : rect.left + rect.width / 2;
+      const screenY =
+        typeof detail?.clientY === "number" && Number.isFinite(detail.clientY)
+          ? detail.clientY
+          : rect.top + rect.height / 2;
+      const world = clientToWorld(screenX, screenY, rect, ws.viewport);
+      setContextMenu({
+        screenX,
+        screenY,
+        worldX: world.x,
+        worldY: world.y,
+        openedAt: Date.now(),
+      });
+    };
+    window.addEventListener(MOSS_OPEN_PALETTE_EVENT, onOpenPalette);
+    return () => window.removeEventListener(MOSS_OPEN_PALETTE_EVENT, onOpenPalette);
+  }, []);
+
+  /* ─ 데스크톱 오버레이·간편모드 빈 캔버스 우클릭 → 새 메모 추가 컨텍스트 메뉴 ─
+   * 기존 카드([data-card-id])나 편집 중인 에디터 위 우클릭은 가로채지 않는다. */
+  const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!(desktopMode || simpleMode)) return;
+    if (toolHeld || spaceDown) return;
+    if (!isEmptyCanvasTarget(e.target, e.currentTarget)) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.preventDefault();
+    const world = clientToWorld(
+      e.clientX,
+      e.clientY,
+      rect,
+      useWorkspace.getState().viewport,
+    );
+    setContextMenu({
+      screenX: e.clientX,
+      screenY: e.clientY,
+      worldX: world.x,
+      worldY: world.y,
+      openedAt: Date.now(),
+    });
+  };
+
+  const handleContextSelect = (itemId: RadialPaletteItemId) => {
+    if (!contextMenu) return;
+    const { worldX, worldY } = contextMenu;
+    setContextMenu(null);
+    switch (itemId) {
+      case "memo":
+        addCardAt("text", worldX, worldY);
+        break;
+      case "todo":
+        runAsUserAction(
+          () => {
+            const id = addCardAt("text", worldX, worldY);
+            setContent(id, "- [ ] ");
+            setEditing(id);
+          },
+          { creates: true },
+        );
+        break;
+      case "link":
+        runAsUserAction(
+          () => {
+            const id = addCardAt("text", worldX, worldY);
+            setContent(id, EMPTY_LINK_CONTENT);
+            setEditing(id);
+          },
+          { creates: true },
+        );
+        break;
+      case "photo":
+        addPhotoAt(worldX, worldY);
+        break;
+      case "textbox":
+        addCardAt("textbox", worldX, worldY);
+        break;
+      case "frame":
+        addFrameAt(worldX, worldY);
+        break;
+    }
   };
 
   /* ─ FEAT-collab-auth n7: 커서 world 좌표를 Awareness로 (스토어가 스로틀) ─ */
@@ -661,27 +923,35 @@ export function Canvas() {
     ? "cursor-grabbing"
     : spaceDown
       ? "cursor-grab"
-      : textPlacementArmed
-        ? "cursor-text"
-        : "cursor-default";
+      : "cursor-default";
 
   return (
     <div
       ref={canvasRef}
       data-canvas-root="true"
+      data-desktop-mode={desktopMode ? "true" : undefined}
       data-space-pan={spaceDown || undefined}
-      onMouseDownCapture={onMouseDownCapture}
       onMouseDown={onMouseDown}
+      onDoubleClick={onDoubleClick}
+      onContextMenu={onContextMenu}
+      // wall-marker n4: 벽 획 입력 — 포스트잇 위·캔버스 UI 위인지는 레이어가 가린다.
+      onPointerDown={(e) => wallInputRef.current?.onPointerDown(e)}
+      onPointerMove={(e) => wallInputRef.current?.onPointerMove(e)}
+      onPointerUp={(e) => wallInputRef.current?.onPointerUp(e)}
+      onPointerCancel={(e) => wallInputRef.current?.onPointerCancel(e)}
       onMouseMove={onCanvasMouseMove}
       onDragOver={onCanvasDragOver}
       onDrop={onCanvasDrop}
-      className={`relative h-full overflow-clip bg-bg ${cursorClass}`}
-      // FEAT-markdown-memo-pen: 펜 모드면 전역 커서를 펜으로(inline이 class를 덮음).
-      style={{ touchAction: "none", ...(penMode ? { cursor: PEN_CURSOR } : {}) }}
+      className={`relative h-full overflow-clip ${desktopMode ? "bg-transparent" : "bg-bg"} ${cursorClass}`}
+      style={{
+        touchAction: heldTool ? "none" : "manipulation",
+        ...(heldTool ? { cursor: heldToolCursor(heldTool) } : {}),
+      }}
     >
       {/* world layer — viewport transform 적용. 사용자 카드는 항상 렌더한다.
           FEAT-boards AC-4: 보드 전환 시 200ms ease-out fade. */}
       <div
+        data-canvas-world="true"
         data-board-transitioning={boardTransitioning ? "true" : "false"}
         data-zoom-tier={zoomTier(viewport.scale)}
         className="absolute left-0 top-0 origin-top-left transition-opacity duration-200 ease-out"
@@ -694,6 +964,12 @@ export function Canvas() {
           opacity: boardTransitioning ? 0 : 1,
         } as CSSProperties}
       >
+        {/* wall-marker n4: 벽 획 — 연결선과 카드 아래(D5). 월드 변환 안이라 보드 좌표 그대로 깐다. */}
+        <WallStrokeLayer
+          ref={wallInputRef}
+          hostRef={canvasRef}
+          suspended={spaceDown}
+        />
         {visibleCards.map((card) => (
           <DraggableCard key={card.id} card={card} />
         ))}
@@ -706,10 +982,10 @@ export function Canvas() {
         <RemoteCursorsLayer />
       </div>
 
-      <CardPrivacyControl />
-
-      {/* 빈 안내 — 시스템 보드 + 카드가 한 장도 없을 때만. 작업물이 있으면 안내가 가리지 않는다. */}
-      {cards.length === 0 && (
+      {!desktopMode && <CardPrivacyControl />}
+      {/* 040: 2장 이상 고르면 선택 묶음 위 정렬 막대. */}
+      <AlignBar />
+      {!desktopMode && isWallEmpty(cards, wallStrokeCount) && (
         <div
           className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"
           style={{ opacity: boardTransitioning ? 0 : 1 }}
@@ -749,15 +1025,22 @@ export function Canvas() {
         />
       )}
 
-      {/* FEAT-pen-mode-ux: 펜 모드 가시화 — HUD(B1)·도구 툴바(B3). 둘 다 penMode ON일 때만 렌더. */}
-      <PenModeHud />
-      <PenToolbar />
       {/* FEAT-memo-fulltext-search (W4): 검색 박스 + 강조/dim 오버레이. */}
       <MemoSearchLayer />
       {/* FEAT-trash: 독 옆 휴지통 패널. */}
       <TrashPanel />
 
-      <ZoomBar />
+      {/* spec/simple-mode AC-1: 간편모드에서는 줌바를 그리지 않는다(휠·터치 줌은 그대로). */}
+      {!simpleMode && <ZoomBar />}
+      {contextMenu && (desktopMode || simpleMode) && (
+        <CanvasContextMenu
+          key={`${contextMenu.screenX}:${contextMenu.screenY}:${contextMenu.openedAt}`}
+          x={contextMenu.screenX}
+          y={contextMenu.screenY}
+          onSelect={handleContextSelect}
+          onClose={closeContextMenu}
+        />
+      )}
       <MobileCardActions canvasRef={canvasRef} />
     </div>
   );

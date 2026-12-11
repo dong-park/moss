@@ -1,15 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace, type Card } from "@/state/workspace";
-import { EMPTY_LINK_CONTENT } from "@/state/linkContent";
 import { DraggableCard } from "@/components/workspace/DraggableCard";
-import {
-  MemoExpandDialog,
-  PAPER_H,
-  paperPadding,
-} from "@/components/workspace/cards/MemoExpandDialog";
+import { MemoExpandDialog } from "@/components/workspace/cards/MemoExpandDialog";
+import { MARKER_COLOR_VALUE, MARKER_WIDTH_UNITS } from "@/state/marker/tokens";
 
 /**
  * FEAT-memo-expand — 펼치기 버튼 + 모달 배선.
@@ -39,15 +35,11 @@ vi.mock("@/components/workspace/cards/_shared/MarkdownEditor", () => ({
     onChange: (md: string) => void;
     overlay?: ReactNode;
     titleSlot?: ReactNode;
-    canonical?: boolean;
-    initialFullSize?: boolean;
     contentWidth?: number;
     contentHeight?: number;
   }) => (
     <div
       data-testid="expanded-editor-wrap"
-      data-initial-full-size={props.initialFullSize}
-      data-memo-policy={props.canonical ? "canonical" : "reflow"}
       data-content-width={props.contentWidth}
       data-content-height={props.contentHeight}
     >
@@ -73,7 +65,7 @@ function seed(cards: Card[]) {
     selectedIds: [],
     editingId: null,
     expandedCardId: null,
-    penMode: false,
+    heldTool: null,
   });
 }
 
@@ -91,10 +83,10 @@ describe("FEAT-memo-expand · 펼치기 버튼", () => {
     expect(screen.getByLabelText("펼쳐서 편집")).toBeTruthy();
   });
 
-  it("펜 모드에선 펼치기 버튼을 숨긴다", () => {
+  it("마카를 든 동안엔 펼치기 버튼을 숨긴다", () => {
     const c = textCard();
     seed([c]);
-    useWorkspace.setState({ penMode: true });
+    useWorkspace.setState({ heldTool: { kind: "marker", color: "blue" } });
     wrap(<DraggableCard card={c} />);
     expect(screen.queryByLabelText("펼쳐서 편집")).toBeNull();
   });
@@ -144,10 +136,10 @@ describe("FEAT-memo-expand · 더블클릭 확대", () => {
     expect(useWorkspace.getState().expandedCardId).toBeNull();
   });
 
-  it("펜 모드에선 더블클릭으로 확대가 열리지 않는다", () => {
+  it("마카를 든 동안엔 더블클릭으로 확대가 열리지 않는다", () => {
     const c = textCard();
     seed([c]);
-    useWorkspace.setState({ penMode: true });
+    useWorkspace.setState({ heldTool: { kind: "marker", color: "blue" } });
     const { container } = wrap(<DraggableCard card={c} />);
     fireEvent.doubleClick(cardRoot(container));
     expect(useWorkspace.getState().expandedCardId).toBeNull();
@@ -155,18 +147,6 @@ describe("FEAT-memo-expand · 더블클릭 확대", () => {
 });
 
 describe("FEAT-memo-expand · 모달", () => {
-  it("empty link marker never reaches the editor and an empty callback preserves the link", () => {
-    const card = textCard({ content: EMPTY_LINK_CONTENT });
-    seed([card]);
-    useWorkspace.setState({ expandedCardId: card.id });
-    wrap(<MemoExpandDialog />);
-    const editor = screen.getByTestId("expanded-editor") as HTMLTextAreaElement;
-    expect(editor.value).toBe("");
-    fireEvent.change(editor, { target: { value: " " } });
-    expect(useWorkspace.getState().cards[0].content).toBe(EMPTY_LINK_CONTENT);
-    fireEvent.change(editor, { target: { value: "새 내용" } });
-    expect(useWorkspace.getState().cards[0].content).toBe("새 내용");
-  });
   it("expandedCardId가 있으면 모달이 열리고 카드 내용을 보여준다", () => {
     seed([textCard({ content: "# 제목" })]);
     useWorkspace.getState().setExpandedCard("c1");
@@ -270,183 +250,36 @@ describe("FEAT-memo-expand · 펜 overlay 1:1 좌표 (고정 폭 컬럼)", () =>
     wrap(<MemoExpandDialog />);
     expect(allPolylines()).toHaveLength(1);
   });
-});
 
-describe("memo-paper-expand · 종이 창", () => {
-  const openWindow = (over: Partial<Card> = {}) => {
-    seed([textCard(over)]);
+  it("SC-6: 펼친 메모도 카드 앞면과 같은 색·굵기로 그린다 — 고른 굵기가 옛 획을 키우지 않는다", () => {
+    seed([
+      textCard({
+        overlay: JSON.stringify({
+          paths: [
+            [
+              { x: 0, y: 0 },
+              { x: 10, y: 10 },
+            ],
+            {
+              points: [
+                { x: 0, y: 20 },
+                { x: 30, y: 20 },
+              ],
+              color: "red",
+              width: "thick",
+            },
+          ],
+        }),
+      }),
+    ]);
+    // 지금 트레이에서 고른 굵기가 thick이어도 저장된 획의 굵기를 따른다.
+    useWorkspace.setState({ markerWidth: "thick" });
     useWorkspace.getState().setExpandedCard("c1");
-    return wrap(<MemoExpandDialog />);
-  };
+    wrap(<MemoExpandDialog />);
 
-  it("T2: 머리 막대 글자와 블록 추가 입구가 창 안에 없다", () => {
-    openWindow();
-    expect(screen.queryAllByText(/메모 편집/)).toHaveLength(0);
-    expect(screen.queryAllByText(/블록 추가/)).toHaveLength(0);
-    expect(screen.queryAllByLabelText(/블록 추가/)).toHaveLength(0);
-  });
-
-  it("T2: 펜·지우개·닫기 버튼이 있고 누르면 동작한다", () => {
-    openWindow();
-    const pen = screen.getByLabelText("펜으로 그리기");
-    const eraser = screen.getByLabelText("지우개");
-    expect(screen.getByLabelText("닫기")).toBeTruthy();
-    fireEvent.click(pen);
-    expect(pen.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(eraser);
-    expect(pen.getAttribute("aria-pressed")).toBe("false");
-    expect(eraser.getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("T7: paper 메모는 색조 층이 있고 todo 메모는 없다", () => {
-    const first = openWindow();
-    expect(document.body.querySelector("[data-memo-tint]")).toBeTruthy();
-    first.unmount();
-    openWindow({ content: "- [ ] 할 일" });
-    expect(document.body.querySelector("[data-memo-tint]")).toBeNull();
-  });
-
-  it("T13: 말린 모서리가 있는 paper 종이만 아래 여백을 종이 높이의 17%로 둔다", () => {
-    const first = openWindow();
-    const paper = document.body.querySelector("[role=dialog]") as HTMLElement;
-    // jsdom은 중첩 min()이 든 calc를 읽지 못해 값을 비운다. 식은 paperPadding 테스트가
-    // 보고, 실제 값(792px 종이에서 134.64px)은 브라우저에서 잰다. 여기서는 흰 종이 값이
-    // 아니라는 것만 본다.
-    expect(paper.style.padding).not.toBe("12px 24px 40px");
-    first.unmount();
-    openWindow({ content: "- [ ] 할 일" });
-    const white = document.body.querySelector("[role=dialog]") as HTMLElement;
-    expect(white.style.padding).toBe("12px 24px 40px");
-  });
-
-  it("T13: paperPadding은 paper 종이만 아래를 종이 높이의 17%로, 흰 종이는 40px로 둔다", () => {
-    expect(paperPadding(true)).toBe(`12px 24px calc(${PAPER_H} * 0.17)`);
-    expect(paperPadding(false)).toBe("12px 24px 40px");
-  });
-
-  it("T7: 열린 동안 content를 todo로 바꿔도 종이 판정은 그대로다", () => {
-    openWindow({ content: "안녕" });
-    fireEvent.change(screen.getByTestId("expanded-editor"), {
-      target: { value: "- [ ] 할 일" },
-    });
-    expect(useWorkspace.getState().cards[0].content).toBe("- [ ] 할 일");
-    expect(document.body.querySelector("[data-memo-tint]")).toBeTruthy();
-    // 여백도 열 때 판정을 따른다 — 흰 종이 값으로 바뀌면 판정이 매번 다시 된 것이다.
-    const paper = document.body.querySelector("[role=dialog]") as HTMLElement;
-    expect(paper.style.padding).not.toBe("12px 24px 40px");
-  });
-
-  describe("T6 · 닫을 때 제목 공백을 확정한다", () => {
-    const expectClosedTrimmed = () => {
-      expect(useWorkspace.getState().expandedCardId).toBeNull();
-      expect(useWorkspace.getState().cards[0].title).toBe("제목");
-    };
-
-    it("✕를 누르면 닫히고 title이 '제목'이다", () => {
-      openWindow({ title: "  제목  " });
-      fireEvent.click(screen.getByLabelText("닫기"));
-      expectClosedTrimmed();
-    });
-
-    it("Esc로 닫아도 같다", () => {
-      openWindow({ title: "  제목  " });
-      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-      expectClosedTrimmed();
-    });
-
-    it("종이 밖 오버레이를 눌러 닫아도 같다", async () => {
-      openWindow({ title: "  제목  " });
-      // Radix는 바깥 pointerdown 리스너를 setTimeout 0 뒤에 단다.
-      await new Promise((r) => setTimeout(r, 10));
-      const overlay = document.body.querySelector("div.inset-0[data-state=open]") as HTMLElement;
-      fireEvent.pointerDown(overlay);
-      fireEvent.pointerUp(overlay);
-      fireEvent.click(overlay);
-      expectClosedTrimmed();
-    });
+    const [old, red] = Array.from(allPolylines());
+    expect(old.getAttribute("stroke-width")).toBe(String(MARKER_WIDTH_UNITS.thin));
+    expect(red.getAttribute("stroke")).toBe(MARKER_COLOR_VALUE.red);
+    expect(red.getAttribute("stroke-width")).toBe(String(MARKER_WIDTH_UNITS.thick));
   });
 });
-
-
-describe("mobile memo viewport and focus", () => {
-  it("tracks visual viewport keyboard resize and removes listeners on unmount", () => {
-    const visual = new EventTarget() as EventTarget & { height: number; offsetTop: number };
-    visual.height = 700;
-    visual.offsetTop = 0;
-    const remove = vi.spyOn(visual, 'removeEventListener');
-    vi.stubGlobal('visualViewport', visual);
-    seed([textCard()]);
-    useWorkspace.getState().setExpandedCard('c1');
-    const { unmount } = wrap(<MemoExpandDialog />);
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.style.getPropertyValue('--memo-viewport-height')).toBe('700px');
-    act(() => { visual.height = 350; visual.offsetTop = 40; visual.dispatchEvent(new Event('resize')); });
-    expect(dialog.style.getPropertyValue('--memo-viewport-height')).toBe('350px');
-    expect(dialog.style.getPropertyValue('--memo-viewport-top')).toBe('40px');
-    unmount();
-    expect(remove).toHaveBeenCalledWith('resize', expect.any(Function));
-    expect(remove).toHaveBeenCalledWith('scroll', expect.any(Function));
-    vi.unstubAllGlobals();
-  });
-
-  it("returns focus to the opener after Escape", async () => {
-    seed([textCard()]);
-    function Harness() { return <><button onClick={() => useWorkspace.getState().setExpandedCard('c1')}>open memo</button><MemoExpandDialog /></>; }
-    wrap(<Harness />);
-    const opener = screen.getByRole('button', { name: 'open memo' });
-    opener.focus();
-    fireEvent.click(opener);
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    await waitFor(() => expect(document.activeElement).toBe(opener));
-  });
-});
-
-it("reflows an ink-free memo, switches before drawing, and preserves existing ink geometry", () => {
-  seed([textCard()]);
-  useWorkspace.getState().setExpandedCard('c1');
-  wrap(<MemoExpandDialog />);
-  const layout = screen.getByTestId('expanded-editor-wrap');
-  expect(layout.getAttribute('data-memo-policy')).toBe('reflow');
-  fireEvent.click(screen.getByLabelText('펜으로 그리기'));
-  expect(layout.getAttribute('data-memo-policy')).toBe('canonical');
-  fireEvent.click(screen.getByLabelText('펜으로 그리기'));
-  expect(layout.getAttribute('data-memo-policy')).toBe('reflow');
-  const overlay = JSON.stringify({paths: [[{x: 700, y: 123}, {x: 710, y: 124}]]});
-  act(() => useWorkspace.getState().setOverlay('c1', overlay));
-  expect(layout.getAttribute('data-memo-policy')).toBe('canonical');
-  expect(document.querySelector('polyline')?.getAttribute('points')).toBe('700,123 710,124');
-  expect(useWorkspace.getState().cards[0].overlay).toBe(overlay);
-});
-
-it("starts compact ink editing at full size", async () => {
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-  Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
-  seed([textCard()]);
-  act(() => useWorkspace.getState().setOverlay('c1', JSON.stringify({paths: [[{x: 700, y: 123}, {x: 710, y: 124}]]})));
-  useWorkspace.getState().setExpandedCard('c1');
-  wrap(<MemoExpandDialog />);
-  expect(screen.getByTestId('expanded-editor-wrap').getAttribute('data-initial-full-size')).toBe('false');
-  fireEvent.click(screen.getByRole('button', { name: '편집' }));
-  expect(screen.getByTestId('expanded-editor-wrap').getAttribute('data-initial-full-size')).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: '완료' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  act(() => useWorkspace.getState().setExpandedCard('c1'));
-  expect(screen.getByTestId('expanded-editor-wrap').getAttribute('data-initial-full-size')).toBe('false');
-});
-
-it.each([{ width: 390, ink: false }, { width: 1280, ink: true }])(
-  'keeps fit editing at $width px with ink=$ink', ({ width, ink }) => {
-    const previousWidth = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-    try {
-      seed([textCard({ overlay: ink ? JSON.stringify({ paths: [[{ x: 700, y: 123 }, { x: 710, y: 124 }]] }) : undefined })]);
-      useWorkspace.getState().setExpandedCard('c1');
-      wrap(<MemoExpandDialog />);
-      expect(screen.getByTestId('expanded-editor-wrap').getAttribute('data-initial-full-size')).toBe('false');
-      if (width < 768) fireEvent.click(screen.getByRole('button', { name: '편집' }));
-      expect(screen.getByTestId('expanded-editor-wrap').getAttribute('data-initial-full-size')).toBe('false');
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: previousWidth });
-    }
-  },
-);

@@ -1,47 +1,61 @@
 "use client";
 
 import type { ConnectionSide } from "@/state/db/schema";
+import { useEffect, useRef, useState } from "react";
 import { useWorkspace, type Card } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
-import {
-  SIDE_NORMALS,
-  anchorPoint,
-  isConnectableCard,
-} from "./geometry";
+import { SIDE_NORMALS, isConnectableCard } from "./geometry";
 import { beginConnectionDrag } from "./dragSession";
+import { DOT_CENTER, dotHitBox } from "../handleGeometry";
 
 const SIDES: ConnectionSide[] = ["top", "right", "bottom", "left"];
-const HANDLE_OFFSET = 8;
-const HANDLE_HIT = 24;
-const DOT = 10;
+const DOT = 12;
+/** 카드에서 연결점으로 건너가는 동안 연결점이 사라지지 않게 잠깐 남긴다. */
+export const HOVER_LINGER_MS = 300;
+/** 사진 캡션 여백 높이(text-xs 16px + py-1 8px). 여백은 카드 상자 밖 아래로 흘러넘친다(photo/Content). */
+export const PHOTO_CAPTION_HEIGHT = 24;
 
-/** 연결점 4개 — hover 중인 카드 하나에만 렌더된다(ConnectionHandlesLayer가 고른다). */
+/** 아래 연결점을 캡션 여백 밑으로 내릴 만큼. 캡션이 없으면 0. */
+function bottomOverflow(card: Card): number {
+  return card.kind === "photo" && card.attachmentRef && card.content ? PHOTO_CAPTION_HEIGHT : 0;
+}
+
+/**
+ * 연결점 4개 — hover 중인 카드 하나에만 렌더된다(ConnectionHandlesLayer가 고른다).
+ * 잡는 칸은 카드 변에서 바로 시작해 카드와 연결점 사이에 빈틈이 없다.
+ * 크기 조절 칸이 떠 있으면 그 바깥에서 시작해 두 칸이 겹치지 않는다(spec 020, handleGeometry).
+ */
 export function ConnectionHandles({ card }: { card: Card }) {
   const t = useT();
   const draftTargetSide = useWorkspace((s) =>
     s.connectionDraft?.targetId === card.id ? s.connectionDraft.targetSide : null,
   );
-
+  const resizing = useWorkspace(
+    (s) => s.selectedIds.length === 1 && s.selectedIds[0] === card.id && s.editingId !== card.id,
+  );
   return (
     <>
       {SIDES.map((side) => {
-        const anchor = anchorPoint(card, side);
-        const n = SIDE_NORMALS[side];
-        const cx = anchor.x + n.x * HANDLE_OFFSET;
-        const cy = anchor.y + n.y * HANDLE_OFFSET;
+        const h = (card.height ?? card.width) + (side === "bottom" ? bottomOverflow(card) : 0);
+        const box = dotHitBox(side, card.width, h, resizing);
         const emphasized = draftTargetSide === side;
+        // 동그라미 중심은 선택 여부와 상관없이 변에서 DOT_CENTER 바깥이다.
+        const n = SIDE_NORMALS[side];
+        const cx = (side === "left" ? 0 : side === "right" ? card.width : card.width / 2) + n.x * DOT_CENTER - box.left;
+        const cy = (side === "top" ? 0 : side === "bottom" ? h : h / 2) + n.y * DOT_CENTER - box.top;
         return (
           <div
             key={side}
             data-connection-handle={side}
             role="button"
             aria-label={t("workspace.connectors.handle.aria", { side })}
-            className="absolute flex cursor-crosshair items-center justify-center"
+            className="group/dot absolute"
             style={{
-              left: cx - HANDLE_HIT / 2,
-              top: cy - HANDLE_HIT / 2,
-              width: HANDLE_HIT,
-              height: HANDLE_HIT,
+              left: card.x + box.left,
+              top: card.y + box.top,
+              width: box.width,
+              height: box.height,
+              cursor: "crosshair",
               pointerEvents: "auto",
             }}
             onMouseEnter={() => useWorkspace.getState().setHoveredCard(card.id)}
@@ -55,16 +69,15 @@ export function ConnectionHandles({ card }: { card: Card }) {
           >
             <span
               aria-hidden="true"
-              className="rounded-full border transition-transform"
+              data-connection-dot={side}
+              className={`absolute rounded-full border-2 border-accent-blue shadow-card transition-[transform,background-color] ${
+                emphasized ? "bg-accent-blue" : "bg-bg group-hover/dot:scale-125 group-hover/dot:bg-accent-blue"
+              }`}
               style={{
+                left: cx - DOT / 2,
+                top: cy - DOT / 2,
                 width: DOT,
                 height: DOT,
-                background: emphasized
-                  ? "var(--color-accent-blue)"
-                  : "var(--color-bg)",
-                borderColor: emphasized
-                  ? "var(--color-accent-blue)"
-                  : "var(--color-border-strong)",
                 transform: emphasized ? "scale(1.4)" : undefined,
               }}
             />
@@ -77,19 +90,22 @@ export function ConnectionHandles({ card }: { card: Card }) {
 
 /**
  * hover 중이거나 연결 드래그의 source/target인 연결 가능 카드에만 연결점을 렌더한다.
- * 카드 DOM은 overflow:hidden이라 카드 안에서 8px 바깥으로 못 그린다 — 월드 좌표
- * 오버레이로 카드 위에 얹는다. 펜 모드·카드 드래그 중에는 숨긴다(AC-1).
+ * 카드 DOM은 overflow:hidden이라 카드 안에서 변 바깥으로 못 그린다 — 월드 좌표
+ * 오버레이로 카드 위에 얹는다. 마카·천을 든 동안과 카드 드래그 중에는 숨긴다(AC-1).
  */
 export function ConnectionHandlesLayer({ cards }: { cards: Card[] }) {
   const hoveredCardId = useWorkspace((s) => s.hoveredCardId);
   const draft = useWorkspace((s) => s.connectionDraft);
-  const penMode = useWorkspace((s) => s.penMode);
+  const toolHeld = useWorkspace((s) => s.heldTool !== null);
   const dragging = useWorkspace((s) => s.draggingId !== null);
+  const desktopMode = useWorkspace((s) => s.desktopMode);
+  const lingerId = useLingeringHover(hoveredCardId);
 
-  if (penMode || dragging) return null;
+  if (toolHeld || dragging || desktopMode) return null;
 
   const ids = new Set<string>();
   if (hoveredCardId) ids.add(hoveredCardId);
+  if (lingerId) ids.add(lingerId);
   if (draft?.sourceId) ids.add(draft.sourceId);
   if (draft?.targetId) ids.add(draft.targetId);
 
@@ -107,4 +123,22 @@ export function ConnectionHandlesLayer({ cards }: { cards: Card[] }) {
       ))}
     </div>
   );
+}
+
+/** hover 가 풀린 카드를 HOVER_LINGER_MS 동안 더 돌려준다. 다른 카드로 옮기면 바로 넘어간다. */
+function useLingeringHover(hoveredCardId: string | null): string | null {
+  const [lingerId, setLingerId] = useState<string | null>(null);
+  const prev = useRef(hoveredCardId);
+  useEffect(() => {
+    const left = prev.current;
+    prev.current = hoveredCardId;
+    if (hoveredCardId || !left) {
+      setLingerId(null);
+      return;
+    }
+    setLingerId(left);
+    const timer = setTimeout(() => setLingerId(null), HOVER_LINGER_MS);
+    return () => clearTimeout(timer);
+  }, [hoveredCardId]);
+  return lingerId;
 }

@@ -12,7 +12,6 @@
     "platform",
     "sha",
     "config_sha256",
-    "evidence_sha256",
     "run_id",
     "run_attempt",
     "images",
@@ -101,6 +100,77 @@
           "pattern": "^ghcr\\.io/dong-park/moss-deploy-sync@sha256:[0-9a-f]{64}$"
         }
       }
+    },
+    "kind": {
+      "const": "web",
+      "description": "Web-only release: server/sync images equal the baseline (scripts/deploy/release.py validate)."
+    },
+    "baseline_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "service_shas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "web",
+        "server",
+        "sync"
+      ],
+      "properties": {
+        "web": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "server": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "sync": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "title": "full three-image release",
+      "required": [
+        "evidence_sha256"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "required": [
+              "baseline_sha"
+            ]
+          },
+          {
+            "required": [
+              "service_shas"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "title": "web-only release",
+      "required": [
+        "kind",
+        "baseline_sha",
+        "service_shas"
+      ],
+      "not": {
+        "required": [
+          "evidence_sha256"
+        ]
+      }
+    }
+  ]
 }

@@ -4,18 +4,21 @@ import { useEffect } from "react";
 import { continueUserAction, useWorkspace } from "@/state/workspace";
 import { undoTopMarker } from "@/state/ydoc/undo";
 import { isExpandable } from "./cards/_shared/expandable";
+import { isCommitEnter } from "./ime";
+import { openLinkEdit } from "./linkMemo";
+import { memoFace } from "@/state/memoFace";
 
 /**
  * FEAT-card-flow §6: 카드 간 키보드 흐름 단축키.
  *
  * - Cmd/Ctrl + Enter : 편집 종료 + 같은 종류 다음 카드 (편집 중 카드 한정,
  *   타이핑 중이어도 발동 — Enter 단독은 줄바꿈으로 보존).
- * - Cmd/Ctrl + E    : 선택 카드 편집 진입 (입력 중엔 비활성).
+ * - Cmd/Ctrl + E    : 선택 카드 편집 진입 (입력 중엔 비활성). 링크 메모는 주소·제목 칸을 연다.
  * - Tab / Shift+Tab : 캔버스에서 카드 사이 선택 이동 (입력 중엔 브라우저 기본
  *   Tab 흐름 보존).
  *
- * `useShortcuts`(Cmd+1~0)와 `useBoardShortcuts`(Cmd+P/B/N)는 modifier+다른 키라
- * 처리 키셋이 겹치지 않는다 — 별 hook으로 분리해 책임을 가른다.
+ * `useShortcuts`(도구 글자 키·⇧⌘N)와 `useBoardShortcuts`(Cmd+P/B/N)는 별 hook으로 책임을 가른다.
+ * 도구 글자 키는 고른 메모 한 장이 있으면 여기 「글자 키 → 제목 편집」에 양보한다(moss/110).
  */
 export function useCardFlowShortcuts(): void {
   useEffect(() => {
@@ -29,7 +32,7 @@ export function useCardFlowShortcuts(): void {
       const mod = e.metaKey || e.ctrlKey;
 
       // Cmd+Enter — 편집 중 카드에서 동작, 입력 중에도 발동 (next-card 진행).
-      if (mod && e.key === "Enter" && store.editingId) {
+      if (mod && isCommitEnter(e) && store.editingId) {
         e.preventDefault();
         store.commitAndAddNext(store.editingId);
         return;
@@ -39,6 +42,12 @@ export function useCardFlowShortcuts(): void {
       if (mod && (e.key === "e" || e.key === "E") && !e.shiftKey) {
         if (typing) return;
         e.preventDefault();
+        // 링크 앞면은 고칠 본문이 없다 — 주소·제목 칸을 연다.
+        const only = store.selectedIds.length === 1 ? store.cards.find((c) => c.id === store.selectedIds[0]) : undefined;
+        if (only?.kind === "text" && memoFace(only.content).t === "link") {
+          openLinkEdit(only.id);
+          return;
+        }
         store.enterEditOnSelected();
         return;
       }

@@ -1,10 +1,13 @@
 [Unit]
-Description=Check for verified Moss releases once a minute
+Description=Check for verified Moss releases every few seconds
 
 [Timer]
 OnBootSec=2min
-OnUnitInactiveSec=1min
-RandomizedDelaySec=5s
+# A web-only release should be noticed within 10 seconds. Known terminal deployment IDs cost no status
+# request, so one poll is one GitHub list request. AccuracySec defaults to 1min and would coalesce the timer.
+OnUnitInactiveSec=8s
+AccuracySec=1s
+RandomizedDelaySec=1s
 Persistent=true
 Unit=moss-deploy.service
 

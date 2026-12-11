@@ -8,13 +8,39 @@ concurrency:
   group: production-release
   cancel-in-progress: false
 jobs:
+  # Path decision. 'web' only when GitHub's compare proves every change since the last successful production
+  # release is under web/ (or docs). Any error or doubt -> 'full'; the host re-proves it independently.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      path: ${{ steps.path.outputs.path }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: path
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/deploy/publish.py changes
+  # Full path (unchanged gates): anything that can touch server, sync, the database or deployment policy.
   ci:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.path != 'web' }}
     uses: ./.github/workflows/ci.yml
   audit:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.path != 'web' }}
     uses: ./.github/workflows/audit.yml
     secrets:
       NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
   contract:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.path != 'web' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -187,3 +213,170 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/deploy/publish.py request
+  # Web-only fast path: the four web test shards, static checks and the web image build run at the same time.
+  # server/sync are not rebuilt: the request reuses the running production digests. No rehearsal or backup
+  # (no server/sync/DB change); the host still verifies attestation, OCI labels and smoke before/after.
+  web-test:
+    name: web-test (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.path == 'web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.3.14"
+      - run: bun install --frozen-lockfile
+      - run: npx vitest run --shard=${{ matrix.shard }}/4
+  web-static:
+    needs: changes
+    if: needs.changes.outputs.path == 'web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.3.14"
+      - run: bun install --frozen-lockfile
+      - run: npx tsc --noEmit
+      - run: bun run lint
+      - run: bun run check:i18n
+      - name: fail on high or critical advisories
+        run: python3 ../scripts/deploy/audit.py
+  web-build:
+    needs: changes
+    if: needs.changes.outputs.path == 'web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prove pre-provisioned GHCR packages are private before push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/deploy/publish.py registry
+      # COPY keeps file mtimes. Checkout mtimes change every run, so the 75 MB public/ layer was new every
+      # release. Each file gets its last commit time: unchanged files give the same layer, changed files
+      # still get a new mtime (HTTP Last-Modified/ETag stay correct).
+      - name: Stable mtimes for web/public
+        run: |
+          git ls-files -z web/public | while IFS= read -r -d '' file; do
+            touch -d "@$(git log -1 --format=%ct -- "$file")" "$file"
+          done
+          find web/public -type d -exec touch -d @0 {} +
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate complete public configuration
+        env:
+          API_URL: ${{ vars.NEXT_PUBLIC_MOSS_API_URL }}
+          SYNC_URL: ${{ vars.NEXT_PUBLIC_MOSS_SYNC_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+          TERMS_VERSION: ${{ vars.NEXT_PUBLIC_MOSS_TERMS_VERSION }}
+        run: python3 scripts/deploy/publish.py config > public-config.json
+      - id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: web/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/dong-park/moss-deploy-web:${{ github.sha }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/dong-park/moss
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=release-web
+          cache-to: type=gha,mode=max,scope=release-web
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
+            NEXT_PUBLIC_MOSS_API_URL=${{ vars.NEXT_PUBLIC_MOSS_API_URL }}
+            NEXT_PUBLIC_MOSS_SYNC_URL=${{ vars.NEXT_PUBLIC_MOSS_SYNC_URL }}
+            NEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+            NEXT_PUBLIC_MOSS_TERMS_VERSION=${{ vars.NEXT_PUBLIC_MOSS_TERMS_VERSION }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ghcr.io/dong-park/moss-deploy-web
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - name: Re-prove GHCR packages stayed private after push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/deploy/publish.py registry
+      - name: Save exact image identity
+        env:
+          SERVICE: web
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: python3 scripts/deploy/publish.py image > image.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image-web-${{ github.run_attempt }}
+          path: image.json
+          if-no-files-found: error
+          retention-days: 30
+  web-request:
+    needs: [changes, web-test, web-static, web-build]
+    if: needs.changes.outputs.path == 'web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: image-web-${{ github.run_attempt }}
+          path: images
+      - name: Request and await host-verified web-only deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API_URL: ${{ vars.NEXT_PUBLIC_MOSS_API_URL }}
+          SYNC_URL: ${{ vars.NEXT_PUBLIC_MOSS_SYNC_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+          TERMS_VERSION: ${{ vars.NEXT_PUBLIC_MOSS_TERMS_VERSION }}
+        run: python3 scripts/deploy/publish.py request-web

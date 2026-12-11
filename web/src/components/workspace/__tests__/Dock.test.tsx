@@ -128,7 +128,7 @@ afterEach(async () => {
     cards: [],
     selectedIds: [],
     editingId: null,
-    penMode: false,
+    heldTool: null,
     dockDrag: null,
     trashOpen: false,
     trashCount: 0,
@@ -178,17 +178,26 @@ it("database teardown waits for a pending Dock note save", async () => {
 });
 
 describe("AC-1: 독 버튼 (펜·시그널스 임시 숨김 + 휴지통)", () => {
-  // 2026-09-19 사용자 결정: 펜·시그널스 진입점 임시 숨김 — 복원 시 5개+구분선으로 되돌린다.
-  it("메모판·메모·파일함·휴지통 순서로 버튼이 있다(구분선 없음)", () => {
+  // 시그널스 진입점은 숨겨 둔다. 마카는 독 버튼 하나다.
+  it("마카 하나 다음에 메모판·메모·파일함·휴지통 순서로 버튼이 있다", () => {
     renderDock();
     const toolbar = screen.getByRole("toolbar");
     expect(toolbar).toBeTruthy();
     const buttons = screen.getAllByRole("button");
     const labels = buttons.map((b) => b.getAttribute("aria-label"));
-    // FEAT-text-tool: 메모 다음에 텍스트(T) 도구가 추가됐다.
-    expect(labels).toEqual(["메모판", "메모", "할 일", "링크", "사진", "텍스트", "파일함", "휴지통"]);
-    // 구분선 — 펜·시그널스와 함께 숨김.
-    expect(toolbar.querySelector("[aria-hidden]")).toBeNull();
+    expect(labels).toEqual([
+      "마카",
+      "메모판",
+      "메모",
+      "할 일",
+      "링크",
+      "사진",
+      "텍스트",
+      "인덱스",
+      "파일함",
+      "휴지통",
+    ]);
+    expect(toolbar.querySelectorAll(":scope > [aria-hidden]")).toHaveLength(0);
   });
 
   it("FEAT-trash: 휴지통 버튼을 누르면 패널 열림 상태가 된다", () => {
@@ -326,6 +335,76 @@ describe("AC-2: 독 확대", () => {
     expect(widthOf(memoBtn)).toBe(40);
     // 이름표는 그대로 보여야 한다.
     expect(memoBtn.textContent).toContain("메모");
+  });
+});
+
+describe("moss/110: 도크 이름표에 글자 키가 보인다", () => {
+  it("마우스를 올리면 「텍스트 T」처럼 글자 키가 보인다", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    mockRects();
+    renderDock();
+    const dock = screen.getByRole("toolbar");
+    const memoBtn = screen.getByLabelText("메모");
+    fireEvent.mouseEnter(dock);
+    fireEvent.mouseMove(dock, { clientX: 116 });
+    const label = await waitFor(() => {
+      const el = memoBtn.querySelector('[data-dock-label="true"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(label.textContent).toBe("메모M");
+    expect(label.querySelector('[data-dock-shortcut="true"]')?.textContent).toBe("M");
+    expect(memoBtn.getAttribute("aria-keyshortcuts")).toBe("M");
+    expect(memoBtn.getAttribute("title")).toContain("메모 M");
+    expect(memoBtn.textContent).not.toContain("⌘");
+  });
+
+  it("버튼마다 배정한 글자 키가 붙고 휴지통에는 없다", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    renderDock();
+    const expected: [string, string | null][] = [
+      ["메모", "M"],
+      ["할 일", "D"],
+      ["링크", "L"],
+      ["사진", "P"],
+      ["텍스트", "T"],
+      ["메모판", "F"],
+      ["인덱스", "I"],
+      ["파일함", "B"],
+      ["휴지통", null],
+    ];
+    for (const [name, key] of expected) {
+      const btn = screen.getByLabelText(name);
+      fireEvent.focus(btn);
+      const shortcut = await waitFor(() => {
+        expect(btn.querySelector('[data-dock-label="true"]')).toBeTruthy();
+        return btn.querySelector('[data-dock-shortcut="true"]');
+      });
+      expect(shortcut?.textContent ?? null).toBe(key);
+      fireEvent.blur(btn);
+    }
+  });
+
+  it("맥이 아니어도 같은 글자 키다(Ctrl+ 숫자가 아니다)", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    renderDock();
+    const btn = screen.getByLabelText("링크");
+    fireEvent.focus(btn);
+    await waitFor(() =>
+      expect(btn.querySelector('[data-dock-shortcut="true"]')?.textContent).toBe("L"),
+    );
+    expect(btn.getAttribute("aria-keyshortcuts")).toBe("L");
+  });
+
+  it("좁은 화면(키보드 없는 compact)에는 단축키를 붙이지 않는다", () => {
+    const originalWidth = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      renderDock();
+      expect(document.querySelector('[data-dock-shortcut="true"]')).toBeNull();
+    } finally {
+      window.innerWidth = originalWidth;
+    }
   });
 });
 
@@ -474,18 +553,29 @@ describe("AC-3: 독에서 끌어 만들기", () => {
   });
 });
 
-describe("AC-4: 독의 펜과 시그널스 (2026-09-19 임시 숨김)", () => {
-  // 펜·시그널스 진입점을 주석 처리로 숨겨 버튼이 DOM에 없다 — 복원 시 아래 둘을 되살린다.
-  it.skip("펜 버튼을 누르면 펜 모드가 켜지고 aria-pressed가 true다", () => {
+describe("마카는 독 버튼 하나", () => {
+  it("독 안에 마카 버튼만 있고, 색과 천은 메뉴를 열어야 보인다", () => {
     renderDock();
-    const penBtn = screen.getByLabelText("펜");
-    expect(penBtn.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(penBtn);
-    expect(useWorkspace.getState().penMode).toBe(true);
-    fireEvent.click(penBtn);
-    expect(useWorkspace.getState().penMode).toBe(false);
+    const dock = screen.getByRole("toolbar", { name: "독" });
+    expect(dock.contains(screen.getByLabelText("마카"))).toBe(true);
+    expect(screen.queryByLabelText("펜")).toBeNull();
+    expect(screen.queryByLabelText("천 지우개")).toBeNull();
+    fireEvent.click(screen.getByLabelText("마카"));
+    expect(screen.getByLabelText("빨강")).toBeTruthy();
+    expect(screen.getByLabelText("천 지우개")).toBeTruthy();
   });
 
+  it("메뉴에서 색을 고르면 실제 스토어의 heldTool이 바뀐다", () => {
+    renderDock();
+    fireEvent.click(screen.getByLabelText("마카"));
+    fireEvent.click(screen.getByLabelText("빨강"));
+    expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "red" });
+  });
+});
+
+describe("AC-4: 독의 시그널스 (2026-09-19 임시 숨김)", () => {
+  // 시그널스 진입점을 주석 처리로 숨겨 버튼이 DOM에 없다 — 복원 시 아래를 되살린다.
+  // (펜 버튼은 wall-marker n2에서 마카 트레이로 대체됐다 — MarkerTray.test.tsx)
   it.skip("시그널스 버튼을 누르면 onSignalsClick이 호출된다", () => {
     const onSignalsClick = vi.fn();
     renderDock({ onSignalsClick });
@@ -531,7 +621,7 @@ describe("compact dock", () => {
     window.innerWidth = width;
     renderDock();
     expect(screen.getAllByRole("button").map(b => b.getAttribute("aria-label")))
-      .toEqual(["메모", "할 일", "사진", "더 보기", "휴지통"]);
+      .toEqual(["마카", "메모", "할 일", "사진", "더 보기", "휴지통"]);
     expect(screen.queryByLabelText("펜")).toBeNull();
     expect(screen.queryByLabelText("시그널스")).toBeNull();
   });

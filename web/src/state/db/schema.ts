@@ -3,6 +3,7 @@ import { migratedContent } from "../markdownMigration";
 import { blocksToMarkdown } from "../cardContent";
 import { markOpfsPurgePending } from "./opfs";
 import { encodeFrameContent } from "../frameContent";
+import type { MarkerColor, MarkerWidth } from "../marker/tokens";
 
 /**
  * 카드 종류. spec FEAT-storage §5 정의.
@@ -74,10 +75,22 @@ export interface Note {
    */
   textSize?: TextSize;
   /**
+   * textbox 글자 크기 px(8~120). 있으면 textSize보다 먼저 쓴다. 옛 행은 없다 — textSize로 그린다.
+   * textSize는 옛 클라이언트를 위해 가장 가까운 단계로 함께 둔다. 비인덱스 optional.
+   */
+  textSizePx?: number;
+  /**
+   * textbox 칸의 최소 높이. 새로 만든 텍스트는 220×130 칸으로 시작하고, 글이 넘치면 높이만 는다.
+   * 옛 행은 없다 — 내용 높이 그대로. 비인덱스 optional.
+   */
+  minHeight?: number;
+  /**
    * FEAT-text-tool: true(기본)면 width는 측정값 캐시, false면 사용자 고정 폭.
    * 비인덱스 optional — stores() 변경 불필요.
    */
   autoWidth?: boolean;
+  /** 메모·텍스트를 손잡이로 크기 조절하면 true — height를 그대로 그린다. 없으면 정사각·자동 높이. */
+  fixedHeight?: boolean;
   aiOptOut: boolean;
   createdAt: number;
   updatedAt: number;
@@ -130,6 +143,11 @@ export interface Board {
    * true 면 이 기기에 원본이 없고 서버에서 사라지면 로컬 사본을 지운다. 비인덱스 optional.
    */
   remote?: boolean;
+  /**
+   * glass-surface: 벽 바탕 재질("glass" | "whiteboard" | "cork"). 보드 문서로 동기화된다.
+   * 없거나 모르는 값이면 유리로 읽는다(`wallMaterialFor`). 비인덱스 optional이라 Dexie 버전은 그대로.
+   */
+  wallMaterial?: string;
   createdAt: number;
   updatedAt: number;
   lastOpenedAt: number;
@@ -152,6 +170,28 @@ export interface Connection {
   sourceSide?: ConnectionSide;
   targetSide?: ConnectionSide;
   createdAt: number;
+}
+
+/** wall-marker n1: 벽 획의 점. 보드 좌표다 — 줌·팬과 무관하다. */
+export interface StrokePoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * wall-marker n1 (D1=A): 벽에 그은 획 하나 = 한 행. 보드 좌표로 저장한다.
+ * 색·굵기는 이름이다(`state/marker/tokens`) — 화면 값은 그리는 쪽이 정한다.
+ * 포스트잇 위 획은 이 행이 아니라 노트 `overlay`에 붙는다(D2=A).
+ */
+export interface WallStroke {
+  id: string;
+  boardId: string;
+  points: StrokePoint[];
+  color: MarkerColor;
+  width: MarkerWidth;
+  /** 쌓임 순서의 기준이다(createdAt, 같으면 id) — 조각·복원은 원본 값을 이어받는다. */
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface EmbeddingCacheEntry {
@@ -217,8 +257,12 @@ export interface Settings {
    */
   ownerUserId?: string | null;
   /**
-   * remote-mcp n1 (D1): 계정별로 "서버에 올릴 보드 고르기"를 끝낸 시각(ms). 이 시각 이후에
-   * 만든 보드는 로그인 상태에서 자동으로 서버에 저장된다. 없으면 아직 고르지 않았다.
+   * 주인을 기록하던 시점에 로그인하기 전에 쓴 메모가 이 기기에 있었다.
+   * 첫 벽 공유 시트가 한 번 확인을 받고 이 표시를 지운다.
+   */
+  anonymousDataAtClaim?: boolean;
+  /**
+   * 계정별로 서버에 올릴 보드 고르기를 끝낸 시각. 없으면 아직 고르지 않았다.
    */
   serverStoreSince?: Record<string, number>;
   /**

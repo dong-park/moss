@@ -69,4 +69,19 @@ describe("TodoFace", () => {
     fireEvent.click(items[1].closest("li")!);
     expect(card().content).toBe("- [x] 여권\n- [x] 우산");
   });
+
+  it("편집 전 li와 읽기 전용 input에는 data-todo-input이 없어 드래그를 막지 않고, 드래그 후 떼기(click)는 토글하지 않는다", () => {
+    renderFace(false);
+    const items = screen.getAllByLabelText("할 일 항목") as HTMLInputElement[];
+    const secondLi = items[1].closest("li")!;
+    const secondCheckbox = secondLi.querySelector("button.box")!;
+
+    expect(secondLi.hasAttribute("data-todo-input")).toBe(false);
+    expect(items[1].hasAttribute("data-todo-input")).toBe(false);
+    expect(secondCheckbox.hasAttribute("data-todo-input")).toBe(true);
+
+    fireEvent.mouseDown(secondLi, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.click(secondLi, { clientX: 40, clientY: 20 });
+    expect(card().content).toBe("- [x] 여권\n- [ ] 우산");
+  });
 });

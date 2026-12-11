@@ -6,6 +6,21 @@ This C4 implementation is not an activation approval. The historical plan in [de
 
 The root-installed timer retrieves data-only deployment payloads. It checks schema v1, source main/SHA, repository/workflow/run attempt, all successful gate jobs, signed evidence and each image's GitHub attestation. Download, topology, configuration, migration baseline and rollback image checks precede writer shutdown. Dedicated credentials/board configuration is required before Docker/network preflight, and normal authenticated smoke is proven against the still-serving baseline before stopping any writer. Invalid/expired smoke credentials therefore preserve the baseline. It rechecks main immediately before stopping writers. Images are fixed digest references; it never builds, pulls source, executes requested commands, recreates Postgres, runs `compose down`, removes volumes or performs global image cleanup.
 
+## Web-only fast path
+
+A push whose changes since the newest successful production release are only under `web/` (plus `docs/`, `analysis/`, `lessons/`, `mockup/`, `spec/` and top-level `*.md`) takes the fast path. Anything else (server, sync, `shared/`, migrations, workflows, `scripts/`, `deploy/`, compose files, `mcp/`, root `package.json`), an empty change, a bootstrap baseline or any doubt takes the full path above unchanged. `release.yml` job `changes` decides from GitHub's compare (`publish.py changes`); a failed decision runs the full path.
+
+Fast path jobs run at the same time: `web-test (1..4)` (vitest `--shard`), `web-static` (tsc, lint, i18n, audit), `web-build` (same private-package proof, OCI labels and attestation as `build`, web only, with `web/public` mtimes set to each file's last commit time so unchanged public files reuse their layer). `web-request` sends a payload with `kind: web`, `baseline_sha`, `service_shas` and **the baseline's exact server/sync digests**; it has no rehearsal evidence. The host (`apply_web`):
+
+1. requires the baseline to be the journal's current release with a known source SHA, the run to pass exactly `WEB_GATES`, and **its own** GitHub compare of `baseline_sha...sha` to be web-only;
+2. smokes the running baseline while pulling the one web image after `gh attestation verify` (signer workflow, source SHA, main ref), then checks the OCI source/revision labels and platform;
+3. replaces only `web` (`compose up --no-deps web`). Server and sync are never stopped, restarted or backed up; no Flyway change is possible;
+4. smokes the new set. A failed smoke restarts the previous web image and smokes it (`failure`, `rollback=succeeded`). If that also fails the attempt is `error` and automation pauses, but server/sync keep running.
+
+Each service runs with the SHA its image was built from (`WEB_/SERVER_/SYNC_RELEASE_SHA` in `compose.runtime.yml`); a web release records them in `service_shas`, which later restarts, the sync drain marker, attestation of rollback images and the next full rehearsal baseline (`baseline_service_shas`) use. `control.py rollback-previous` on a web release restores only the previous web image. The timer polls every 8 s (`AccuracySec=1s`); journal-known terminal deployment IDs cost no status request.
+
+**Install order:** install the new host policy (agent, runtime, compose file, timer) **before** merging a workflow that can send `kind: web`; the old agent rejects that payload as unknown fields (fail-closed, nothing changes). The new agent handles existing full releases and journals unchanged.
+
 ## Operator inputs and prerequisites
 
 Prepare values through the secret handoff/manager, never chat, logs or a committed file. The example JSON deliberately contains invalid nulls; it is documentation and cannot activate deployment.

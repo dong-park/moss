@@ -14,7 +14,7 @@ import { resetDB } from "@/state/db/schema";
  * FEAT-card-flow §10 DOD — Hook 통합 테스트.
  * AC-4: Cmd+E 단축키 dispatch 시 editingId 갱신
  * AC-5: textarea Enter (no modifier) → 줄바꿈 (카드 생성 안 됨)
- * AC-6: useShortcuts 회귀 — Cmd+1로 카드 생성 정상 (본 hook과 공존)
+ * AC-6: useShortcuts 회귀 — 도구 글자 키(M)로 카드 생성 정상 (본 hook과 공존)
  * +Tab/Shift+Tab/Cmd+Enter 단축키 dispatch 흐름
  */
 
@@ -62,7 +62,6 @@ afterEach(async () => {
     templatePickerOpen: false,
     viewport: { x: 0, y: 0, scale: 1 },
     lastToolId: "text",
-    textPlacementArmed: false,
     expandedCardId: null,
   });
   if (originalStorage) {
@@ -112,7 +111,7 @@ describe("FEAT-card-flow · useCardFlowShortcuts", () => {
     expect(useWorkspace.getState().cards.find((c) => c.id === "A")?.title).toBe("회");
   });
 
-  it("P1-2: 선택된 메모에서 T는 배치 모드가 아니라 제목 편집으로 간다", () => {
+  it("P1-2: 선택된 메모에서 T는 텍스트 도구가 아니라 제목 편집으로 간다", () => {
     useWorkspace.setState({
       cards: [makeCard({ id: "A", kind: "text" })],
       selectedIds: ["A"],
@@ -121,7 +120,7 @@ describe("FEAT-card-flow · useCardFlowShortcuts", () => {
     render(<MountBoth />);
 
     fireEvent.keyDown(window, { key: "t", code: "KeyT" });
-    expect(useWorkspace.getState().textPlacementArmed).toBe(false);
+    expect(useWorkspace.getState().cards.filter((c) => c.kind === "textbox")).toHaveLength(0);
     expect(useWorkspace.getState().editingId).toBe("A");
     expect(useWorkspace.getState().cards.find((c) => c.id === "A")?.title).toBe("t");
   });
@@ -303,17 +302,13 @@ describe("FEAT-card-flow · useCardFlowShortcuts", () => {
     expect(useWorkspace.getState().selectedIds).toEqual(["A"]);
   });
 
-  it("AC-6: useShortcuts와 공존해도 Cmd+1로 카드 생성 정상 동작", async () => {
+  it("AC-6: useShortcuts와 공존해도 M 키로 카드 생성 정상 동작 (moss/110)", async () => {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
     render(<MountBoth />);
 
     const before = useWorkspace.getState().cards.length;
-    fireEvent.keyDown(window, {
-      key: "1",
-      code: "Digit1",
-      metaKey: true,
-    });
+    fireEvent.keyDown(window, { key: "m", code: "KeyM" });
     await new Promise((r) => setTimeout(r, 10));
     const after = useWorkspace.getState().cards;
     expect(after.length).toBe(before + 1);

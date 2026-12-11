@@ -2,6 +2,7 @@
 
 import { canvasControlInsets } from "@/design/canvasControls";
 import { memoFace } from "./memoFace";
+import { INDEX_CONTENT, INDEX_HEIGHT, INDEX_WIDTH } from "./indexContent";
 import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
 import { useStorage } from "./storage";
@@ -16,6 +17,8 @@ import {
   type Note,
   type NoteKind,
   type TextSize,
+  type StrokePoint,
+  type WallStroke,
 } from "./db/schema";
 import { migratedContent } from "./markdownMigration";
 import { enqueueEmbed as enqueueEmbedRaw } from "./ai/embeddingQueue";
@@ -61,9 +64,36 @@ import {
   readConnection,
   readConnections,
   readBoard,
+  readStroke,
+  readStrokes,
+  strokesMap,
+  applyStrokeChanges,
+  compareStrokeOrder,
   toSharedNote,
   type SharedNote,
 } from "./ydoc/model";
+import {
+  DEFAULT_MARKER_COLOR,
+  DEFAULT_MARKER_WIDTH,
+  resolveMarkerColor,
+  resolveMarkerWidth,
+} from "./marker/tokens";
+import type { MarkerColor, MarkerWidth } from "./marker/tokens";
+import {
+  isPhoneViewport,
+  MARKER_HISTORY_LIMIT,
+  type HeldTool,
+  type MarkerHistoryEntry,
+} from "./marker/heldTool";
+import { isWallInputBlocked } from "./marker/inputGate";
+import { enterMode } from "./marker/modes";
+import { redoStickyEdit, stickyEditEntry, undoStickyEdit } from "./marker/stickyHistory";
+import {
+  MAX_WALL_STROKES,
+  clampBoardCoord,
+  sanitizeStrokePoints,
+} from "./marker/limits";
+import { isWallMaterialId, wallMaterialFor, type WallMaterialId } from "./wallMaterials";
 import {
   currentWriteOrigin,
   isRemoteTransaction,
@@ -131,16 +161,12 @@ import {
   readFrameContent,
   type FrameContentJson,
 } from "./frameContent";
+
 // FEAT-memo-fulltext-search (W4): 본문 평문 검색 — 셀렉터/액션이 위임.
 import { searchMemos as searchMemosImpl } from "./memoSearch";
 import { normalizeTitle, normalizeTitleTyping } from "./memoTitle";
 import { getTemplate } from "@/templates";
 import type { Translator } from "@/i18n";
-import {
-  PEN_MIN_WIDTH,
-  PEN_MAX_WIDTH,
-  PEN_DEFAULT_WIDTH,
-} from "@/components/workspace/cards/_shared/useDrawing";
 import {
   anchorPoint,
   nearestSide,
@@ -161,6 +187,12 @@ export type CurrentBoardId = string;
  * 표 모드에서는 Canvas·Dock·캔버스 단축키를 숨긴다(spec §4 영향).
  */
 export type WorkspaceView = "canvas" | "table";
+
+/**
+ * spec/simple-mode: 간편모드 — 화면 고정 UI를 숨기고 메모지만 남긴다.
+ * 표 보기와 같이 켜지지 않는다(표로 바꾸면 풀린다). 저장하지 않는다.
+ */
+export type SimpleMode = boolean;
 
 /**
  * 캔버스 카드 종류.
@@ -191,15 +223,13 @@ export type ToolId =
   | "line"
   | "board"
   | "column"
-  // FEAT-markdown-memo-pen: 펜 모드 토글 (드롭-캡처 아님).
-  | "pen"
   | "more"
   | "trash"
   // FEAT-sticky-redesign n7/n8: 메모판 — 독에서 끌어 addFrameAt으로 생성.
   | "frame";
 
 /**
- * 캡처 도구 — Cmd+1~ 단축키 매핑 순서이자 독 노출 순서.
+ * 캡처 도구 — 독 노출 순서. 단축키는 dockTools.TOOL_KEYS 글자 키다(moss/110).
  * spec FEAT-capture §3 AC-1 의존.
  *
  * FEAT-sticky-redesign: 메모는 한 종류(text)로 통합 — image·link·audio·mindmap·file은
@@ -229,11 +259,17 @@ export interface Card {
   color?: string;
   /** FEAT-text-tool: textbox 글자 크기. 없으면 "m". */
   textSize?: TextSize;
+  /** textbox 글자 크기 px(8~120). 있으면 textSize보다 먼저 쓴다. */
+  textSizePx?: number;
+  /** textbox 칸의 최소 높이. 새 텍스트는 130으로 시작하고 넘치면 높이만 는다. */
+  minHeight?: number;
   /**
    * FEAT-text-tool: textbox 폭 모드. true(기본)면 width는 측정값 캐시,
    * false면 사용자 고정 폭. 다른 kind에는 의미 없다.
    */
   autoWidth?: boolean;
+  /** 메모·텍스트를 손잡이로 크기 조절하면 true — 정사각·자동 높이 대신 height를 그린다. */
+  fixedHeight?: boolean;
   attachmentRef?: string;
   mediaType?: string;
   /**
@@ -305,7 +341,7 @@ export interface ConnectionDraft {
 export interface DockDrag {
   toolId: ToolId;
   /** 도크 전용 버튼의 프리뷰 모양 — 할 일·링크는 흰 카드, 사진은 빈 사진 카드(spec/card-faces.md). */
-  face?: "todo" | "link" | "photo";
+  face?: "todo" | "link" | "photo" | "index";
   screenX: number;
   screenY: number;
 }
@@ -340,9 +376,17 @@ export interface PendingSubcanvasUndo {
   expiresAt: number;
 }
 
+/** 새 벽 획 입력. id·보드·시각은 스토어가 채운다. */
+export interface NewWallStroke {
+  id?: string;
+  points: StrokePoint[];
+  color: MarkerColor;
+  width: MarkerWidth;
+  createdAt?: number;
+}
+
 export const MIN_SCALE = 0.25;
 
-/** 줌 구간 — 구간마다 판·메모를 다르게 그린다(globals.css의 data-zoom-tier 규칙). */
 export type ZoomTier = "near" | "mid" | "far";
 export function zoomTier(scale: number): ZoomTier {
   if (scale >= 0.8) return "near";
@@ -364,14 +408,14 @@ export const CARD_MAX_HEIGHT = 1200;
 export const FRAME_MIN_WIDTH = 240;
 export const FRAME_MIN_HEIGHT = 160;
 
-/** 판 폭 한계: 최소 240, 최대는 max(1200, 지금 폭). 옛 세로 칸 판(최대 2400)이 줄어들지 않게 한다. */
-export function clampFrameWidth(currentWidth: number, nextWidth: number): number {
-  return clamp(nextWidth, FRAME_MIN_WIDTH, Math.max(CARD_MAX_WIDTH, currentWidth));
+/** 판 폭 한계: 최소 240만 둔다. 최대는 없다. */
+export function clampFrameWidth(nextWidth: number): number {
+  return Math.max(FRAME_MIN_WIDTH, nextWidth);
 }
 
 /** 배경 원본 크기에 맞춘 판 높이 — 폭 × h ÷ w, 최소·최대 높이로 자른다. */
 function fitFrameHeight(width: number, bg: { w: number; h: number }): number {
-  return clamp(Math.round((width * bg.h) / bg.w), FRAME_MIN_HEIGHT, CARD_MAX_HEIGHT);
+  return Math.max(FRAME_MIN_HEIGHT, Math.round((width * bg.h) / bg.w));
 }
 
 /**
@@ -443,11 +487,35 @@ export const TEXT_SIZE_PX: Record<TextSize, number> = {
 /** textbox 기본 글자 크기. */
 export const TEXT_DEFAULT_SIZE: TextSize = "m";
 
-/**
- * FEAT-text-tool: textbox 생성 시 자동 폭의 시작 폭. 내용이 없을 때 커서가 설
- * 최소 자리 — 편집하며 측정 폭으로 늘어난다. 고정 폭 핸들의 하한은 CARD_MIN_WIDTH.
- */
-export const TEXTBOX_DEFAULT_WIDTH = 60;
+/** textbox 글자 크기 px 입력 범위. */
+export const TEXT_PX_MIN = 8;
+export const TEXT_PX_MAX = 120;
+
+/** px 입력을 정수로 반올림해 8~120에 맞춘다. 숫자가 아니면 undefined. */
+export function clampTextPx(px: number): number | undefined {
+  if (!Number.isFinite(px)) return undefined;
+  return Math.min(TEXT_PX_MAX, Math.max(TEXT_PX_MIN, Math.round(px)));
+}
+
+/** px에 가장 가까운 단계 — 옛 클라이언트가 textSize만 읽어도 비슷하게 보이게. */
+export function nearestTextSize(px: number): TextSize {
+  let best: TextSize = "m";
+  for (const size of Object.keys(TEXT_SIZE_PX) as TextSize[]) {
+    if (Math.abs(TEXT_SIZE_PX[size] - px) < Math.abs(TEXT_SIZE_PX[best] - px)) best = size;
+  }
+  return best;
+}
+
+/** textbox가 그릴 글자 px. textSizePx가 먼저, 없으면 옛 textSize 단계. */
+export function textboxFontPx(card: { textSize?: TextSize; textSizePx?: number }): number {
+  const px = card.textSizePx === undefined ? undefined : clampTextPx(card.textSizePx);
+  return px ?? TEXT_SIZE_PX[card.textSize ?? TEXT_DEFAULT_SIZE];
+}
+
+/** 도크에서 새로 만드는 텍스트 칸 — 고정 폭 220, 최소 높이 130(시안 값). */
+export const TEXTBOX_NEW_WIDTH = 220;
+export const TEXTBOX_NEW_HEIGHT = 130;
+
 
 /**
  * textbox 자동 폭의 하한(px) — 한 글자만 있어도 담기는 작은 값. 짧은 라벨을
@@ -468,7 +536,6 @@ export const PHOTO_CAPTION_MAX = 200;
  * FEAT-pen-drawing-engine: 펜 굵기 한계·기본값. 단일 소스는 [[useDrawing]]
  * (handwriting 카드와 메모 overlay 공통). 기존 import 경로 호환을 위해 재노출한다.
  */
-export { PEN_MIN_WIDTH, PEN_MAX_WIDTH, PEN_DEFAULT_WIDTH };
 
 /** 카드 PNG (/cards/v2/{kind}.png)의 trim된 종이 가로/세로 비율. resize는 이 비율을 강제한다. */
 const CARD_ASPECT_BY_KIND: Record<CardKind, number> = {
@@ -524,6 +591,17 @@ interface WorkspaceState {
    */
   connections: Connection[];
   /**
+   * wall-marker n1 (D1=A): 지금 벽의 벽 획. 획 하나 = 한 행이고, 원본은 보드 Y.Doc의
+   * `strokes` 맵이다(Dexie `strokes`는 미러). 그린 순서로 정렬돼 있다. 보드 좌표다.
+   */
+  wallStrokes: WallStroke[];
+  /**
+   * wall-marker n6: 고르기 상자로 묶인 벽 획 id. 카드 선택(selectedIds)과 별개 묶음이다 — 포스트잇
+   * 획은 포스트잇을 따라다니므로 여기 들어오지 않는다. 마카·천을 집으면 비워진다(불가능한 조합).
+   * 그 사이 지워진 획 id가 남아 있을 수 있어 읽는 쪽이 `wallStrokes`와 겹쳐 본다.
+   */
+  selectedWallStrokeIds: string[];
+  /**
    * FEAT-connectors: 선택된 연결선 id. 카드 선택(selectedIds)과 상호 배타 —
    * 한쪽을 고르면 다른 쪽은 비운다.
    */
@@ -557,8 +635,17 @@ interface WorkspaceState {
    * 이전이 끝난 뒤에만 보드를 열도록 하는 신호 — 이전 중 열면 빈/낡은 문서를 읽는다.
    */
   bootstrapComplete: boolean;
+  /**
+   * first-wall n5: 저장소 초기화·불러오기가 실패했는가. true면 셸이 빈 화면 대신
+   * 안내 한 줄과 다시 시도 버튼을 보여 준다. 부팅이 성공하면 false로 돌아온다.
+   */
+  bootstrapFailed: boolean;
   /** FEAT-memo-table-view: 현재 표시 모드. 기본 캔버스. */
   view: WorkspaceView;
+  /** spec/simple-mode: 간편모드. 켜면 도구 줄·경로·독·줌바·이름표를 숨긴다. */
+  simpleMode: SimpleMode;
+  /** macOS 데스크톱 오버레이 모드(?desktop=1). 켜면 캔버스 배경을 투명하게 두고 간편모드를 함께 켠다. */
+  desktopMode: boolean;
   /**
    * FEAT-memo-table-view D1: 표 진입 시점의 보드. 행 클릭이 보드를 바꾼 뒤
    * 메모창을 닫거나 캔버스로 돌아갈 때 이 보드로 복원한다(뷰포트는
@@ -566,12 +653,12 @@ interface WorkspaceState {
    */
   tableReturnBoardId: CurrentBoardId | null;
   /**
-   * FEAT-memo-table-view P2-4: 캔버스가 한 번이라도 자리 잡았는지(최초 fit 또는
-   * programmatic panToCard). 표↔캔버스 재마운트에서 최초 fit이 사용자가 보던/
-   * panToCard가 잡은 뷰포트를 덮지 않게 한다. 기존엔 Canvas 모듈 전역 플래그라
-   * panToCard와 경쟁했다.
+   * 이 벽에서 이미 화면(뷰포트)을 정했다 — 불러온 직후 최초 fit을 돌렸거나(빈 벽이면 돌릴 게
+   * 없어 소진), 검색 점프(panToCard)·fitToCards가 자리를 잡았다. 벽(보드) 단위다: 한 벽에서
+   * 정했다고 다른 벽의 최초 fit을 막지 않는다. 표↔캔버스 재마운트에서도 남도록 Canvas 로컬 ref가
+   * 아니라 스토어가 든다. 빈 벽으로 열려 소진됐어도 원격 카드가 처음 들어오면 풀린다(W7).
    */
-  canvasHasFitted: boolean;
+  viewSettledBoardIds: string[];
   /** TemplatePicker 모달 열림 상태 — Cmd+N / "+ 새 보드" 진입점이 공유. */
   templatePickerOpen: boolean;
   /**
@@ -610,11 +697,6 @@ interface WorkspaceState {
   navigateToBoard: (id: CurrentBoardId) => Promise<void>;
   createBoard: (name?: string) => Promise<string>;
   /**
-   * FEAT-onboarding-routes n4: "예제로 시작" — 예제 메모 3장이 든 새 보드를 만들고 이동한다.
-   * 첫 보드 고르기 화면(AC-5)에서 부른다.
-   */
-  createExampleBoard: (name?: string) => Promise<string>;
-  /**
    * FEAT-templates: 새 보드 생성 + 템플릿의 초기 카드 자동 배치 + 그 보드로 전환.
    * 빈 이름은 i18n 기본명("이름 없는 보드")으로 폴백.
    */
@@ -625,6 +707,11 @@ interface WorkspaceState {
     now?: Date,
   ) => Promise<string>;
   renameBoard: (id: string, name: string) => Promise<void>;
+  /**
+   * glass-surface: 벽 재질을 바꾼다. 보드 행과 보드 문서에 쓴다. 지금 재질과 같으면 아무것도
+   * 쓰지 않고, 모르는 보드·모르는 값은 무시한다. 카드·획 좌표는 건드리지 않는다.
+   */
+  setWallMaterial: (boardId: string, id: WallMaterialId) => Promise<void>;
   removeBoard: (id: string) => Promise<void>;
   /**
    * UI용 삭제 — 5초 동안 undo 가능. 메모는 boardId=null로 이미 보존된다(spec §8).
@@ -639,15 +726,29 @@ interface WorkspaceState {
   /* ─────────── FEAT-memo-table-view: 전체 메모 표 ─────────── */
   /** 캔버스 ↔ 표 전환. 표 진입 시 보드를 기억하고, 캔버스 복귀 시 복원한다(D1). */
   setView: (view: WorkspaceView) => void;
+  /** spec/simple-mode: 간편모드 켜기/끄기. */
+  setSimpleMode: (on: SimpleMode) => void;
+  toggleSimpleMode: () => void;
+  /** macOS 데스크톱 오버레이 모드 켜기/끄기. 켜면 간편모드도 함께 켠다. */
+  setDesktopMode: (on: boolean) => void;
   /** 표 진입 시점 보드로 복원(메모창 닫힘·캔버스 복귀). 없으면 no-op. */
   restoreTableReturn: () => Promise<void>;
   /** P2-4: 캔버스가 자리 잡았음을 표시 — 재마운트 시 최초 fit을 건너뛰게 한다. */
-  markCanvasFitted: () => void;
+  markViewSettled: (boardId: string) => void;
   /**
    * 표에서 메모로 점프(AC-6) — 메모가 속한 보드로 전환하고 그 카드를 화면 중앙에
    * 선택 상태로 놓은 뒤 캔버스 뷰로 돌아간다. 메모가 없으면 no-op.
    */
   openCardOnCanvas: (noteId: string) => Promise<void>;
+  /**
+   * 검색 결과로 날아가기(KS-5 T5) — 모든 벽 검색에서 고른 포스트잇의 벽으로 바꾸고
+   * 가운데로 옮긴 뒤 둘레를 반짝인다. 고르는 사이 지워진 메모면 아무것도 하지 않는다.
+   */
+  jumpToCardWithFlash: (noteId: string) => Promise<void>;
+  /** 반짝이는 중인 카드(D5). 1.2초 뒤 null. 선택은 그대로 남는다. */
+  flashCardId: string | null;
+  /** 반짝임 시작 시각(ms) — 같은 카드를 다시 골라도 애니메이션이 처음부터 돈다. */
+  flashStartedAt: number | null;
 
   addCardAt: (toolId: ToolId, x: number, y: number) => string;
   /**
@@ -662,6 +763,19 @@ interface WorkspaceState {
     /** ref가 없으면 빈 사진 카드 — 카드를 눌러 사진을 고른다(spec/card-faces.md). */
     opts?: { ref: string; mediaType?: string; naturalW?: number; naturalH?: number },
   ) => string;
+  /**
+   * 카드 복제(⌘C → ⌘V). source 카드마다 새 id로 (dx, dy)만큼 비켜 만들고 복제본을 고른다.
+   * 함 카드(kind "board")는 서브 보드를 둘이 가리키게 되므로 건너뛴다. 연결선은 복제하지 않는다.
+   * 소속 판은 복제본 자리로 다시 정한다. 만든 id 목록을 돌려준다.
+   */
+  duplicateCards: (source: readonly Card[], dx: number, dy: number) => string[];
+  /**
+   * moss/070: 지정 좌표에 인덱스 메모지(130×34 책갈피 색 메모)를 만들고 제목 입력 상태로 둔다.
+   * 새 카드 종류가 아니라 본문이 [[INDEX_CONTENT]]인 메모다(spec/card-faces.md 관례).
+   */
+  addIndexAt: (x: number, y: number) => string;
+  /** moss/070: 화면 가운데에 인덱스 메모지를 만든다(도크 클릭·글자 키 I). */
+  addIndexAtViewportCenter: (viewportSize?: { width: number; height: number }) => string;
   /** 화면 중앙의 world 좌표에 카드 생성 (단축키 진입). viewport 크기는 인자로 주입. */
   addCardAtViewportCenter: (
     toolId: ToolId,
@@ -680,7 +794,7 @@ interface WorkspaceState {
    */
   resizeCard: (
     id: string,
-    next: { width: number; height: number; x?: number; y?: number },
+    next: { width: number; height: number; x?: number; y?: number; fixHeight?: boolean },
   ) => void;
   /* ─────────── FEAT-sticky-redesign: 메모판(frame) ─────────── */
   /** 지정 좌표에 메모판(기본 320×220, 최소 240×160)을 만든다. n8 독이 부른다. */
@@ -703,14 +817,10 @@ interface WorkspaceState {
    * DB 반영은 판+멤버를 한 Dexie 트랜잭션으로 쓰는 그룹 쓰기를 각 카드 키로 디바운스 예약한다(동시성 §: 일부만 저장 금지).
    */
   moveFrame: (frameId: string, dx: number, dy: number) => void;
-  /** 판 리사이즈. 폭은 [[clampFrameWidth]], 높이는 [[FRAME_MIN_HEIGHT]]~[[CARD_MAX_HEIGHT]]로 클램프. */
+  /** 판 리사이즈. 폭은 [[clampFrameWidth]], 높이는 [[FRAME_MIN_HEIGHT]] 이상. 최대는 없다. */
   resizeFrame: (
     id: string,
-    /**
-     * baseWidth: 자유 판 상한 계산에 쓸 기준 폭. 핸들 드래그는 시작 폭을 넘긴다 —
-     * 드래그 중 바뀌는 현재 폭을 쓰면 좁혔다 넓힐 때 상한이 내려가 반대편 모서리가 튄다.
-     */
-    next: { width: number; height: number; x?: number; y?: number; baseWidth?: number },
+    next: { width: number; height: number; x?: number; y?: number },
   ) => void;
   /** 판 이름 변경. 1~40자, trim 후 빈 문자열이면 "새 메모판"으로 되돌린다. */
   renameFrame: (id: string, name: string) => void;
@@ -723,7 +833,6 @@ interface WorkspaceState {
     id: string,
     photo: { ref: string; mediaType: string; w: number; h: number },
   ) => void;
-  /** 판 배경을 비우고 파일을 지운다. 판 크기와 메모는 그대로다. */
   clearFrameBackground: (id: string) => void;
   /** 판을 지운다. 속한 메모는 제자리에 남고 frameId만 해제한다(메모 자체는 안 지운다). */
   deleteFrame: (id: string) => void;
@@ -736,12 +845,18 @@ interface WorkspaceState {
 
   /* ─────────── FEAT-text-tool: 평문 텍스트(textbox) ─────────── */
   /** textbox 글자 크기·색 변경. 지정한 항목만 갱신한다(AC-5). */
-  setTextStyle: (id: string, style: { textSize?: TextSize; color?: string }) => void;
+  /** textSize를 고르면 그 단계 px로, textSizePx를 주면 8~120으로 맞춰 저장한다. */
+  setTextStyle: (id: string, style: { textSize?: TextSize; textSizePx?: number; color?: string }) => void;
   /**
    * 메모(kind "text") 색을 바꾼다 (spec/memo-color.md). null이면 기본 노랑으로 되돌린다.
    * 메모가 아닌 카드와 이미 그 색인 메모는 건드리지 않는다.
    */
   setMemoColor: (ids: string[], color: MemoColor | null) => void;
+  /**
+   * 040: 고른 카드(2장 이상)를 한 변에 맞춘다. 기록 1단계 — ⌘Z 한 번에 모두 돌아간다.
+   * 판을 옮기면 고르지 않은 멤버도 같은 만큼 따라간다(moveSelectedBy와 같다).
+   */
+  alignSelected: (edge: AlignEdge) => void;
   /** 카드 기울기를 저장한다(도, ±10으로 자른다). 0이면 id 해시 각도로 돌아간다. 메모판은 기울이지 않는다. */
   setCardRotation: (id: string, deg: number) => void;
   /**
@@ -765,13 +880,6 @@ interface WorkspaceState {
    */
   snapCardId: string | null;
   clearSnapCard: () => void;
-  /**
-   * FEAT-text-tool AC-2: T 키 텍스트 배치 모드. 켜지면 캔버스 커서가 바뀌고
-   * 다음 캔버스 클릭에서 textbox를 만든 뒤 한 번만 풀린다(1회성).
-   */
-  textPlacementArmed: boolean;
-  armTextPlacement: () => void;
-  disarmTextPlacement: () => void;
   /**
    * FEAT-text-tool AC-6: 편집 종료 시 비어 있는 textbox를 휴지통 없이 즉시 삭제.
    * 휴지통·되돌리기를 우회한다(스펙 §2 "되돌리기 대상 아님").
@@ -817,34 +925,68 @@ interface WorkspaceState {
   setConnectionDraft: (draft: ConnectionDraft | null) => void;
 
   /**
-   * FEAT-markdown-memo-pen: 펜 모드 — 사이드바 펜 도구로 켜는 전역 그리기 모드.
-   * 켜지면 커서가 펜으로 바뀌고 메모 카드 위 드래그가 그리기가 된다.
-   * 카드 편집(editingId)과 상호배타 — 펜 모드 진입 시 편집을 닫는다.
+   * wall-marker n2: 손에 든 도구 — 내려놓음(null) · 마카 들림(색 하나) · 천 들림.
+   * 동시에 둘을 들 수 없다. 마카·천을 들면 글 편집(editingId)이 닫히고, 글 편집을 시작하면
+   * 든 것을 내려놓는다. 휴대폰 크기에서는 들 수 없다.
    */
-  penMode: boolean;
-  penTool: "pen" | "eraser";
-  penWidth: number;
+  heldTool: HeldTool;
+  /** 다음 획의 굵기 이름 — 패널에서 고른다. */
+  markerWidth: MarkerWidth;
+  /** 마지막으로 쓴 마카 색 — 마카를 안 들어도 태블릿 펜이 닿으면 이 색으로 그린다(D5=A). */
+  lastMarkerColor: MarkerColor;
   /**
-   * FEAT-pen-drawing-engine D3: 펜 모드 그리기 undo/redo 스냅샷.
-   * 전역 cross-card 스택 — "내 마지막 획"을 카드 불문 되돌린다. 각 항목은 변경
-   * "직전"의 overlay 값. 펜 모드 종료 시 비운다(undo는 현재 펜 세션 한정).
+   * 마카 되돌리기 기록(D9=A) — 벽 획과 포스트잇 획을 한 줄로 쌓는다. 보드를 떠나면 비운다.
+   * 되돌리기(⌘Z)는 마카나 천을 든 동안만 이 기록을 돌린다.
    */
+  markerUndoStack: MarkerHistoryEntry[];
+  markerRedoStack: MarkerHistoryEntry[];
+  penMode: boolean;
   penUndoStack: { cardId: string; overlay: string }[];
   penRedoStack: { cardId: string; overlay: string }[];
-  /** 마지막으로 그린 카드 — Cmd+Backspace(전체지움) 대상. */
   lastPenCardId: string | null;
+  penTool: string;
+  penWidth: number;
+  canvasHasFitted: boolean;
   setPenMode: (on: boolean) => void;
   togglePenMode: () => void;
-  setPenTool: (tool: "pen" | "eraser") => void;
+  setPenTool: (tool: string) => void;
   setPenWidth: (width: number) => void;
-  /** overlay(손글씨) 레이어만 갱신 — content는 건드리지 않는다. 디바운스 영속. */
-  setOverlay: (id: string, overlay: string) => void;
-  /** 펜 모드 그리기 되돌리기 — 직전 overlay 스냅샷 복원(전역 cross-card). */
   penUndo: () => void;
-  /** 펜 모드 그리기 다시하기. */
   penRedo: () => void;
-  /** 마지막으로 그린 카드의 overlay 전체 지움(되돌리기 가능). */
   penClear: () => void;
+  markCanvasFitted: () => void;
+  /** 마카를 집는다(들고 있던 것은 내려놓인다). 휴대폰이면 아무 일도 없다. */
+  holdMarker: (color: MarkerColor) => void;
+  /** 천을 집는다. 휴대폰이면 아무 일도 없다. */
+  holdCloth: () => void;
+  /** 들고 있는 것을 내려놓는다. */
+  releaseTool: () => void;
+  setMarkerWidth: (width: MarkerWidth) => void;
+  /** 내가 한 마카 동작 하나를 기록에 쌓는다. 다시하기 기록은 무효가 된다. */
+  recordMarkerEdit: (entry: MarkerHistoryEntry) => void;
+  /** 마카 기록 되돌리기 — 가장 최근 동작을 거꾸로 돌린다. */
+  markerUndo: () => void;
+  /** 마카 기록 다시하기. */
+  markerRedo: () => void;
+  /** overlay(손글씨) 레이어만 갱신 — content는 건드리지 않는다. 디바운스 영속. 기록에 쌓는다. */
+  setOverlay: (id: string, overlay: string) => void;
+
+  /**
+   * wall-marker n1: 벽 획을 하나 더한다. 화면에 바로 올리고, 문서에 즉시 쓰고, Dexie 미러는
+   * 디바운스로 쓴다. 저장이 실패해도 화면의 획은 지우지 않는다. 점이 없으면 null.
+   */
+  addWallStroke: (input: NewWallStroke) => WallStroke | null;
+  /** wall-marker n1: 벽 획을 지운다(모르는 id는 건너뛴다). */
+  removeWallStrokes: (ids: string[]) => void;
+  /**
+   * wall-marker n1: 지우개 쪼개기 — 원본을 지우고 조각을 더한다. 한 트랜잭션이라 다른 기기에
+   * 반만 보이지 않는다. 더해진 획을 돌려준다.
+   */
+  replaceWallStrokes: (removeIds: string[], add: NewWallStroke[]) => WallStroke[];
+  /** wall-marker n1: 고른 벽 획을 평행 이동한다(보드 단위). 그 사이 지워진 획은 되살리지 않는다. */
+  moveWallStrokes: (ids: string[], dx: number, dy: number) => void;
+  /** wall-marker n6: 벽 획 묶음을 바꾼다. 빈 배열이면 푼다. 중복·없는 id는 거른다. */
+  selectWallStrokes: (ids: string[]) => void;
 
   /** `deleteConfirmed`: D9 확인을 이미 받았다(내부 재호출용). */
   remove: (id: string, opts?: { deleteConfirmed?: boolean }) => void;
@@ -1085,7 +1227,7 @@ export function widthForKind(kind: CardKind): number {
       return FRAME_DEFAULT_WIDTH;
     // FEAT-text-tool: 자동 폭 시작 폭 — 내용이 없을 때의 최소 자리.
     case "textbox":
-      return TEXTBOX_DEFAULT_WIDTH;
+      return TEXTBOX_NEW_WIDTH;
     // FEAT-photo-card: 새 사진 카드 폭(spec 성공 기준 3). 높이는 원본 비율로 계산.
     case "photo":
       return PHOTO_DEFAULT_WIDTH;
@@ -1113,6 +1255,10 @@ function viewportCenterScreenPoint(viewportSize?: { width: number; height: numbe
 
 /** n10 브라우저 결함4: 화면 중앙 생성이 겹칠 때 비켜 쌓는 간격(px) — spec §4 드롭 규칙과 동일값. */
 const CENTER_STACK_OFFSET_PX = 24;
+
+/** 검색으로 날아간 포스트잇이 반짝이는 시간(KS-5 D5). CSS 애니메이션 길이와 같다. */
+export const FLASH_DURATION_MS = 1200;
+let flashTimer: ReturnType<typeof setTimeout> | null = null;
 
 function rectsOverlapWorld(
   ax: number,
@@ -1187,52 +1333,6 @@ function visibleWorldRect(
   return { x: -v.x / v.scale, y: -v.y / v.scale, width: (sx * 2) / v.scale, height: (sy * 2) / v.scale };
 }
 
-const SEED_CARDS: Card[] = [
-  {
-    id: "seed-todo",
-    kind: "text",
-    x: 320,
-    y: 140,
-    width: 460,
-    height: 460,
-    content: "- [ ] 첫구매 전환",
-  },
-  {
-    // FEAT-sticky-redesign n10: 메모는 한 종류(text) — 옛 image 시드를 유지하지 않는다.
-    id: "seed-preview",
-    kind: "text",
-    x: 320,
-    y: 500,
-    width: 130,
-    height: 130,
-    content: "",
-  },
-  {
-    id: "seed-empty",
-    kind: "text",
-    x: 380,
-    y: 620,
-    width: 280,
-    height: 280,
-    content: "",
-  },
-];
-
-/** 예제 시드 카드 id — 시스템 보드에 자동 주입된 "예제"일 뿐 사용자 콘텐츠가 아니다. */
-const SEED_CARD_IDS = new Set(SEED_CARDS.map((c) => c.id));
-
-/**
- * FEAT-onboarding-routes n4 — 첫 보드 고르기 화면을 띄울지 (AC-5·AC-7).
- *
- * 사용자 보드가 하나도 없고, 시스템 보드에 사용자가 만든 카드가 없을 때만 true다.
- * 즉 방금 로그인한 새 사용자(시스템 보드에는 자동 주입된 예제 메모 3장뿐)에는
- * 뜨고, 예전부터 시스템 보드에 메모를 쌓아 둔 기존 사용자에는 뜨지 않는다(AC-7).
- */
-export function needsFirstBoard(boards: Board[], cards: Card[]): boolean {
-  if (boards.some((b) => !b.isSystem)) return false;
-  return cards.every((c) => SEED_CARD_IDS.has(c.id));
-}
-
 let counter = 1;
 const nextId = () => `c-${Date.now().toString(36)}-${counter++}`;
 let connCounter = 1;
@@ -1255,6 +1355,23 @@ export function encodeSubcanvas(boardRef: string): string {
   return JSON.stringify({ [SUBCANVAS_MARKER]: true, boardRef });
 }
 
+/**
+ * 함 카드 content에서 가리키는 보드 id를 복원한다. 마커가 없거나 손상됐거나 boardRef가 비면
+ * undefined — 렌더는 빈 함으로, 공유는 "옮길 파일함 없음"으로 읽는다. 인코딩(`encodeSubcanvas`)의
+ * 짝이라 함 카드 형식을 읽는 곳은 모두 이것을 쓴다.
+ */
+export function decodeSubcanvasRef(content: string): string | undefined {
+  try {
+    const parsed = JSON.parse(content) as {
+      [SUBCANVAS_MARKER]?: boolean;
+      boardRef?: string;
+    };
+    return parsed[SUBCANVAS_MARKER] ? parsed.boardRef || undefined : undefined;
+  } catch {
+    return undefined; // 손상된 content
+  }
+}
+
 function encodeCardContent(card: Card): string {
   if (card.kind === "board") {
     return JSON.stringify({
@@ -1268,16 +1385,7 @@ function encodeCardContent(card: Card): string {
 function decodeNoteToCard(note: Note): Card {
   // FEAT-subcanvas: 함 카드 — content JSON에서 boardRef 복원. migration 경로 전에 처리.
   if (note.kind === "board") {
-    let boardRef: string | undefined;
-    try {
-      const parsed = JSON.parse(note.content) as {
-        [SUBCANVAS_MARKER]?: boolean;
-        boardRef?: string;
-      };
-      if (parsed[SUBCANVAS_MARKER]) boardRef = parsed.boardRef || undefined;
-    } catch {
-      /* 손상된 content — boardRef 없음(렌더 시 빈 함으로 표시) */
-    }
+    const boardRef = decodeSubcanvasRef(note.content);
     return {
       id: note.id,
       kind: "board",
@@ -1328,14 +1436,17 @@ function decodeNoteToCard(note: Note): Card {
     x: note.x,
     y: note.y,
     width: note.width,
-    // 메모(text)는 항상 정사각형 — 옛 데이터의 직사각 height와 높이 없는 행(납작 메모)을
-    // width로 정규화한다.
-    height: kind === "text" ? note.width : note.height,
+    // 메모(text)는 정사각형 — 옛 데이터의 직사각 height와 높이 없는 행(납작 메모)을
+    // width로 정규화한다. 손잡이로 높이를 정한 메모(fixedHeight)만 저장된 높이를 쓴다.
+    height: kind === "text" && !(note.fixedHeight && note.height !== undefined) ? note.width : note.height,
     content,
     // FEAT-text-tool: textbox 색·크기·폭 모드. 다른 kind는 이 칸을 쓰지 않는다.
     color: note.color,
     textSize: note.textSize,
+    textSizePx: note.textSizePx,
+    minHeight: note.minHeight,
     autoWidth: note.autoWidth,
+    fixedHeight: note.fixedHeight,
     attachmentRef: note.attachmentRef,
     mediaType: note.mediaType,
     overlay: note.overlay,
@@ -1373,6 +1484,40 @@ export function pruneEmptyTextboxes(cards: Card[]): {
     return true;
   });
   return { cards: kept, removedIds };
+}
+
+/** 040: 정렬 막대의 네 변. 가운데 맞춤과 간격 고르기는 범위 밖이다. */
+export type AlignEdge = "left" | "right" | "top" | "bottom";
+
+/** 정렬에 쓰는 카드 높이. 미측정이면 판 소속 판정과 같은 근사값. */
+export function alignHeight(card: Card): number {
+  return card.height ?? FRAME_MEMBERSHIP_DEFAULT_HEIGHT;
+}
+
+/**
+ * 040: 카드들을 한 변에 맞춘 새 좌표. 왼쪽은 가장 왼쪽 x, 오른쪽은 가장 오른쪽 끝,
+ * 위는 가장 위 y, 아래는 가장 아래 끝에 맞춘다. 다른 축은 그대로 둔다. 2장 미만이면 그대로.
+ */
+export function alignCards(cards: Card[], edge: AlignEdge): Card[] {
+  if (cards.length < 2) return cards;
+  switch (edge) {
+    case "left": {
+      const x = Math.min(...cards.map((c) => c.x));
+      return cards.map((c) => (c.x === x ? c : { ...c, x }));
+    }
+    case "right": {
+      const r = Math.max(...cards.map((c) => c.x + c.width));
+      return cards.map((c) => (c.x + c.width === r ? c : { ...c, x: r - c.width }));
+    }
+    case "top": {
+      const y = Math.min(...cards.map((c) => c.y));
+      return cards.map((c) => (c.y === y ? c : { ...c, y }));
+    }
+    case "bottom": {
+      const b = Math.max(...cards.map((c) => c.y + alignHeight(c)));
+      return cards.map((c) => (c.y + alignHeight(c) === b ? c : { ...c, y: b - alignHeight(c) }));
+    }
+  }
 }
 
 /** 카드의 중심점(world 좌표). height 미지정이면 보수적 기본값으로 근사. */
@@ -1490,7 +1635,10 @@ function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
     // mergeNote 스프레드가 기존 값을 지우므로 정의된 항목만 싣는다.
     ...(card.color !== undefined ? { color: card.color } : {}),
     ...(card.textSize !== undefined ? { textSize: card.textSize } : {}),
+    ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
+    ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
+    ...(card.fixedHeight !== undefined ? { fixedHeight: card.fixedHeight } : {}),
     attachmentRef: card.attachmentRef,
     mediaType: card.mediaType,
     overlay: card.overlay,
@@ -1594,7 +1742,10 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
     // FEAT-text-tool: textbox 색·크기·폭 모드도 공유 필드다. 없으면 싣지 않는다.
     ...(card.color !== undefined ? { color: card.color } : {}),
     ...(card.textSize !== undefined ? { textSize: card.textSize } : {}),
+    ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
+    ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
+    ...(card.fixedHeight !== undefined ? { fixedHeight: card.fixedHeight } : {}),
     attachmentRef: card.attachmentRef,
     mediaType: card.mediaType,
     overlay: card.overlay,
@@ -1607,15 +1758,16 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
   };
 }
 
-/** 활성 보드 문서가 있으면 그 안에서 fn을 실행한다(없으면 no-op). */
+/** 활성 보드 문서가 있으면 그 안에서 fn을 실행하고 true를 돌려준다(없으면 no-op, false). */
 function withActiveDoc(
   boardId: string | null,
   fn: (doc: Y.Doc) => void,
-): void {
-  if (!isActiveBoard(boardId)) return;
+): boolean {
+  if (!isActiveBoard(boardId)) return false;
   const doc = getActiveBoardDoc()?.doc;
-  if (!doc) return;
+  if (!doc) return false;
   fn(doc);
+  return true;
 }
 
 /** n23 P2-11: 마지막으로 문서에 쓴 공유 필드 스냅샷. 로컬이 실제로 바꾼 필드만
@@ -2171,7 +2323,20 @@ function bindActiveDocReflection(doc: Y.Doc, storageBoardId: string | null): voi
         notifyNoteChanges();
       }, storageBoardId);
     }
-    if (dirty) useWorkspace.setState({ cards: nextCards });
+    if (dirty) {
+      // W7: 빈 벽으로 열려 최초 fit이 소진됐는데 원격에서 처음 카드가 들어왔다 — 이 벽의 판정을
+      // 풀어 Canvas가 한 번 fit하게 한다(카드가 화면 밖이면 빈 벽처럼 보인다). 로컬 첫 생성은
+      // 이 경로가 아니라(원격 반영만 온다) 카드가 튀지 않는다.
+      const firstRemoteCards = state.cards.length === 0 && nextCards.length > 0;
+      useWorkspace.setState({
+        cards: nextCards,
+        ...(firstRemoteCards && storageBoardId
+          ? {
+              viewSettledBoardIds: state.viewSettledBoardIds.filter((b) => b !== storageBoardId),
+            }
+          : {}),
+      });
+    }
     if (appeared.length > 0) {
       // n5: 보드에 다시 나타난 메모는 휴지통에 없다(되돌리기·다시 실행·원격 모두). 미러 행을
       // 바로 써서 휴지통 살리기의 반대편 미러 확인이 0.3초를 기다리지 않게 한다.
@@ -2200,7 +2365,12 @@ function bindActiveDocReflection(doc: Y.Doc, storageBoardId: string | null): voi
     void (async () => {
       const storage = useStorage.getState();
       if (!storage.initialized) return;
-      await storage.saveBoard({ id: storageBoardId, name: board.name });
+      // 벽 재질은 문서에 값이 있을 때만 미러한다 — 값 없는 문서가 로컬 값을 지우지 않게.
+      await storage.saveBoard({
+        id: storageBoardId,
+        name: board.name,
+        ...(typeof board.wallMaterial === "string" ? { wallMaterial: board.wallMaterial } : {}),
+      });
       const boards = await storage.loadBoards();
       useWorkspace.setState({ boards });
     })();
@@ -2295,6 +2465,45 @@ function bindActiveDocReflection(doc: Y.Doc, storageBoardId: string | null): voi
   };
   connectionsMap(doc).observeDeep(reflectConnections);
 
+  // wall-marker n1: 다른 사람·다른 탭이 그은/옮긴/지운 벽 획을 화면과 미러에 반영한다.
+  // 바뀐 획 id만 읽는다 — 문서에서 사라진 획은 화면에서도 지운다(지운 쪽이 이긴다).
+  const docBoardId = storageBoardId ?? SYSTEM_BOARD_ID;
+  const reflectStrokes = (
+    events: Y.YEvent<Y.AbstractType<unknown>>[],
+    transaction: Y.Transaction,
+  ): void => {
+    if (!isRemoteTransaction(transaction)) return;
+    if (!isActiveBoard(storageBoardId)) return;
+    const changed = new Set<string>();
+    for (const ev of events) {
+      if (ev.path.length >= 1) changed.add(String(ev.path[0]));
+      else for (const key of (ev as Y.YMapEvent<unknown>).keysChanged) changed.add(key);
+    }
+    if (changed.size === 0) return;
+    const put: WallStroke[] = [];
+    const remove: string[] = [];
+    for (const id of changed) {
+      const stroke = readStroke(doc, id);
+      // 보드는 이 문서의 것이다 — 원격이 적어 보낸 boardId를 믿지 않는다.
+      if (stroke) put.push({ ...stroke, boardId: docBoardId });
+      else remove.push(id);
+    }
+    const byId = new Map(put.map((x) => [x.id, x]));
+    const gone = new Set(remove);
+    const current = useWorkspace.getState().wallStrokes;
+    const next: WallStroke[] = [];
+    const seen = new Set<string>();
+    for (const x of current) {
+      if (gone.has(x.id)) continue;
+      next.push(byId.get(x.id) ?? x);
+      seen.add(x.id);
+    }
+    for (const x of put) if (!seen.has(x.id)) next.push(x);
+    next.sort(compareStrokeOrder);
+    useWorkspace.setState({ wallStrokes: next });
+  };
+  strokesMap(doc).observeDeep(reflectStrokes);
+
   // W4-2·W4-3: 다른 기기·되돌리기 트랜잭션 직전 문서 값을 읽어 둔다(PreTransaction).
   // 다른 탭 변경은 휴지통을 안 만져 읽지 않는다.
   const capturePre = (transaction: Y.Transaction): void => {
@@ -2309,6 +2518,7 @@ function bindActiveDocReflection(doc: Y.Doc, storageBoardId: string | null): voi
   doc.on("beforeTransaction", capturePre);
 
   unbindDocReflection = () => {
+    strokesMap(doc).unobserveDeep(reflectStrokes);
     doc.off("beforeTransaction", capturePre);
     notesMap(doc).unobserveDeep(reflect);
     metaMap(doc).unobserve(reflectMeta);
@@ -2653,6 +2863,155 @@ export function __resetBoardNavigatorForTest(): void {
   boardNavigator = null;
 }
 
+/* ─────────── wall-marker n1: 벽 획 영속 ───────────
+ *
+ * 원본은 보드 Y.Doc의 `strokes` 맵 하나다(획 하나 = 한 항목). 화면(`wallStrokes`)은 문서에 쓴
+ * 뒤에만 바뀐다 — 문서가 안 써졌는데 화면만 바뀌어 "보이는데 저장 안 된" 획이 생기지 않게.
+ * (예전에는 Dexie `strokes` 미러를 따로 두었으나 두 저장소를 맞추는 틈에서 결함이 나 걷어 냈다.)
+ */
+
+/** 활성 문서의 벽 획. 활성 보드가 아니면 비어 있다. */
+function loadBoardStrokes(storageBid: string | null): WallStroke[] {
+  const doc = getActiveBoardDoc()?.doc;
+  if (!doc || !isActiveBoard(storageBid)) return [];
+  // 보드는 이 문서의 것이다 — 문서에 적힌 boardId(원격이 쓴 값)를 믿지 않는다.
+  const boardId = storageBid ?? SYSTEM_BOARD_ID;
+  return readStrokes(doc).map((x) => (x.boardId === boardId ? x : { ...x, boardId }));
+}
+
+function newStrokeId(): string {
+  return `s-${newBoardId()}`;
+}
+
+/**
+ * 벽 획의 생성 시각. 같은 밀리초에 만든 획도 그린 순서가 남도록 세션 안에서 항상 늘어난다 —
+ * 정렬 키(createdAt)가 쌓임 순서이기 때문이다.
+ */
+let lastStrokeStamp = 0;
+function nextStrokeStamp(): number {
+  lastStrokeStamp = Math.max(Date.now(), lastStrokeStamp + 1);
+  return lastStrokeStamp;
+}
+
+/** 벽 획을 지금 쓸 수 있나 — 이 보드의 문서가 활성이고 입력이 막혀 있지 않다. */
+function wallWritable(get: WsGet): boolean {
+  return !isWallInputBlocked() && isActiveBoard(get().currentBoardId);
+}
+
+/**
+ * 벽 획 변경의 단일 통로 — 문서 → 화면 순이다. 문서에 실제로 써졌을 때만 화면을 바꾼다:
+ * 보드 전환 중이거나 입력이 막혀 있으면 아무것도 바꾸지 않고 false를 돌려준다(반쪽 상태 없음).
+ * `update`는 이미 있는 획만 문서에 쓴다(옮기기가 그 사이 지워진 획을 되살리지 않게).
+ */
+function commitWallStrokes(
+  set: WsSet,
+  get: WsGet,
+  changes: { put?: WallStroke[]; update?: WallStroke[]; remove?: string[] },
+): boolean {
+  if (isWallInputBlocked()) return false;
+  const boardId = get().currentBoardId;
+  const written = withActiveDoc(boardId, (doc) => applyStrokeChanges(doc, changes));
+  if (!written) return false;
+  const replaceById = new Map<string, WallStroke>();
+  for (const x of changes.put ?? []) replaceById.set(x.id, x);
+  for (const x of changes.update ?? []) replaceById.set(x.id, x);
+  const gone = new Set(changes.remove ?? []);
+  set((s) => {
+    const seen = new Set<string>();
+    const next: WallStroke[] = [];
+    for (const x of s.wallStrokes) {
+      if (gone.has(x.id)) continue;
+      next.push(replaceById.get(x.id) ?? x);
+      seen.add(x.id);
+    }
+    // update는 화면에 이미 있는 획만 바꾼다. put은 새 획을 뒤에 쌓는다.
+    for (const x of changes.put ?? []) if (!seen.has(x.id)) next.push(x);
+    // 조각·복원 획은 원본 createdAt을 이어받아 뒤에 붙인 것이 "오래된" 획일 수 있다 — 쌓임 순서를 지킨다.
+    for (let i = 1; i < next.length; i++) {
+      if (compareStrokeOrder(next[i - 1], next[i]) > 0) {
+        next.sort(compareStrokeOrder);
+        break;
+      }
+    }
+    return { wallStrokes: next };
+  });
+  return true;
+}
+
+/**
+ * 포스트잇 한 장의 overlay만 바꾸고 디바운스 영속한다. 기록에는 쌓지 않는다 —
+ * 호출부(setOverlay·되돌리기)가 기록 여부를 정한다. 카드가 없으면 false.
+ */
+function writeCardOverlay(set: WsSet, get: WsGet, id: string, overlay: string): boolean {
+  let updated: Card | undefined;
+  set((s) => ({
+    cards: s.cards.map((c) => {
+      if (c.id !== id) return c;
+      updated = { ...c, overlay };
+      return updated;
+    }),
+  }));
+  if (!updated) return false;
+  persistCardDebounced(updated, get().currentBoardId);
+  return true;
+}
+
+/** 기록 한 항목을 앞(redo)이나 뒤(undo)로 돌린다. 이미 사라진 포스트잇 항목은 건너뛴다. */
+function applyMarkerEntry(
+  get: WsGet,
+  set: WsSet,
+  entry: MarkerHistoryEntry,
+  dir: "undo" | "redo",
+): boolean {
+  if (entry.kind === "sticky") {
+    // 지금 overlay에서 이 동작의 획만 빼거나 되살린다 — 그 사이 남이 그은 획은 그대로 둔다(W6).
+    const card = get().cards.find((c) => c.id === entry.noteId);
+    if (!card) return false;
+    const current = card.overlay ?? "";
+    const next =
+      dir === "undo" ? undoStickyEdit(current, entry) : redoStickyEdit(current, entry);
+    return writeCardOverlay(set, get, entry.noteId, next);
+  }
+  const drop = dir === "undo" ? entry.after : entry.before;
+  const bring = dir === "undo" ? entry.before : entry.after;
+  get().replaceWallStrokes(
+    drop.map((x) => x.id),
+    bring.map((x) => ({
+      id: x.id,
+      points: x.points,
+      color: x.color,
+      width: x.width,
+      // 복원된 획은 원래 쌓임 자리로 돌아온다.
+      createdAt: x.createdAt,
+    })),
+  );
+  return true;
+}
+
+function applyMarkerHistory(set: WsSet, get: WsGet, dir: "undo" | "redo"): void {
+  const source = dir === "undo" ? [...get().markerUndoStack] : [...get().markerRedoStack];
+  while (source.length > 0) {
+    // 벽 획 항목은 문서에 쓸 수 있을 때만 돌린다 — 보드 전환 중·첫 벽 공유 이동 중에는 항목을 그대로 둔다.
+    if (source[source.length - 1].kind === "wall" && !wallWritable(get)) return;
+    const entry = source.pop()!;
+    if (!applyMarkerEntry(get, set, entry, dir)) continue;
+    set((s) =>
+      dir === "undo"
+        ? {
+            markerUndoStack: source,
+            markerRedoStack: [...s.markerRedoStack, entry].slice(-MARKER_HISTORY_LIMIT),
+          }
+        : {
+            markerRedoStack: source,
+            markerUndoStack: [...s.markerUndoStack, entry].slice(-MARKER_HISTORY_LIMIT),
+          },
+    );
+    return;
+  }
+  // 되돌릴 수 있는 항목이 하나도 없었다 — 사라진 포스트잇 항목만 털어 낸다.
+  set(dir === "undo" ? { markerUndoStack: [] } : { markerRedoStack: [] });
+}
+
 /**
  * FEAT-connectors: 현재 보드 카드에 닿은 active 연결만 골라 온다. loadConnections는
  * 한쪽 끝만 닿아도 돌려주므로, 보드 밖 카드가 낀 연결은 화면에 못 그린다 —
@@ -2681,15 +3040,23 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   expandedCardId: null,
   expandedCardMode: null,
   connections: [],
+  wallStrokes: [],
+  selectedWallStrokeIds: [],
   selectedConnectionId: null,
   hoveredCardId: null,
   connectionDraft: null,
+  heldTool: null,
+  markerWidth: DEFAULT_MARKER_WIDTH,
+  lastMarkerColor: DEFAULT_MARKER_COLOR,
+  markerUndoStack: [],
+  markerRedoStack: [],
   penMode: false,
-  penTool: "pen",
-  penWidth: PEN_DEFAULT_WIDTH,
   penUndoStack: [],
   penRedoStack: [],
   lastPenCardId: null,
+  penTool: "pen",
+  penWidth: 2,
+  canvasHasFitted: false,
   viewport: { x: 0, y: 0, scale: 1 },
   pendingAIGate: null,
   lastToolId: "text",
@@ -2700,9 +3067,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   boardTransitioning: false,
   migrationPending: false,
   bootstrapComplete: false,
+  bootstrapFailed: false,
   view: "canvas",
+  simpleMode: false,
+  desktopMode: false,
   tableReturnBoardId: null,
-  canvasHasFitted: false,
+  viewSettledBoardIds: [],
   templatePickerOpen: false,
   pendingBoardUndo: null,
   deleteDialogBoardId: null,
@@ -2720,6 +3090,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   // FEAT-memo-fulltext-search (W4): 검색 상태 초기값 — 비활성.
   memoSearchQuery: "",
   memoSearchMatchIds: [],
+  flashCardId: null,
+  flashStartedAt: null,
   // FEAT-trash: 휴지통 패널 닫힘·빈 상태.
   trashOpen: false,
   trashCount: 0,
@@ -2731,7 +3103,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setTemplatePickerOpen: (open) => set({ templatePickerOpen: open }),
   openDeleteDialog: (boardId) => set({ deleteDialogBoardId: boardId }),
   requestRenameBoard: async (boardId) => {
-    if (boardId === SYSTEM_BOARD_ID) return;
     await get().navigateToBoard(boardId);
     set({ pendingRenameBoardId: boardId });
   },
@@ -2746,30 +3117,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // n23 P1-6: 재로드는 지금 보고 있는 보드를 재활성화한다. activateBoard(null)로
     // 되돌리면 currentBoardId와 activeKey가 어긋나 이후 편집이 시스템 문서로 샌다.
     const storageBid = get().currentBoardId;
-    const activeDoc = await activateBoard(storageBid);
-
-    if (
-      storageBid === SYSTEM_BOARD_ID &&
-      readNotes(activeDoc.doc).length === 0 &&
-      !storage.settings?.installPromptShown &&
-      // 작업 4: 이전이 아직 백그라운드면 시스템 문서가 비어 보일 수 있다 — 시드를
-      // 끼워 넣으면 이전이 끝난 뒤 실제 메모와 섞인다. 이전 완료 뒤에만 시드한다.
-      !get().migrationPending
-    ) {
-      // 첫 실행 — 디자인 시드를 문서·미러에 함께 영속하고 마킹.
-      const seeds = SEED_CARDS.map((c) => ({
-        ...c,
-        height: memoHeight(c.kind, c.width, c.height),
-      }));
-      // cmd-z-undo n3: 시드는 기록 안 하는 origin — 열자마자 cmd+z가 시드를 지우지 않게.
-      await Promise.all(
-        seeds.map((card) => persistCard(card, SYSTEM_BOARD_ID, { origin: UNTRACKED_ORIGIN })),
-      );
-      await storage.updateSettings({ installPromptShown: true });
-      set({ cards: seeds, boards, connections: [] });
-      openBoardHistory(storageBid);
-      return;
-    }
+    await activateBoard(storageBid);
 
     // FEAT-text-tool: 빈 textbox는 불러올 때 지운다. 원본 문서와 미러 모두에서.
     const pruned = pruneEmptyTextboxes(await loadBoardCards(storageBid));
@@ -2778,7 +3126,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const cards = pruned.cards;
     const connections = await loadBoardConnections(cards.map((c) => c.id));
-    set({ cards, boards, connections, selectedConnectionId: null });
+    const wallStrokes = loadBoardStrokes(storageBid);
+    set({
+      cards,
+      boards,
+      connections,
+      wallStrokes,
+      selectedWallStrokeIds: [],
+      selectedConnectionId: null,
+    });
     openBoardHistory(storageBid);
     void get().refreshSubcanvasCounts();
     void get().refreshTrashCount();
@@ -2836,9 +3192,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const cards = pruned.cards;
     const connections = await loadBoardConnections(cards.map((c) => c.id));
-    // 로딩 중에 다른 보드 전환이 시작됐으면 이 결과는 버린다. 늦게 끝난 옛 전환이
-    // 나중 보드를 덮어쓰면 그 사이 새 보드에 만든 카드가 엉뚱한 보드로 간다.
     if (seq !== boardLoadSeq) return;
+    const wallStrokes = loadBoardStrokes(storageBid);
 
     // 3-1) 보드 메타도 문서가 원본 — 목록의 이 보드 이름을 문서 값으로 맞춘다.
     if (storageBid !== null) {
@@ -2846,6 +3201,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (typeof meta.name === "string") {
         set((s) => ({
           boards: s.boards.map((b) => (b.id === id ? { ...b, name: meta.name } : b)),
+        }));
+      }
+      // glass-surface: 벽 재질도 문서 값이 원본 — 첫 렌더부터 저장된 재질로 그리게 맞춘다.
+      if (typeof meta.wallMaterial === "string") {
+        set((s) => ({
+          boards: s.boards.map((b) =>
+            b.id === id ? { ...b, wallMaterial: meta.wallMaterial } : b,
+          ),
         }));
       }
     }
@@ -2861,14 +3224,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({
       cards,
       connections,
+      wallStrokes,
+      selectedWallStrokeIds: [],
       selectedIds: [],
       selectedConnectionId: null,
       editingId: null,
       expandedCardId: null,
+      markerUndoStack: [],
+      markerRedoStack: [],
       expandedCardMode: null,
       currentBoardId: id,
       lastNonSystemBoardId: lastNonSystem,
-      viewport: restored,
+      viewport: get().desktopMode ? { x: 0, y: 0, scale: 1 } : restored,
     });
     // cmd-z-undo n3: 새 보드 기록은 불러오기·정리가 끝나고 스토어를 바꾼 뒤 만든다.
     openBoardHistory(storageBid);
@@ -2923,6 +3290,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   createExampleBoard: async (name = "") => {
+    const SEED_CARDS: Card[] = [
+      { id: "seed-todo", kind: "text", x: 320, y: 140, width: 460, height: 460, content: "- [ ] 첫구매 전환" },
+      { id: "seed-preview", kind: "text", x: 320, y: 500, width: 130, height: 130, content: "" },
+      { id: "seed-empty", kind: "text", x: 380, y: 620, width: 280, height: 280, content: "" },
+    ];
     // n23 재심사 2R-1: 이전 중 새 보드 생성 차단 — createBoard와 같은 가드.
     if (get().migrationPending) return get().currentBoardId;
     if (!(await serverStoreAllowsNewBoard())) return get().currentBoardId;
@@ -3018,13 +3390,32 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   renameBoard: async (id, name) => {
-    if (id === SYSTEM_BOARD_ID) {
-      throw new Error("시스템 보드는 이름을 변경할 수 없습니다.");
-    }
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
-    await storage.saveBoard({ id, name });
+    // 첫 벽(시스템 보드)도 이름을 바꿀 수 있다. 행이 없어 새로 만들어지더라도
+    // 시스템 보드로 남도록 isSystem을 함께 적는다(삭제 가드가 이 플래그를 본다).
+    await storage.saveBoard(
+      id === SYSTEM_BOARD_ID ? { id, name, isSystem: true } : { id, name },
+    );
     await writeBoardToDoc(id);
+    const boards = await storage.loadBoards();
+    set({ boards });
+  },
+
+  setWallMaterial: async (boardId, id) => {
+    if (!isWallMaterialId(id)) return;
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    const prev = (await storage.loadBoards()).find((b) => b.id === boardId);
+    // 행이 없는 보드에 재질만 든 유령 행을 만들지 않는다. 첫 벽만 행이 없어도 만든다.
+    if (!prev && boardId !== SYSTEM_BOARD_ID) return;
+    if (wallMaterialFor(prev?.wallMaterial).id === id) return;
+    await storage.saveBoard(
+      boardId === SYSTEM_BOARD_ID
+        ? { id: boardId, wallMaterial: id, isSystem: true }
+        : { id: boardId, wallMaterial: id },
+    );
+    await writeBoardToDoc(boardId);
     const boards = await storage.loadBoards();
     set({ boards });
   },
@@ -3067,6 +3458,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       .primaryKeys();
     const board = await db.boards.get(id);
     if (!board) return; // 이미 삭제된 보드 — no-op
+    // 벽 획은 보드 문서에 있고 보드를 지워도 문서는 그대로다 — 되살리면 다시 열 때 같은 획이 보인다.
 
     // remote-mcp D9: 다른 멤버가 있으면 먼저 묻는다. 거절하면 지우지 않는다.
     if (!(await confirmBoardDeletion([board]))) return;
@@ -3149,14 +3541,24 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  setSimpleMode: (on) => set({ simpleMode: on }),
+  toggleSimpleMode: () => set((s) => ({ simpleMode: !s.simpleMode })),
+  setDesktopMode: (on) =>
+    set((s) => ({
+      desktopMode: on,
+      simpleMode: on ? true : s.simpleMode,
+      ...(on ? { viewport: { x: 0, y: 0, scale: 1 } } : {}),
+    })),
+
   setView: (view) => {
     if (view === "table") {
       // 표 진입 시점의 보드를 기억한다(D1). 이미 표면(=행 클릭으로 보드가 바뀐
       // 상태) 덮어쓰지 않는다.
+      // spec/simple-mode AC-7: 표는 화면 고정 UI가 인라인이라 간편모드를 풀고 들어간다.
       set((s) =>
         s.view === "table"
-          ? { view }
-          : { view, tableReturnBoardId: s.currentBoardId },
+          ? { view, simpleMode: false }
+          : { view, simpleMode: false, tableReturnBoardId: s.currentBoardId },
       );
       return;
     }
@@ -3185,7 +3587,30 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     get().panToCard(noteId);
   },
 
-  markCanvasFitted: () => set({ canvasHasFitted: true }),
+  jumpToCardWithFlash: async (noteId) => {
+    // 고르는 사이 지워졌으면 벽을 바꾸지 않는다(휴지통은 별도 테이블이라 notes에 없다).
+    const note = await getDB().notes.get(noteId);
+    if (!note) return;
+    await get().openCardOnCanvas(noteId);
+    // 이동 중 다른 벽으로 다시 바뀌었거나 카드가 안 올라왔으면 반짝이지 않는다.
+    if (!get().cards.some((c) => c.id === noteId)) return;
+    if (flashTimer) clearTimeout(flashTimer);
+    const startedAt = Date.now();
+    set({ flashCardId: noteId, flashStartedAt: startedAt });
+    flashTimer = setTimeout(() => {
+      flashTimer = null;
+      if (get().flashStartedAt === startedAt) {
+        set({ flashCardId: null, flashStartedAt: null });
+      }
+    }, FLASH_DURATION_MS);
+  },
+
+  markViewSettled: (boardId) =>
+    set((s) =>
+      s.viewSettledBoardIds.includes(boardId)
+        ? s
+        : { viewSettledBoardIds: [...s.viewSettledBoardIds, boardId] },
+    ),
 
   addCardAt: (toolId, x, y) => {
     const kind = kindForTool(toolId);
@@ -3208,7 +3633,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       lastVisitedAt: Date.now(),
       // FEAT-text-tool §6: AI 파이프라인 대상 제외(주석이라서) + 자동 폭 + 기본 크기.
       ...(isTextbox
-        ? { aiOptOut: true, autoWidth: true, textSize: TEXT_DEFAULT_SIZE }
+        ? {
+            aiOptOut: true,
+            // 고정 폭 칸 — 글을 쳐도 폭은 그대로, 넘치면 높이만 는다.
+            autoWidth: false,
+            minHeight: TEXTBOX_NEW_HEIGHT,
+            textSize: TEXT_DEFAULT_SIZE,
+          }
         : {}),
     };
     // 메모판 안에 생성하면 소속(frameId)을 바로 잡는다 — 드래그로 넣은 것과 같은 판정(resolveMembership).
@@ -3225,7 +3656,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       cards: [...s.cards, card],
       selectedIds: [id],
       snapCardId: card.frameId ? id : s.snapCardId,
-      editingId: isCapture ? id : null,
+      // 만들자마자 편집에 들어가면 든 마카·T 배치는 내려놓는다(W8). 편집 없이 만들면 편집 id만 비운다.
+      ...(isCapture
+        ? enterMode({ enter: "edit", id }, s)
+        : { editingId: null }),
       lastToolId: isCaptureTool ? (toolId as CaptureToolId) : s.lastToolId,
     }));
     const boardId = get().currentBoardId;
@@ -3269,6 +3703,74 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // cmd-z-undo n6: 생성 단계가 사진 ref를 쥔다 — 되돌려 기록 보관된 사진을 다시 실행이 되살린다.
     if (item) addFileStep(item, [card.attachmentRef]);
     return id;
+  },
+
+  duplicateCards: (source, dx, dy) => {
+    const frames = get().cards.filter((c) => c.kind === "frame");
+    const now = Date.now();
+    const copies: Card[] = source
+      .filter((c) => c.kind !== "board")
+      .map((c) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { frameId: _frameId, boardRef: _boardRef, ...rest } = c;
+        const copy: Card = { ...rest, id: nextId(), x: c.x + dx, y: c.y + dy, lastVisitedAt: now };
+        if (copy.kind !== "frame") {
+          const owner = findOwningFrame(frames, cardCenter(copy));
+          if (owner) copy.frameId = owner.id;
+        }
+        return copy;
+      });
+    if (copies.length === 0) return [];
+    set((s) => ({
+      cards: [...s.cards, ...copies],
+      selectedIds: copies.map((c) => c.id),
+      selectedConnectionId: null,
+      editingId: null,
+    }));
+    const boardId = get().currentBoardId;
+    for (const card of copies) {
+      const { item } = captureUndoStep(() => persistCard(card, boardId));
+      // 사진·판 배경 파일은 원본과 같이 쓴다 — 생성 단계가 ref를 쥐어 다시 실행이 되살린다.
+      if (item) addFileStep(item, [card.attachmentRef]);
+    }
+    return copies.map((c) => c.id);
+  },
+
+  addIndexAt: (x, y) => {
+    const id = nextId();
+    const card: Card = {
+      id,
+      kind: "text",
+      x,
+      y,
+      width: INDEX_WIDTH,
+      height: INDEX_HEIGHT,
+      content: INDEX_CONTENT,
+      lastVisitedAt: Date.now(),
+    };
+    const owner = findOwningFrame(
+      get().cards.filter((c) => c.kind === "frame"),
+      cardCenter(card),
+    );
+    if (owner) card.frameId = owner.id;
+    set((s) => ({
+      cards: [...s.cards, card],
+      selectedIds: [id],
+      snapCardId: card.frameId ? id : s.snapCardId,
+      // 만들자마자 제목을 친다 — 메모(addCardAt)와 같은 편집 진입.
+      ...enterMode({ enter: "edit", id }, s),
+    }));
+    void persistCard(card, get().currentBoardId);
+    return id;
+  },
+
+  addIndexAtViewportCenter: (viewportSize) => {
+    const v = get().viewport;
+    const { sx, sy } = viewportCenterScreenPoint(viewportSize);
+    const wx = (sx - v.x) / v.scale - INDEX_WIDTH / 2;
+    const wy = (sy - v.y) / v.scale - INDEX_HEIGHT / 2;
+    const { x, y } = avoidCenterOverlap(wx, wy, INDEX_WIDTH, INDEX_HEIGHT, get().cards, visibleWorldRect(v, sx, sy));
+    return get().addIndexAt(x, y);
   },
 
   addCardAtViewportCenter: (toolId, viewportSize) => {
@@ -3374,12 +3876,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         if (c.id !== id) return c;
         const w = clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH);
         const clamped = clamp(next.height, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT);
+        // 손잡이로 높이를 정하면(fixHeight) 메모·텍스트도 폭과 높이를 따로 갖는다.
+        const fix = (next.fixHeight || c.fixedHeight) && (c.kind === "text" || c.kind === "textbox");
         // 종이 메모만 정사각형이다. 링크·할 일 앞면은 폭만 바꾸고 실측 높이를 유지한다.
-        const h = c.kind === "text"
-          ? (memoFace(c.content).t === "paper" ? w : c.height)
-          : clamped;
+        const h = fix
+          ? clamped
+          : c.kind === "text"
+            ? (memoFace(c.content).t === "paper" ? w : c.height)
+            : clamped;
         updated = {
           ...c,
+          ...(fix ? { fixedHeight: true } : {}),
+          ...(fix && c.kind === "textbox" ? { autoWidth: false } : {}),
           width: w,
           height: h,
           x: next.x !== undefined ? next.x : c.x,
@@ -3476,12 +3984,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     //
     // 재심사 P1: 카드별 독립 쓰기면 탭 종료 시 판·멤버 좌표가 일부만 저장될 수 있다.
     // 모든 키가 같은 그룹 쓰기를 예약한다 — 먼저 fire한 쪽이 판+멤버 최신 상태를 한
-    // 트랜잭션으로 쓰고, 나중 fire는 같은 값을 다시 쓸 뿐(멱등)이다.
+    // 트랜잭션으로 쓰고, 나중 fire는 그 쓰기를 함께 기다린다.
     const boardId = get().currentBoardId;
     const groupIds = [frameId, ...memberIds];
-    const persistGroup = async () => {
+    let group: Promise<void> | null = null;
+    const writeGroup = async () => {
       const storage = useStorage.getState();
       if (!storage.initialized) return;
+      // 트랜잭션 안의 saveNote는 앞 쓰기를 기다리지 않는다. 옛 쓰기가 이동을 덮지 않게 여기서 기다린다.
+      await persistSettled(groupIds);
       const cards = get().cards.filter((c) => groupIds.includes(c.id));
       const db = getDB();
       // cmd-z-undo 웨이브 4 리뷰 2바퀴: saveNote가 같은 트랜잭션에서 휴지통을 읽는다(휴지통이 이긴다).
@@ -3493,6 +4004,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         )
         .catch((err) => console.warn("[moss] 메모판 이동 저장 실패", err));
     };
+    const persistGroup = () => (group ??= writeGroup());
     for (const id of groupIds) schedulePersist(id, persistGroup, boardId);
     // n3 D4: 좌표는 드롭 시점(commitMove)에만 문서에 쓴다 — 드래그 중 쓰기 없음.
   },
@@ -3505,9 +4017,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id || c.kind !== "frame") return c;
-        // 상한은 "지금 폭까지" — 옛 세로 칸 판(1920)이 줄어들지도, 더 넓어지지도 않는다.
-        const w = clampFrameWidth(next.baseWidth ?? c.width, next.width);
-        let h = clamp(next.height, FRAME_MIN_HEIGHT, CARD_MAX_HEIGHT);
+        const w = clampFrameWidth(next.width);
+        let h = Math.max(FRAME_MIN_HEIGHT, next.height);
         let y = next.y !== undefined ? next.y : c.y;
         // FEAT-frame-image-template: 배경이 있으면 폭에 맞춰 높이로 비율을 지킨다.
         // 위쪽 핸들(y가 움직인 경우)은 아래 가장자리를 고정한다.
@@ -3724,6 +4235,38 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  alignSelected: (edge) => {
+    const state = get();
+    const ids = new Set(state.selectedIds);
+    const picked = state.cards.filter((c) => ids.has(c.id));
+    if (picked.length < 2) return;
+    const aligned = new Map<string, Card>();
+    for (const c of alignCards(picked, edge)) aligned.set(c.id, c);
+    // 옮겨진 판의 고르지 않은 멤버는 판과 같은 만큼 따라간다.
+    const frameDelta = new Map<string, { dx: number; dy: number }>();
+    for (const c of picked) {
+      const next = aligned.get(c.id)!;
+      if (c.kind === "frame" && next !== c) frameDelta.set(c.id, { dx: next.x - c.x, dy: next.y - c.y });
+    }
+    const moved: Card[] = [];
+    set((s) => ({
+      cards: s.cards.map((c) => {
+        let next = aligned.get(c.id) ?? c;
+        const d = !ids.has(c.id) && c.frameId !== undefined ? frameDelta.get(c.frameId) : undefined;
+        if (d) next = { ...c, x: c.x + d.dx, y: c.y + d.dy };
+        if (next === c) return c;
+        moved.push(next);
+        return next;
+      }),
+    }));
+    if (moved.length === 0) return;
+    const boardId = get().currentBoardId;
+    for (const card of moved) persistCardDebounced(card, boardId);
+    // 고른 메모가 판 안팎으로 옮겨졌을 수 있다 — 같은 단계에서 소속을 다시 잰다.
+    const memos = moved.filter((c) => c.kind !== "frame" && ids.has(c.id)).map((c) => c.id);
+    if (memos.length > 0) get().resolveMembership(memos);
+  },
+
   setMemoColor: (ids, color) => {
     const want = color ?? undefined;
     const targets = new Set(ids);
@@ -3763,9 +4306,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id || c.kind !== "textbox") return c;
+        const px = style.textSizePx === undefined ? undefined : clampTextPx(style.textSizePx);
+        if (style.textSizePx !== undefined && px === undefined) return c;
+        // 단계를 누르면 px도 그 값으로 덮는다 — px 칸에 그 값이 보이고, 지울 필요가 없다.
+        const sizePatch = px !== undefined
+          ? { textSizePx: px, textSize: nearestTextSize(px) }
+          : style.textSize !== undefined
+            ? { textSize: style.textSize, textSizePx: TEXT_SIZE_PX[style.textSize] }
+            : {};
         updated = {
           ...c,
-          textSize: style.textSize ?? c.textSize,
+          ...sizePatch,
           color: style.color ?? c.color,
         };
         return updated;
@@ -3820,7 +4371,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const h = Math.round(height);
     // 잰 높이를 저장한다 — 새로고침 뒤 화면 밖 카드도 연결선·판 판정이 실제 높이를 쓴다.
     const prev = get().cards.find((c) => c.id === id);
-    if (!prev || prev.height === h) return;
+    // 손잡이로 정한 높이는 화면이 잰 높이로 덮지 않는다.
+    if (!prev || prev.height === h || prev.fixedHeight) return;
     const updated = { ...prev, height: h };
     set((s) => ({ cards: s.cards.map((c) => (c.id === id ? updated : c)) }));
     persistCardDebounced(updated, get().currentBoardId);
@@ -3833,13 +4385,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   snapCardId: null,
   clearSnapCard: () => set({ snapCardId: null }),
-
-  textPlacementArmed: false,
-  armTextPlacement: () => {
-    // 펜 모드와 상호배타 — 배치 모드 진입 시 펜 모드를 끈다.
-    set({ textPlacementArmed: true, penMode: false, editingId: null });
-  },
-  disarmTextPlacement: () => set({ textPlacementArmed: false }),
 
   hardDeleteNote: (id) => {
     // FEAT-text-tool AC-6: 휴지통·되돌리기 우회 삭제. 빈 textbox 전용이라
@@ -3914,7 +4459,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return { selectedIds: merged, selectedConnectionId: null };
     }),
   clearSelection: () => set({ selectedIds: [], selectedConnectionId: null }),
-  setEditing: (id) => set({ editingId: id }),
+  // 글 편집을 시작하면 든 마카·천을 내려놓는다 — "마카를 든 채 글 편집" 조합을 만들지 않는다.
+  setEditing: (id) =>
+    set(id !== null ? enterMode({ enter: "edit", id }, get()) : { editingId: null }),
   // FEAT-memo-expand: 모달 진입 시 inline 편집을 닫아 같은 카드 이중 에디터를 막는다.
   setExpandedCard: (id, mode) => {
     set(id ? { expandedCardId: id, expandedCardMode: mode ?? null, editingId: null } : { expandedCardId: null, expandedCardMode: null });
@@ -4016,99 +4563,177 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   setConnectionDraft: (draft) => set({ connectionDraft: draft }),
 
-  // FEAT-markdown-memo-pen: 펜 모드. 진입 시 열린 편집을 닫아 상호배타 보장.
+  // wall-marker n2: 손에 든 도구. 집으면 열린 글 편집을 닫아 상호배타를 지킨다.
+  holdMarker: (color) => {
+    if (isPhoneViewport()) return;
+    const c = resolveMarkerColor(color);
+    // 불가능한 조합(마카를 든 채 글 편집·T 배치·벽 획 묶음)은 enterMode가 풀어 준다.
+    set({ ...enterMode({ enter: "marker", color: c }, get()), lastMarkerColor: c });
+  },
+  holdCloth: () => {
+    if (isPhoneViewport()) return;
+    set(enterMode({ enter: "cloth" }, get()));
+  },
+  releaseTool: () => {
+    if (get().heldTool === null) return;
+    set({ heldTool: null });
+  },
+  setMarkerWidth: (width) => set({ markerWidth: resolveMarkerWidth(width) }),
   setPenMode: (on) =>
     set(
       on
         ? { penMode: true, editingId: null }
-        : // 펜 모드 종료 = 그리기 세션 종료 → undo/redo 히스토리 비움.
-          {
-            penMode: false,
-            penUndoStack: [],
-            penRedoStack: [],
-            lastPenCardId: null,
-          },
+        : { penMode: false, penUndoStack: [], penRedoStack: [], lastPenCardId: null },
     ),
   togglePenMode: () => get().setPenMode(!get().penMode),
   setPenTool: (tool) => set({ penTool: tool }),
-  setPenWidth: (width) =>
-    set({ penWidth: clamp(width, PEN_MIN_WIDTH, PEN_MAX_WIDTH) }),
-  setOverlay: (id, overlay) => {
-    // D3: 변경 "직전" overlay를 undo 스택에 적재(새 입력이므로 redo 무효화).
-    const prev = get().cards.find((c) => c.id === id)?.overlay ?? "";
-    let updated: Card | undefined;
-    set((s) => ({
-      cards: s.cards.map((c) => {
-        if (c.id !== id) return c;
-        updated = { ...c, overlay };
-        return updated;
-      }),
-      penUndoStack: [...s.penUndoStack, { cardId: id, overlay: prev }],
-      penRedoStack: [],
-      lastPenCardId: id,
-    }));
-    if (updated) {
-      persistCardDebounced(updated, get().currentBoardId);
-    }
-  },
+  setPenWidth: (width) => set({ penWidth: width }),
   penUndo: () => {
-    const { penUndoStack, cards } = get();
-    if (penUndoStack.length === 0) return;
-    const entry = penUndoStack[penUndoStack.length - 1];
-    const cur = cards.find((c) => c.id === entry.cardId)?.overlay ?? "";
-    let updated: Card | undefined;
+    const entry = get().penUndoStack.at(-1);
+    if (!entry) return;
+    const cur = get().cards.find((c) => c.id === entry.cardId)?.overlay ?? "";
+    writeCardOverlay(set, get, entry.cardId, entry.overlay);
     set((s) => ({
-      cards: s.cards.map((c) => {
-        if (c.id !== entry.cardId) return c;
-        updated = { ...c, overlay: entry.overlay };
-        return updated;
-      }),
       penUndoStack: s.penUndoStack.slice(0, -1),
       penRedoStack: [...s.penRedoStack, { cardId: entry.cardId, overlay: cur }],
       lastPenCardId: entry.cardId,
     }));
-    if (updated) {
-      persistCardDebounced(updated, get().currentBoardId);
-    }
   },
   penRedo: () => {
-    const { penRedoStack, cards } = get();
-    if (penRedoStack.length === 0) return;
-    const entry = penRedoStack[penRedoStack.length - 1];
-    const cur = cards.find((c) => c.id === entry.cardId)?.overlay ?? "";
-    let updated: Card | undefined;
+    const entry = get().penRedoStack.at(-1);
+    if (!entry) return;
+    const cur = get().cards.find((c) => c.id === entry.cardId)?.overlay ?? "";
+    writeCardOverlay(set, get, entry.cardId, entry.overlay);
     set((s) => ({
-      cards: s.cards.map((c) => {
-        if (c.id !== entry.cardId) return c;
-        updated = { ...c, overlay: entry.overlay };
-        return updated;
-      }),
       penRedoStack: s.penRedoStack.slice(0, -1),
       penUndoStack: [...s.penUndoStack, { cardId: entry.cardId, overlay: cur }],
       lastPenCardId: entry.cardId,
     }));
-    if (updated) {
-      persistCardDebounced(updated, get().currentBoardId);
-    }
   },
   penClear: () => {
     const id = get().lastPenCardId;
     if (!id) return;
     const cur = get().cards.find((c) => c.id === id)?.overlay ?? "";
-    if (!cur) return; // 지울 게 없으면 no-op (스택 오염 방지).
-    let updated: Card | undefined;
+    if (!cur) return;
+    writeCardOverlay(set, get, id, "");
     set((s) => ({
-      cards: s.cards.map((c) => {
-        if (c.id !== id) return c;
-        updated = { ...c, overlay: "" };
-        return updated;
-      }),
       penUndoStack: [...s.penUndoStack, { cardId: id, overlay: cur }],
       penRedoStack: [],
     }));
-    if (updated) {
-      persistCardDebounced(updated, get().currentBoardId);
+  },
+  markCanvasFitted: () => set({ canvasHasFitted: true }),
+
+  recordMarkerEdit: (entry) =>
+    set((s) => ({
+      markerUndoStack: [...s.markerUndoStack, entry].slice(-MARKER_HISTORY_LIMIT),
+      markerRedoStack: [],
+    })),
+  markerUndo: () => applyMarkerHistory(set, get, "undo"),
+  markerRedo: () => applyMarkerHistory(set, get, "redo"),
+
+  setOverlay: (id, overlay) => {
+    const prev = get().cards.find((c) => c.id === id)?.overlay ?? "";
+    if (prev === overlay) return;
+    if (!writeCardOverlay(set, get, id, overlay)) return;
+    if (get().penMode) {
+      set((s) => ({
+        penUndoStack: [...s.penUndoStack, { cardId: id, overlay: prev }],
+        penRedoStack: [],
+        lastPenCardId: id,
+      }));
     }
+    const entry = stickyEditEntry(id, prev, overlay);
+    if (entry) get().recordMarkerEdit(entry);
+  },
+
+  /* ─────────── wall-marker n1: 벽 획 ─────────── */
+
+  addWallStroke: (input) => {
+    // 쓰는 쪽도 읽는 쪽과 같은 한계를 지킨다(W2): 한계 밖 좌표는 버리고 점은 상한까지 솎는다.
+    const points = sanitizeStrokePoints(input.points);
+    if (points.length === 0) return null;
+    if (get().wallStrokes.length >= MAX_WALL_STROKES) return null;
+    const now = nextStrokeStamp();
+    const stroke: WallStroke = {
+      id: input.id ?? newStrokeId(),
+      boardId: get().currentBoardId,
+      points,
+      color: resolveMarkerColor(input.color),
+      width: resolveMarkerWidth(input.width),
+      createdAt: input.createdAt ?? now,
+      updatedAt: now,
+    };
+    return commitWallStrokes(set, get, { put: [stroke] }) ? stroke : null;
+  },
+
+  removeWallStrokes: (ids) => {
+    const present = new Set(get().wallStrokes.map((x) => x.id));
+    const remove = ids.filter((id) => present.has(id));
+    if (remove.length === 0) return;
+    commitWallStrokes(set, get, { remove });
+  },
+
+  replaceWallStrokes: (removeIds, add) => {
+    const boardId = get().currentBoardId;
+    const put: WallStroke[] = add
+      .map((input) => ({ input, points: sanitizeStrokePoints(input.points) }))
+      .filter(({ points }) => points.length > 0)
+      .map(({ input, points }) => {
+        const now = nextStrokeStamp();
+        return {
+          id: input.id ?? newStrokeId(),
+          boardId,
+          points,
+          color: resolveMarkerColor(input.color),
+          width: resolveMarkerWidth(input.width),
+          createdAt: input.createdAt ?? now,
+          updatedAt: now,
+        };
+      });
+    const present = new Set(get().wallStrokes.map((x) => x.id));
+    const remove = removeIds.filter((id) => present.has(id));
+    if (put.length === 0 && remove.length === 0) return [];
+    // 획 수가 상한이면 늘리는 교체(조각이 원본보다 많음)는 하지 않는다 — 줄이거나 같은 건 허용.
+    if (
+      put.length > remove.length &&
+      get().wallStrokes.length - remove.length + put.length > MAX_WALL_STROKES
+    ) {
+      return [];
+    }
+    return commitWallStrokes(set, get, { put, remove }) ? put : [];
+  },
+
+  moveWallStrokes: (ids, dx, dy) => {
+    if ((dx === 0 && dy === 0) || ids.length === 0) return;
+    const pick = new Set(ids);
+    const now = Date.now();
+    const moved = get()
+      .wallStrokes.filter((x) => pick.has(x.id))
+      .map((x) => ({
+        ...x,
+        points: x.points.map((p) => ({
+          x: clampBoardCoord(p.x + dx),
+          y: clampBoardCoord(p.y + dy),
+        })),
+        updatedAt: now,
+      }));
+    if (moved.length === 0) return;
+    commitWallStrokes(set, get, { update: moved });
+  },
+
+  selectWallStrokes: (ids) => {
+    // 마카·천을 들었거나 T 배치 중이면 고를 수 없다 — 그때의 호출은 묶음을 비운다(enterMode).
+    const present = new Set(get().wallStrokes.map((x) => x.id));
+    const next = [...new Set(ids)].filter((id) => present.has(id));
+    const patch = enterMode({ enter: "wallSelection", ids: next }, get());
+    if (
+      patch.selectedWallStrokeIds !== undefined &&
+      patch.selectedWallStrokeIds.length === 0 &&
+      get().selectedWallStrokeIds.length === 0
+    ) {
+      return; // 이미 비어 있다 — 상태를 새로 만들지 않는다
+    }
+    set(patch);
   },
 
   remove: (id, opts) => {
@@ -4423,7 +5048,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const card = get().cards.find((c) => c.id === id);
     if (!card) return;
     if (!isCaptureKind(card.kind)) return;
-    set({ editingId: id });
+    set(enterMode({ enter: "edit", id }, get()));
   },
 
   promoteCardToNewBoard: async (cardId, boardName = "") => {
@@ -4479,12 +5104,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setPendingAIGate: (p) => set({ pendingAIGate: p }),
 
-  panBy: (dx, dy) =>
+  panBy: (dx, dy) => {
+    if (get().desktopMode) return;
     set((s) => ({
       viewport: { ...s.viewport, x: s.viewport.x + dx, y: s.viewport.y + dy },
-    })),
+    }));
+  },
 
-  zoomAt: (factor, screenX, screenY) =>
+  zoomAt: (factor, screenX, screenY) => {
+    if (get().desktopMode) return;
     set((s) => {
       const next = clamp(s.viewport.scale * factor, Math.min(s.viewport.scale, MIN_SCALE), MAX_SCALE);
       if (next === s.viewport.scale) return s;
@@ -4492,12 +5120,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const x = screenX * (1 - ratio) + s.viewport.x * ratio;
       const y = screenY * (1 - ratio) + s.viewport.y * ratio;
       return { viewport: { x, y, scale: next } };
-    }),
+    });
+  },
 
-  setScale: (scale) =>
+  setScale: (scale) => {
+    if (get().desktopMode) return;
     set((s) => ({
       viewport: { ...s.viewport, scale: clamp(scale, Math.min(s.viewport.scale, MIN_SCALE), MAX_SCALE) },
-    })),
+    }));
+  },
 
   resetViewport: () => set({ viewport: { x: 0, y: 0, scale: 1 } }),
 
@@ -4810,7 +5441,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const card = get().cards.find((c) => c.id === id);
     if (!card) return;
     // programmatic 이동도 "자리 잡음"으로 본다 — 재마운트 fit이 이 위치를 덮지 않게(P2-4).
-    set({ canvasHasFitted: true });
+    // 이 벽만이다 — 다른 벽의 최초 fit까지 막지 않는다.
+    get().markViewSettled(get().currentBoardId);
     const v = get().viewport;
     // addCardAtViewportCenter와 동일한 화면 크기 폴백 규약(FEAT-sticky-redesign n8:
     // 사이드바가 걷혀 캔버스가 window 전체 폭이라 폭 차감 없음).
@@ -4833,6 +5465,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   // Explicit overview may zoom below MIN_SCALE; automatic fitting stays unchanged.
   fitAllCards: ({ width, height, insets = canvasControlInsets(width, height), contentOnly = false }) => {
+    if (get().desktopMode) return;
     const w = width - insets.left - insets.right;
     const h = height - insets.top - insets.bottom;
     if (w <= 0 || h <= 0) return;
@@ -4881,6 +5514,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       maxY = Math.max(maxY, c.y + (c.height ?? DEFAULT_H));
     }
 
+    if (get().desktopMode) {
+      get().markViewSettled(get().currentBoardId);
+      const alreadyVisible = minX >= 0 && minY >= 0 && maxX <= w && maxY <= h;
+      set({
+        viewport: alreadyVisible
+          ? { x: 0, y: 0, scale: 1 }
+          : {
+              x: Math.round(w / 2 - (minX + maxX) / 2),
+              y: Math.round(h / 2 - (minY + maxY) / 2),
+              scale: 1,
+            },
+      });
+      return;
+    }
+
     // 둘레 여백을 포함해 꽉 차게 맞추되, 100% 이상 확대는 막아 단일 메모 과확대를 방지.
     const PAD = 80;
     const boxW = maxX - minX + PAD * 2;
@@ -4889,8 +5537,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
+    get().markViewSettled(get().currentBoardId);
     set({
-      canvasHasFitted: true,
       viewport: {
         x: w / 2 - cx * scale,
         y: h / 2 - cy * scale,
@@ -4905,6 +5553,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 const CREATING_ACTIONS = [
   "addCardAt",
   "addPhotoAt",
+  "addIndexAt",
+  "addIndexAtViewportCenter",
+  "duplicateCards",
   "addFrameAt",
   "addCardAtViewportCenter",
   "addFrameAtViewportCenter",
@@ -4925,6 +5576,7 @@ const RECORDED_ACTIONS = [
   "setTitle",
   "commitTitle",
   "setMemoColor",
+  "alignSelected",
   "setCardRotation",
   "setTextStyle",
   "setTextWidth",
@@ -4961,7 +5613,7 @@ const UNTRACKED_ACTIONS = {
 }
 
 /* cmd-z-undo n3: 펜 묶음은 penMode 상태를 따른다. setPenMode만이 아니라
- * armTextPlacement처럼 penMode를 바로 끄는 길도 덮으려고 액션이 아니라 구독으로 건다. */
+ * 다른 진입 액션처럼 penMode를 바로 끄는 길도 덮으려고 액션이 아니라 구독으로 건다. */
 useWorkspace.subscribe((s, prev) => {
   if (s.penMode === prev.penMode) return;
   if (s.penMode) {
@@ -5001,7 +5653,6 @@ export const __internal = {
   isCaptureKind,
   isDescendantBoard,
   SUBCANVAS_MARKER,
-  SEED_CARDS,
 };
 
 /** n3 테스트·재개 경계 — 열린 보드 문서를 모두 닫는다(멱등). */

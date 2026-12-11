@@ -13,6 +13,8 @@ vi.mock("@/components/workspace/SubcanvasUndoToast", () => ({ SubcanvasUndoToast
 vi.mock("@/components/workspace/cards/MemoExpandDialog", () => ({ MemoExpandDialog: () => <div /> }));
 vi.mock("@/components/workspace/MemberDeleteConfirmDialog", () => ({ MemberDeleteConfirmDialog: () => <div /> }));
 vi.mock("@/components/workspace/Dock", () => ({ Dock: () => <div /> }));
+// spec/simple-mode: 이 시험은 도구 줄 배치만 본다 — 단추는 문구(i18n)를 쓰므로 뺀다.
+vi.mock("@/components/workspace/SimpleModeToggle", () => ({ SimpleModeToggle: () => <div /> }));
 vi.mock("@/components/workspace/DockDragPreview", () => ({ DockDragPreview: () => <div /> }));
 vi.mock("@/components/workspace/ShortcutsBinder", () => ({ ShortcutsBinder: () => <div /> }));
 vi.mock("@/components/privacy/AICallPreview", () => ({ AICallPreview: () => <div /> }));

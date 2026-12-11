@@ -151,4 +151,66 @@ describe("FEAT-text-tool · TextboxCardContent", () => {
     fireEvent.click(screen.getByLabelText("빨강"));
     expect(useWorkspace.getState().cards[0].color).toBe("#dc2626");
   });
+
+  it("px 칸에 12를 넣으면 글자가 12px이고 단계 표시가 꺼진다", () => {
+    seed({ textSize: "m" });
+    useWorkspace.setState({ selectedIds: ["tb"] });
+    const { rerenderWith } = renderCard("textbox", { content: "본문", editing: false, card: { id: "tb", autoWidth: false } });
+    const px = screen.getByLabelText("글자 크기 px") as HTMLInputElement;
+    expect(px.value).toBe("18");
+    fireEvent.change(px, { target: { value: "12" } });
+    fireEvent.keyDown(px, { key: "Enter" });
+    const card = useWorkspace.getState().cards[0];
+    expect(card.textSizePx).toBe(12);
+    rerenderWith({ card });
+    expect((screen.getByText("본문") as HTMLElement).style.fontSize).toBe("12px");
+    for (const label of ["작게", "보통", "크게", "아주 크게"]) {
+      expect(screen.getByLabelText(label).getAttribute("aria-pressed")).toBe("false");
+    }
+  });
+
+  it("px 칸에 4나 300을 넣으면 8~120으로 맞춰진다", () => {
+    seed({ textSize: "m" });
+    useWorkspace.setState({ selectedIds: ["tb"] });
+    const { rerenderWith } = renderCard("textbox", { content: "본문", editing: false, card: { id: "tb", autoWidth: false } });
+    const px = () => screen.getByLabelText("글자 크기 px") as HTMLInputElement;
+    fireEvent.change(px(), { target: { value: "4" } });
+    fireEvent.blur(px());
+    expect(useWorkspace.getState().cards[0].textSizePx).toBe(8);
+    rerenderWith({ card: useWorkspace.getState().cards[0] });
+    expect(px().value).toBe("8");
+    fireEvent.change(px(), { target: { value: "300" } });
+    fireEvent.keyDown(px(), { key: "Enter" });
+    expect(useWorkspace.getState().cards[0].textSizePx).toBe(120);
+  });
+
+  it("단계를 누르면 px 칸에 그 값이 보인다", () => {
+    seed({ textSize: "m", textSizePx: 12 });
+    useWorkspace.setState({ selectedIds: ["tb"] });
+    const { rerenderWith } = renderCard("textbox", { content: "본문", editing: false, card: { id: "tb", autoWidth: false, textSizePx: 12 } });
+    fireEvent.click(screen.getByLabelText("아주 크게"));
+    rerenderWith({ card: useWorkspace.getState().cards[0] });
+    expect((screen.getByLabelText("글자 크기 px") as HTMLInputElement).value).toBe("44");
+    expect(screen.getByLabelText("아주 크게").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("새 텍스트는 220×130 칸으로 시작하고 글을 쳐도 폭이 그대로다", async () => {
+    const offsetSpy = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => 900);
+    try {
+      const id = useWorkspace.getState().addCardAt("textbox", 0, 0);
+      const created = useWorkspace.getState().cards.find((c) => c.id === id)!;
+      const { container, rerenderWith } = renderCard("textbox", { content: "", editing: true, card: created });
+      const root = container.querySelector("[data-textbox-root]") as HTMLElement;
+      expect(created.width).toBe(220);
+      expect(root.style.minHeight).toBe("130px");
+      for (const text of ["오", "오늘 할", "오늘 할 일 정리하기, 길게 길게 이어지는 설명 한 줄"]) {
+        useWorkspace.getState().setContent(id, text);
+        rerenderWith({ content: text, card: useWorkspace.getState().cards.find((c) => c.id === id)! });
+        await act(async () => { await Promise.resolve(); });
+        expect(useWorkspace.getState().cards.find((c) => c.id === id)!.width).toBe(220);
+      }
+    } finally {
+      offsetSpy.mockRestore();
+    }
+  });
 });

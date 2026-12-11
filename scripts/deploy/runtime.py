@@ -15,8 +15,11 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from release import (SERVICES, REPOSITORY, WORKFLOW, Rejected, canonical, describe, digest,
-                     fingerprint, image_set, require, validate, verify_evidence, verify_run)
+from concurrent.futures import ThreadPoolExecutor
+
+from release import (SERVICES, REPOSITORY, WORKFLOW, Rejected, _SHA, canonical, describe, digest,
+                     fingerprint, image_set, is_web, require, require_web_change, service_shas, validate,
+                     verify_evidence, verify_run)
 
 
 def command(args, *, env=None, input=None, timeout=180):
@@ -107,11 +110,15 @@ class GitHub:
             if len(values)<100: return result
         raise Rejected('pagination limit exceeded')
     def main_sha(self): return self.repo('/git/ref/heads/main')['object']['sha']
-    def latest(self):
+    def latest(self,known=()):
+        """Newest non-terminal deploy request. IDs already terminal in the local journal (`known`) need no
+        status request, so a short poll interval stays within the API rate limit."""
+        known={str(ident) for ident in known}
         deployments=self.repo('/deployments?environment=production&task=deploy&per_page=30')
         for deployment in deployments:
             # Never trust server-side filtering alone.
             if deployment.get('environment')!='production' or deployment.get('task')!='deploy': continue
+            if str(deployment.get('id')) in known: continue
             statuses=self.repo(f"/deployments/{deployment['id']}/statuses?per_page=1")
             if statuses and statuses[0]['state'] in ('success','failure','error','inactive'): continue
             return deployment
@@ -142,10 +149,21 @@ class GitHub:
             require(zipped.namelist()==['evidence.json'],'unexpected evidence archive content')
             info=zipped.getinfo('evidence.json'); require(info.file_size<131072,'oversized evidence')
             evidence_file=Path(directory)/'evidence.json'; evidence_file.write_bytes(zipped.read(info))
-        self.attest(str(evidence_file),manifest)
+        self.attest(str(evidence_file),manifest['sha'])
         evidence=json.loads(evidence_file.read_text()); verify_evidence(manifest,evidence)
         return evidence
-    def attest(self,subject,manifest):
+    def compare(self,base,head):
+        require(_SHA.fullmatch(base or '') and _SHA.fullmatch(head or ''),'invalid compare SHAs')
+        return self.repo(f'/compare/{base}...{head}?per_page=100')
+    def verify_web(self,manifest):
+        """Web-only request: the exact run passed every web gate, and GitHub's own compare (not the payload)
+        proves that nothing outside web/ changed since the recorded baseline source."""
+        run=self.repo(f"/actions/runs/{manifest['run_id']}/attempts/{manifest['run_attempt']}")
+        jobs=self.pages(f"/actions/runs/{manifest['run_id']}/attempts/{manifest['run_attempt']}/jobs",'jobs')
+        verify_run(manifest,run,jobs)
+        require_web_change(self.compare(manifest['baseline_sha'],manifest['sha']),manifest['baseline_sha'])
+    def attest(self,subject,sha):
+        require(isinstance(sha,str) and _SHA.fullmatch(sha),'attestation needs the exact source SHA')
         env={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':self.config['state_dir'],
              'GH_TOKEN':self.credentials(),'DOCKER_CONFIG':self.config['docker_config'],
              'GH_CONFIG_DIR':str(Path(self.config['state_dir'])/'gh'),
@@ -153,8 +171,8 @@ class GitHub:
              'XDG_CACHE_HOME':str(Path(self.config['state_dir'])/'cache'),
              'GH_PROMPT_DISABLED':'1','GH_NO_UPDATE_NOTIFIER':'1'}
         command([str(Path(self.config['install_dir'])/'bin/gh'),'attestation','verify',subject,'--repo',REPOSITORY,
-                 '--signer-workflow',REPOSITORY+'/'+WORKFLOW,'--signer-digest',manifest['sha'],
-                 '--source-ref','refs/heads/main','--source-digest',manifest['sha'],
+                 '--signer-workflow',REPOSITORY+'/'+WORKFLOW,'--signer-digest',sha,
+                 '--source-ref','refs/heads/main','--source-digest',sha,
                  '--deny-self-hosted-runners'],env=env,timeout=180)
 
 
@@ -185,8 +203,11 @@ class Runtime:
         require(release is not None,'no fixed image selection')
         with tempfile.TemporaryDirectory(prefix='moss-compose-') as directory:
             env_file=Path(directory)/'release.env'
-            env_file.write_text('\n'.join([f'{s.upper()}_IMAGE={release["images"][s]}' for s in SERVICES])+
-                                '\nRELEASE_SHA='+str(release.get('sha') or 'unknown-bootstrap')+'\n')
+            # Each service runs with the SHA its image was built from (its healthcheck requires that);
+            # a web release keeps the baseline server/sync images and therefore their SHAs.
+            shas=service_shas(release)
+            env_file.write_text('\n'.join([f'{s.upper()}_IMAGE={release["images"][s]}' for s in SERVICES]+
+                                          [f'{s.upper()}_RELEASE_SHA={shas[s] or "unknown-bootstrap"}' for s in SERVICES])+'\n')
             return command(['docker','compose','--project-name',self.config['project'],
                             '--env-file',self.config['app_env'],'--env-file',str(env_file),
                             '-f',str(Path(self.config['install_dir'])/'deploy/compose.runtime.yml'),*args],
@@ -263,18 +284,65 @@ class Runtime:
         if pull:
             # Prove dedicated login/board/public routes while the baseline is still serving.
             self.smoke(current)
-            for service,image in m['images'].items():
-                self.github.attest('oci://'+image,m)
-                command(['docker','pull','--platform','linux/amd64',image],env=self.env,timeout=600)
-                data=json.loads(command(['docker','image','inspect',image,'--format',
-                    '{{json .Architecture}}\n{{json .Os}}\n{{json .Config.Labels}}'],env=self.env).decode().splitlines()[2])
-                require(data.get('org.opencontainers.image.revision')==m['sha']
-                        and data.get('org.opencontainers.image.source')=='https://github.com/'+REPOSITORY,'image source label mismatch')
-                platform=command(['docker','image','inspect',image,'--format','{{.Os}}/{{.Architecture}}'],env=self.env).decode().strip()
-                require(platform==m['platform'],'image platform mismatch')
+            for service,image in m['images'].items(): self.pull_verified(image,m['sha'],m['platform'])
             # Verify rollback images remain available without a registry dependency during downtime.
             for image in current['images'].values(): command(['docker','image','inspect',image,'--format','{{.Id}}'],env=self.env)
             require(shutil.disk_usage(self.config['state_dir']).free>=self.config['minimum_free_bytes'],'disk insufficient after pulls')
+    def pull_verified(self,image,sha,platform):
+        """Signed provenance first, then the pull, then the OCI source/revision labels and platform."""
+        self.github.attest('oci://'+image,sha)
+        command(['docker','pull','--platform','linux/amd64',image],env=self.env,timeout=600)
+        data=json.loads(command(['docker','image','inspect',image,'--format',
+            '{{json .Architecture}}\n{{json .Os}}\n{{json .Config.Labels}}'],env=self.env).decode().splitlines()[2])
+        require(data.get('org.opencontainers.image.revision')==sha
+                and data.get('org.opencontainers.image.source')=='https://github.com/'+REPOSITORY,'image source label mismatch')
+        platform_seen=command(['docker','image','inspect',image,'--format','{{.Os}}/{{.Architecture}}'],env=self.env).decode().strip()
+        require(platform_seen==platform,'image platform mismatch')
+
+    def prepare_web(self,m,current,pull=True):
+        """Web-only preflight. Nothing here stops, starts or touches server, sync or the database."""
+        validate(m); require(is_web(m),'not a web release'); self.current=current
+        require(not current.get('bootstrap') and current.get('sha')==m['baseline_sha']
+                and current['images']==m['baseline'],'web release baseline is not the recorded current release')
+        require(all(service_shas(current)[s]==m['service_shas'][s] for s in SERVICES if s!='web'),
+                'web release server/sync SHAs differ from the running release')
+        self.smoke_credentials()
+        self.verify_public_environment(json.loads(self.compose('config','--format','json',release=m)))
+        require(m['config_sha256']==fingerprint(self.config['public_config'])==current['config_sha256'],'public config mismatch')
+        require(self.topology()==self.config['topology'],'runtime topology differs from approved baseline')
+        for service,image in current['images'].items():
+            identity=command(['docker','image','inspect',image,'--format','{{.Id}}'],env=self.env).decode().strip()
+            require(identity==self.inspect(service)['image'],'running baseline image mismatch')
+        self.github.verify_web(m)
+        if pull:
+            # The baseline smoke (before any replacement) runs while the one new image downloads.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                baseline_smoke=pool.submit(self.smoke,current)
+                try: self.pull_verified(m['images']['web'],m['sha'],m['platform'])
+                finally: baseline_smoke.result()
+            # The previous web image must stay local: it is the automatic rollback target.
+            command(['docker','image','inspect',current['images']['web'],'--format','{{.Id}}'],env=self.env)
+            require(shutil.disk_usage(self.config['state_dir']).free>=self.config['minimum_free_bytes'],'disk insufficient after pulls')
+    def prepare_web_rollback(self,current,previous):
+        """Operator restore of the previous web image for a web release; server/sync stay untouched."""
+        validate(current); require(is_web(current),'not a web release'); self.current=current
+        self.smoke_credentials()
+        require(current['baseline']==previous['images'],'recorded rollback images differ from the web release baseline')
+        require(all(service_shas(previous)[s]==service_shas(current)[s] for s in SERVICES if s!='web'),
+                'web rollback would change server/sync')
+        require(self.topology()==self.config['topology'],'runtime topology differs from baseline')
+        require(current['config_sha256']==previous['config_sha256']==fingerprint(self.config['public_config']),
+                'configuration rollback unsupported')
+        for service in SERVICES:
+            identity=command(['docker','image','inspect',current['images'][service],'--format','{{.Id}}'],env=self.env).decode().strip()
+            require(identity==self.inspect(service)['image'],'running release differs from recorded current')
+        command(['docker','image','inspect',previous['images']['web'],'--format','{{.Id}}'],env=self.env)
+        if not previous.get('bootstrap'): self.github.attest('oci://'+previous['images']['web'],service_shas(previous)['web'])
+    def start_web(self,m):
+        """Replace only the web container (--no-deps): server and sync keep running untouched."""
+        self.selected=m
+        self.compose('up','-d','--no-build','--no-deps','--pull','never','--wait','--wait-timeout',
+                     str(CLIENT_START_SECONDS),'web',release=m,timeout=CLIENT_START_SECONDS+COMPOSE_GRACE_SECONDS)
 
     def prepare_rollback(self,current,previous,evidence=None):
         validate(current); self.current=current
@@ -297,7 +365,7 @@ class Runtime:
             require(identity==self.inspect(service)['image'],'running release differs from recorded current')
             command(['docker','image','inspect',previous['images'][service],'--format','{{.Id}}'],env=self.env)
             if not previous.get('bootstrap'):
-                self.github.attest('oci://'+previous['images'][service],previous)
+                self.github.attest('oci://'+previous['images'][service],service_shas(previous)[service])
     def _stop(self,strict):
         errors=[]
         for service in ('web','sync','server'):
@@ -317,7 +385,7 @@ class Runtime:
                             try: markers.append(json.loads(line))
                             except (ValueError,UnicodeError): pass
                         require(any(isinstance(mark,dict) and mark.get('event')=='moss_sync_shutdown_complete'
-                                    and mark.get('sha')==self.current['sha'] for mark in markers),
+                                    and mark.get('sha')==service_shas(self.current)['sync'] for mark in markers),
                                 'sync durable drain marker absent')
             except Exception:
                 errors.append(service)  # still attempt to stop every writer

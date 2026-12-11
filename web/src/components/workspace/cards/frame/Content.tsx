@@ -6,6 +6,7 @@ import type { Card } from "@/state/workspace";
 import { decodeFrameConfig } from "@/state/frameContent";
 import { usePhotoUrl } from "../photo/usePhotoUrl";
 import { useT } from "@/i18n/Provider";
+import { isCommitEnter } from "../../ime";
 
 /* ─────────────────────────────────────────────────────────────
  * FEAT-sticky-redesign n7 — 메모판(frame) 렌더.
@@ -21,6 +22,8 @@ export function FrameCardContent({ card }: { card: Card }) {
   const config = useMemo(() => decodeFrameConfig(card.content), [card.content]);
   const name = config.name;
   const selected = useWorkspace((s) => s.selectedIds.includes(card.id));
+  // spec/simple-mode AC-2: 간편모드에서는 판 이름표만 감춘다(판 선·면은 그대로).
+  const simpleMode = useWorkspace((s) => s.simpleMode);
   const bg = usePhotoUrl(card.attachmentRef);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -78,61 +81,64 @@ export function FrameCardContent({ card }: { card: Card }) {
           ) : null}
         </div>
       )}
-      <div
-        role={editing ? undefined : "button"}
-        tabIndex={editing ? undefined : -1}
-        onDoubleClick={(e) => {
-          e.stopPropagation();
-          startEditing();
-        }}
-        onMouseDown={(e) => {
-          // 이름표 위에서는 드래그(카드 이동)를 시작하지 않는다 — 더블클릭 진입 보장.
-          e.stopPropagation();
-        }}
-        // n10 브라우저 결함8: 판 위쪽에 멤버 메모가 붙으면 이름표가 가려졌다 —
-        // 판의 DraggableCard 루트가 z-index:1~2(스택 컨텍스트)라 이름표에 아무리
-        // 높은 z-index를 줘도 그 컨텍스트 밖의 메모(z:10~40)를 못 넘어선다.
-        // DraggableCard가 frame에는 z-index를 아예 안 주도록 바꿔(auto — 새
-        // 컨텍스트를 안 만듦) 이름표의 z-index가 world-layer 레벨에서 메모와
-        // 직접 비교되게 한다(15 > 미선택 메모 10).
-        // 이름표는 판 바깥 왼쪽 위에 둔다 — DraggableCard가 frame은 overflow visible로 둔다.
-        // PZ-3: 이름표는 화면 기준 15px — 판 윗변에 아랫변을 붙이고 줌을 거슬러 키운다.
-        // 최대 폭도 같은 배율로 나눠 화면에서 판 폭의 80%를 넘지 않게 한다.
-        data-frame-label=""
-        style={{
-          zIndex: 15,
-          bottom: "100%",
-          left: -1,
-          paddingBottom: 4,
-          maxWidth: "calc(80% / var(--zoom-inv, 1))",
-          transform: "scale(var(--zoom-inv, 1))",
-          transformOrigin: "left bottom",
-          color: selected ? "var(--color-accent-blue)" : undefined,
-        }}
-        className="absolute text-[15px] font-semibold leading-5 text-text-soft"
-      >
-        {editing ? (
-          <input
-            ref={inputRef}
-            value={draft}
-            maxLength={40}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commit();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                setEditing(false);
-              }
-            }}
-            className="w-full min-w-[80px] bg-transparent outline-none"
-          />
-        ) : (
-          <span className="block truncate">{name}</span>
-        )}
-      </div>
+      {/* spec/simple-mode AC-2: 간편모드에서는 이름표를 그리지 않는다. */}
+      {!simpleMode && (
+        <div
+          role={editing ? undefined : "button"}
+          tabIndex={editing ? undefined : -1}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            startEditing();
+          }}
+          onMouseDown={(e) => {
+            // 이름표 위에서는 드래그(카드 이동)를 시작하지 않는다 — 더블클릭 진입 보장.
+            e.stopPropagation();
+          }}
+          // n10 브라우저 결함8: 판 위쪽에 멤버 메모가 붙으면 이름표가 가려졌다 —
+          // 판의 DraggableCard 루트가 z-index:1~2(스택 컨텍스트)라 이름표에 아무리
+          // 높은 z-index를 줘도 그 컨텍스트 밖의 메모(z:10~40)를 못 넘어선다.
+          // DraggableCard가 frame에는 z-index를 아예 안 주도록 바꿔(auto — 새
+          // 컨텍스트를 안 만듦) 이름표의 z-index가 world-layer 레벨에서 메모와
+          // 직접 비교되게 한다(15 > 미선택 메모 10).
+          // 이름표는 판 바깥 왼쪽 위에 둔다 — DraggableCard가 frame은 overflow visible로 둔다.
+          // PZ-3: 이름표는 화면 기준 15px — 판 윗변에 아랫변을 붙이고 줌을 거슬러 키운다.
+          // 최대 폭도 같은 배율로 나눠 화면에서 판 폭의 80%를 넘지 않게 한다.
+          data-frame-label=""
+          style={{
+            zIndex: 15,
+            bottom: "100%",
+            left: -1,
+            paddingBottom: 4,
+            maxWidth: "calc(80% / var(--zoom-inv, 1))",
+            transform: "scale(var(--zoom-inv, 1))",
+            transformOrigin: "left bottom",
+            color: selected ? "var(--color-accent-blue)" : undefined,
+          }}
+          className="absolute text-[15px] font-semibold leading-5 text-text-soft"
+        >
+          {editing ? (
+            <input
+              ref={inputRef}
+              value={draft}
+              maxLength={40}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                if (isCommitEnter(e)) {
+                  e.preventDefault();
+                  commit();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setEditing(false);
+                }
+              }}
+              className="w-full min-w-[80px] bg-transparent outline-none"
+            />
+          ) : (
+            <span className="block truncate">{name}</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -65,14 +65,25 @@ describe("TextCardContent · UX", () => {
     expect(screen.queryByTestId("text-card-editor")).toBeNull();
   });
 
-  it("앞면 제목은 가운데 정렬로 보인다", () => {
-    renderCard("text", {
+  it("앞면 제목은 왼쪽 위에 손글씨로 보인다", () => {
+    const { container } = renderCard("text", {
       content: "본문",
       editing: false,
       card: { title: "회의 메모" },
     });
     const title = screen.getByText("회의 메모") as HTMLElement;
-    expect(title.style.textAlign).toBe("center");
+    expect(title.style.textAlign).toBe("left");
+    expect(title.style.fontFamily).toContain("--font-memo-hand");
+    const wrap = container.querySelector<HTMLElement>("[data-memo-front-title]")!;
+    expect(wrap.className).toContain("items-start");
+    expect(wrap.className).toContain("justify-start");
+  });
+
+  it("앞면 제목을 고칠 때도 왼쪽 손글씨 그대로다", () => {
+    renderCard("text", { content: "", editing: true, card: { title: "회의 메모" } });
+    const input = screen.getByLabelText("메모 제목") as HTMLInputElement;
+    expect(input.style.textAlign).toBe("left");
+    expect(input.style.fontFamily).toContain("--font-memo-hand");
   });
 
   it("제목이 비면 안내 글씨를 보여준다 — 누를 자리", () => {

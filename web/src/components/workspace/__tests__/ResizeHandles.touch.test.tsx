@@ -31,10 +31,10 @@ it.each([
   { kind: "text", content: "- [ ] one" },
   { kind: "text", content: serializeBlock({ type: "link", url: "https://example.com", title: "title" })! },
   { kind: "textbox", content: "words" },
-] as const)("$kind $content uses a single right width handle in mobile mode", (overrides) => {
+] as const)("$kind $content uses a single free-size corner handle in mobile mode", (overrides) => {
   const c: Card = { id: "a", x: 0, y: 0, width: 240, ...overrides };
   const { container } = render(<ResizeHandles card={c} measuredHeight={80} mobile />);
-  expect([...container.querySelectorAll<HTMLElement>("[data-resize-handle]")].map((h) => h.dataset.resizeHandle)).toEqual(["e"]);
+  expect([...container.querySelectorAll<HTMLElement>("[data-resize-handle]")].map((h) => h.dataset.resizeHandle)).toEqual(["se"]);
 });
 it.each(["touch", "mouse"])("%s pointer events resize once; compatibility mousedown cannot restart the action", async (pointerType) => {
   const b = await bootBoard();
@@ -73,7 +73,7 @@ it("left textbox handle anchors the right edge in the document, including undo",
   expectGroupClosed();
   expect(um().undoStack).toHaveLength(1);
   pressUndo();
-  expect(note(id)).toMatchObject({ width: start.width, x: 400, y: 100, autoWidth: true });
+  expect(note(id)).toMatchObject({ width: start.width, x: 400, y: 100, autoWidth: false });
 });
 
 it("NW frame drag keeps the opposite corner and legacy baseWidth, without scaling children", async () => {
@@ -112,11 +112,11 @@ it("photo NW touch resize anchors its opposite edges and original aspect", async
   pressUndo();
   expect(note(id)).toMatchObject({ width: start.width, height: start.height, x: 100, y: 100 });
 });
-it("desktop auto-height width grips sit below the center connection ports", () => {
+it("desktop auto-height width grips cover the whole side edge; connection arrows sit outside (spec 020)", () => {
   const c:Card={id:"a",kind:"textbox",x:0,y:0,width:240,content:"one line"};
   const {container}=render(<ResizeHandles card={c} measuredHeight={28}/>);
   const handle=container.querySelector<HTMLElement>('[data-resize-handle="e"]')!;
-  expect(handle.style.top).toBe("");
-  expect(handle.style.bottom).toBe("-24px");
-  expect(handle.style.height).toBe("20px");
+  expect(handle.style.top).toBe("0px");
+  expect(handle.style.bottom).toBe("0px");
+  expect(handle.style.width).toBe("16px");
 });

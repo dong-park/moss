@@ -824,10 +824,14 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
     // 두 경로가 시작할 때의 서버 목록은 지우기 전 것이다. 그 뒤로는 서버를 따라잡는다.
     const myBoards = vi.fn<ShareApi["myBoards"]>(async () => [...onServer].map(summary));
     myBoards.mockResolvedValueOnce([summary("together")]);
+    // 먼저 지운 쪽의 응답은 시험이 풀 때까지 붙잡는다 — 그 사이 다른 경로가 404를 받는다.
+    // 타이머 순서에 기대면 부하에서 한 경로가 끝난 뒤에야 다른 경로가 표시를 읽어 경합이 안 생긴다.
+    let releaseFirst!: () => void;
+    const firstResponse = new Promise<void>((r) => (releaseFirst = r));
     unshare.mockImplementation(async (id) => {
       if (!onServer.has(id)) throw new AuthRequestError("없는 보드예요", 404);
       onServer.delete(id); // 서버는 바로 지우고 응답은 늦게 온다
-      await new Promise((r) => setTimeout(r, 0));
+      await firstResponse;
     });
     install(fakeApi({ unshare, members: vi.fn(async () => [OWNER]), myBoards }));
     await getDB().boards.put(makeBoard("together"));
@@ -835,7 +839,11 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
     const board = useWorkspace.getState().pendingBoardUndo!.board;
     useWorkspace.setState({ pendingBoardUndo: null }); // 실행 취소 기간이 끝났다
 
-    await Promise.all([unshareRemovedSubBoards([board]), syncMyBoards()]);
+    const both = Promise.all([unshareRemovedSubBoards([board]), syncMyBoards()]);
+    // 두 경로가 모두 서버에 지우기를 보낸 뒤에야 먼저 보낸 쪽의 응답을 돌려준다.
+    await vi.waitFor(() => expect(unshare).toHaveBeenCalledTimes(2));
+    releaseFirst();
+    await both;
 
     expect(unshare).toHaveBeenCalledTimes(2);
     expect(await getDB().boards.get("together")).toBeUndefined();

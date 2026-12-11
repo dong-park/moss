@@ -29,6 +29,27 @@
 .cardActions button { min-width: 88px; min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; color: var(--color-text); }
 .cardActions button:first-child { background: var(--color-active-bg); color: var(--color-active-fg); }
 
+/* spec/simple-mode: 간편모드 단추 — 구석에 포인터가 오기 전에는 숨는다. */
+.simpleToggle {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+  cursor: pointer;
+}
+
+.simpleToggle[data-visible="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Touch has no hover; keep the toggle reachable (spec/simple-mode AC-5). */
+@media (hover: none), (pointer: coarse) {
+  .simpleToggle {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 /* Touch has no hover; keep the explicit editor entry visible and tappable. */
 @media (hover: none), (pointer: coarse) {
   .cardExpand {
@@ -56,4 +77,157 @@
   padding: 2px 0 0;
   background: transparent;
   line-height: 14px;
+}
+
+/* 우상단 도구 모음: 모노크롬 단일 캡슐 + 기본은 아바타(동)만 보이고 hover/focus 시 왼쪽으로 펼쳐진다. */
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+  padding: 3px;
+  border-radius: 9999px;
+  border: 1px solid rgba(17, 17, 17, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04);
+  backdrop-filter: blur(12px);
+  transition: padding 180ms ease, gap 180ms ease, box-shadow 180ms ease;
+}
+
+.topBar > :not([data-account-menu]) {
+  white-space: nowrap;
+  transition: max-width 200ms ease, max-height 200ms ease, opacity 150ms ease;
+}
+
+.topBar:not([data-expanded="true"]):not(:hover):not(:focus-within):not(:has([data-share-trigger][aria-expanded="true"])) > :not([data-account-menu]) {
+  max-width: 0;
+  max-height: 0;
+  padding: 0;
+  margin: 0;
+  border-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.topBar[data-expanded="true"],
+.topBar:hover,
+.topBar:focus-within,
+.topBar:has([data-share-trigger][aria-expanded="true"]) {
+  gap: 10px;
+  padding: 4px 5px 4px 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+
+.topBar[data-expanded="true"] > :not([data-account-menu]),
+.topBar:hover > :not([data-account-menu]),
+.topBar:focus-within > :not([data-account-menu]),
+.topBar:has([data-share-trigger][aria-expanded="true"]) > :not([data-account-menu]) {
+  max-width: 560px;
+  max-height: 44px;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+}
+
+/* 평상시 저장/연결 문구는 숨기고 저장 중·오류 시에만 표시한다. */
+.topBar > [data-save-feedback][data-quiet="true"] {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  max-width: 1px !important;
+  max-height: 1px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  pointer-events: none !important;
+}
+
+.topBar > [data-save-feedback][data-quiet="false"] {
+  padding-left: 8px;
+}
+
+/* 공유 상태 문구("🔒 이 기기에만" · "☁ 공유 중")는 숨기고 필요 시 작은 점으로만 알린다. */
+.topBar [data-testid="wall-badge-label"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.topBar [data-testid="wall-badge"][data-state="shared"] [data-share-trigger] {
+  gap: 5px;
+}
+
+.topBar [data-testid="wall-badge"][data-state="shared"] [data-share-trigger]::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: #30d158;
+  flex: none;
+}
+
+.topBar > [role="tablist"],
+.topBar > [data-account-menu] {
+  position: relative;
+}
+
+.topBar[data-expanded="true"] > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
+.topBar:hover > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
+.topBar:focus-within > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
+.topBar:has([data-share-trigger][aria-expanded="true"]) > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
+.topBar[data-expanded="true"] > [role="tablist"]::before,
+.topBar:hover > [role="tablist"]::before,
+.topBar:focus-within > [role="tablist"]::before,
+.topBar:has([data-share-trigger][aria-expanded="true"]) > [role="tablist"]::before,
+.topBar[data-expanded="true"] > [data-account-menu]::before,
+.topBar:hover > [data-account-menu]::before,
+.topBar:focus-within > [data-account-menu]::before,
+.topBar:has([data-share-trigger][aria-expanded="true"]) > [data-account-menu]::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: rgba(17, 17, 17, 0.1);
+  pointer-events: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .topBar {
+    gap: 10px;
+    padding: 4px 5px 4px 6px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.06);
+  }
+
+  .topBar > :not([data-account-menu]) {
+    max-width: 560px !important;
+    max-height: 44px !important;
+    opacity: 1 !important;
+    overflow: visible !important;
+    pointer-events: auto !important;
+    padding-left: revert;
+    padding-right: revert;
+    border-width: revert;
+  }
+
+  .topBar > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
+  .topBar > [role="tablist"]::before,
+  .topBar > [data-account-menu]::before {
+    content: "";
+    position: absolute;
+    left: -5px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background: rgba(17, 17, 17, 0.1);
+    pointer-events: none;
+  }
 }

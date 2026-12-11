@@ -178,7 +178,7 @@ class RejectionTextSourceGuardTest(unittest.TestCase):
 
     def test_fixed_names_only_come_from_fixed_sets(self):
         source = (Path(__file__).resolve().parents[1] / 'release.py').read_text()
-        self.assertIn('for gate in GATES:', source)
+        self.assertIn('for gate in (WEB_GATES if is_web(m) else GATES):', source)
         runtime_source = (Path(__file__).resolve().parents[1] / 'runtime.py').read_text()
         self.assertIn("for service,url in self.config.get('readiness_urls') or READINESS:", runtime_source)
         # container(service) is only called with SERVICES members or the literal 'postgres'.

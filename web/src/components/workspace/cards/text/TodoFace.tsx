@@ -6,6 +6,7 @@ import { useT } from "@/i18n/Provider";
 import { isFocusInSameCard } from "../_shared/memoTitleFocus";
 import type { Card } from "@/state/workspace";
 import type { TodoItem } from "./face";
+import { isCommitEnter, isComposingKey, useImeSafeBlur } from "../../ime";
 
 /* ─────────────────────────────────────────────────────────────
  * 할 일 메모 앞면 (spec/card-faces.md) — 메모 창 없이 카드에서 바로 고친다.
@@ -28,6 +29,8 @@ type Props = {
   onCommitEdit: () => void;
 };
 
+const DRAG_CANCEL_THRESHOLD_PX = 4;
+
 type Row = { text: string; done: boolean };
 
 function serialize(rows: Row[]): string {
@@ -44,6 +47,7 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
   const itemRefs = useRef<(HTMLInputElement | null)[]>([]);
   // 줄을 더하거나 지운 뒤 다음 렌더에서 포커스할 항목 index.
   const focusNext = useRef<number | null>(null);
+  const mouseDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const rows: Row[] = items.map(({ text, done }) => ({ text, done }));
   const write = (next: Row[]) => setContent(card.id, serialize(next));
@@ -67,6 +71,8 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
     commitTitle(card.id);
     if (editing) onCommitEdit();
   };
+  // 한글 조합 중 blur면 확정된 글자로 제목을 저장한다(T11).
+  const onFieldBlur = useImeSafeBlur<HTMLInputElement>((e) => onBlur(e));
   const onEscape = (e: React.KeyboardEvent) => {
     if (e.key !== "Escape") return false;
     e.preventDefault();
@@ -87,10 +93,10 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
           onChange={(e) => setTitle(card.id, e.target.value)}
           readOnly={!editing}
           tabIndex={editing ? 0 : -1}
-          onBlur={onBlur}
+          onBlur={onFieldBlur}
           onKeyDown={(e) => {
             if (onEscape(e)) return;
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            if (isCommitEnter(e)) {
               e.preventDefault();
               if (rows.length === 0) write([{ text: "", done: false }]);
               focusNext.current = 0;
@@ -102,10 +108,33 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
           {rows.map((row, i) => (
             <li
               key={i}
-              className={row.done ? "edit on" : "edit"}
-              // 편집 전엔 줄 어디를 눌러도 토글 — 드래그도 시작하지 않는다.
-              data-todo-input={editing ? undefined : true}
-              onClick={editing ? undefined : () => toggle(i)}
+              className={[
+                row.done ? "edit on" : "edit",
+                !editing ? "cursor-grab active:cursor-grabbing" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onMouseDown={(e) => {
+                if (!editing && e.button === 0) {
+                  mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
+                }
+              }}
+              onClick={
+                editing
+                  ? undefined
+                  : (e) => {
+                      const down = mouseDownPosRef.current;
+                      mouseDownPosRef.current = null;
+                      if (
+                        down &&
+                        Math.hypot(e.clientX - down.x, e.clientY - down.y) >
+                          DRAG_CANCEL_THRESHOLD_PX
+                      ) {
+                        return;
+                      }
+                      toggle(i);
+                    }
+              }
             >
               <button
                 type="button"
@@ -113,6 +142,7 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
                 className="box"
                 aria-label={t("workspace.todo.toggle")}
                 aria-pressed={row.done}
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggle(i);
@@ -125,15 +155,16 @@ export function TodoFace({ card, items, editing, onCommitEdit }: Props) {
                 data-todo-input={editing ? true : undefined}
                 readOnly={!editing}
                 tabIndex={editing ? 0 : -1}
+                className={!editing ? "cursor-grab active:cursor-grabbing" : undefined}
                 value={row.text}
                 placeholder={t("workspace.todo.itemPlaceholder")}
                 aria-label={t("workspace.todo.itemLabel")}
                 onChange={(e) => write(rows.map((r, j) => (j === i ? { ...r, text: e.target.value } : r)))}
-                onBlur={onBlur}
+                onBlur={onFieldBlur}
                 onKeyDown={(e) => {
                   if (onEscape(e)) return;
-                  if (e.nativeEvent.isComposing) return; // 한글 조합 중 Enter는 글자 확정이다.
-                  if (e.key === "Enter") {
+                  if (isComposingKey(e)) return; // 한글 조합 중 키는 글자 확정이다.
+                  if (isCommitEnter(e)) {
                     e.preventDefault();
                     write([...rows.slice(0, i + 1), { text: "", done: false }, ...rows.slice(i + 1)]);
                     focusNext.current = i + 1;

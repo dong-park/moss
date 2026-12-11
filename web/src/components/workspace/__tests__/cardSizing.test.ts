@@ -61,7 +61,7 @@ it("numeric textbox width is fixed once and ignores supplied height", async () =
   resizeCardDimensions(id, { width: width + 120 });
   expect(um().undoStack).toHaveLength(1);
   pressUndo();
-  expect(note(id)).toMatchObject({ width, autoWidth: true });
+  expect(note(id)).toMatchObject({ width, autoWidth: false });
 });
 it("numeric photo width preserves its original aspect and both-axis limits", async () => {
   const b = await bootBoard();

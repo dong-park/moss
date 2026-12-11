@@ -26,3 +26,11 @@ describe("memoFace", () => {
   });
 
 });
+
+describe("memoFace — 인덱스 (moss/070)", () => {
+  it("인덱스 표시 본문이면 index 앞면", async () => {
+    const { INDEX_CONTENT } = await import("@/state/indexContent");
+    expect(memoFace(INDEX_CONTENT)).toEqual({ t: "index" });
+    expect(memoFace(`${INDEX_CONTENT}\n글`).t).toBe("paper");
+  });
+});

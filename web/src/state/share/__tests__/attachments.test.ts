@@ -470,7 +470,7 @@ describe("startShare → 백필 트리거 (A)", () => {
       myBoards: vi.fn(async () => []),
       usage: vi.fn(async () => ({ boards: 0, maxBoards: 100, fileBytes: 0, maxFileBytes: 1024 ** 3 })),
     };
-    configureShare({ api, onBoardShared });
+    configureShare({ api, onBoardShared, uploadDoc: vi.fn(async () => {}) });
 
     await useShare.getState().startShare("b1", "보드");
     expect(onBoardShared).toHaveBeenCalledWith("b1");

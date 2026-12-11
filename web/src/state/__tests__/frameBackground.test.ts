@@ -109,11 +109,11 @@ describe("setFrameBackground — 올리기", () => {
     expect(readFrameContent(f.content).bg).toEqual({ w: 400, h: 600 });
   });
 
-  it("이미지 높이가 한도를 넘으면 최대 높이로 자른다", async () => {
+  it("이미지가 길어도 높이를 자르지 않는다(판 최대 크기 없음)", async () => {
     await init();
     const id = useWorkspace.getState().addFrameAt(0, 0);
     useWorkspace.getState().setFrameBackground(id, photo("opfs:tall.png", 100, 1000));
-    expect(frameOf(id).height).toBe(1200);
+    expect(frameOf(id).height).toBe(frameOf(id).width * 10);
   });
 
   it("원본 크기를 못 읽으면(0) 판 크기를 건드리지 않고 bg도 없다", async () => {
@@ -285,7 +285,7 @@ describe("resizeFrame — 배경이 있으면 비율을 지킨다", () => {
     await init();
     const id = useWorkspace.getState().addFrameAt(0, 0);
     useWorkspace.getState().setFrameBackground(id, photo("opfs:r.png", 800, 400)); // 2:1
-    useWorkspace.getState().resizeFrame(id, { width: 600, height: 999, baseWidth: 600 });
+    useWorkspace.getState().resizeFrame(id, { width: 600, height: 999 });
     expect(frameOf(id).width).toBe(600);
     expect(frameOf(id).height).toBe(300);
   });
@@ -302,7 +302,6 @@ describe("resizeFrame — 배경이 있으면 비율을 지킨다", () => {
       height: 200,
       x: f0.x - 280,
       y: bottom - 200,
-      baseWidth: 600,
     });
     const f = frameOf(id);
     expect(f.height).toBe(300);
@@ -314,7 +313,7 @@ describe("resizeFrame — 배경이 있으면 비율을 지킨다", () => {
     const id = useWorkspace.getState().addFrameAt(0, 0);
     useWorkspace.getState().setFrameBackground(id, photo("opfs:r.png", 800, 400));
     useWorkspace.getState().clearFrameBackground(id);
-    useWorkspace.getState().resizeFrame(id, { width: 600, height: 500, baseWidth: 600 });
+    useWorkspace.getState().resizeFrame(id, { width: 600, height: 500 });
     expect(frameOf(id).height).toBe(500);
   });
 });

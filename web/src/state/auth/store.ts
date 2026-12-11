@@ -19,6 +19,19 @@ const ACCESS_SKEW_MS = 30_000;
 export interface AuthDeps {
   api: AuthApi;
   now: () => number;
+  /** 테스트와 비-GIS 경로가 Google ID 토큰을 받는 자리. 없으면 GIS 버튼만 쓴다. */
+  googleIdToken?: () => Promise<string>;
+}
+
+export function googlePromptAvailable(): boolean {
+  return typeof deps.googleIdToken === "function";
+}
+
+/** 주입된 토큰 받기로 로그인한다. 공유 시트의 로그인 허용이 이 길을 쓴다. */
+export async function signInWithGooglePrompt(): Promise<AuthUser> {
+  if (!deps.googleIdToken) throw new SessionExpiredError();
+  const idToken = await deps.googleIdToken();
+  return useAuth.getState().loginWithGoogle(idToken);
 }
 
 const defaultDeps: AuthDeps = {
@@ -83,6 +96,19 @@ async function refreshAndPersist(refreshToken: string): Promise<AuthSession> {
   return refreshInFlight;
 }
 
+export const AUTH_BROADCAST_CHANNEL = "moss-auth";
+
+function broadcastAuthChange(): void {
+  if (typeof BroadcastChannel === "undefined") return;
+  try {
+    const ch = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+    ch.postMessage({ type: "auth-changed" });
+    ch.close();
+  } catch {
+    // 일부 테스트·제한 환경은 무시한다.
+  }
+}
+
 export interface AuthState {
   status: AuthStatus;
   user: AuthUser | null;
@@ -92,6 +118,8 @@ export interface AuthState {
 
   /** IndexedDB에서 세션을 복원한다. 최초 1회만 실제로 돈다. */
   hydrate(): Promise<void>;
+  /** 다른 창(앱 ↔ 바탕화면)의 로그인/로그아웃 변화를 저장소에서 동기화한다. */
+  syncFromStorage(): Promise<void>;
   /** Google이 콜백으로 준 ID 토큰으로 로그인한다. termsVersion은 신규 가입 동의일 때만 넘긴다. */
   loginWithGoogle(idToken: string, termsVersion?: string): Promise<AuthUser>;
   signupWithEmail(email: string, password: string, name: string, termsVersion: string): Promise<AuthUser>;
@@ -113,6 +141,7 @@ async function persist(session: AuthSession): Promise<void> {
     hydrating: false,
     hydrated: true,
   });
+  broadcastAuthChange();
 }
 
 export const useAuth = create<AuthState>((set, get) => ({
@@ -158,6 +187,23 @@ export const useAuth = create<AuthState>((set, get) => ({
       set({ status: "anonymous", user: null, session: null });
     } finally {
       set({ hydrating: false, hydrated: !retry });
+    }
+  },
+
+  syncFromStorage: async () => {
+    try {
+      const saved = await loadSession();
+      if (!saved) {
+        set({ status: "anonymous", user: null, session: null, hydrating: false, hydrated: true });
+        return;
+      }
+      if (isExpired(saved.refreshToken, 0, deps.now())) {
+        set({ session: saved, user: saved.user, status: "expired", hydrating: false, hydrated: true });
+        return;
+      }
+      set({ session: saved, user: saved.user, status: "authenticated", hydrating: false, hydrated: true });
+    } catch {
+      set({ status: "anonymous", user: null, session: null, hydrating: false, hydrated: true });
     }
   },
 
@@ -233,6 +279,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
     await clearSession();
     set({ status: "anonymous", user: null, session: null });
+    broadcastAuthChange();
   },
 }));
 

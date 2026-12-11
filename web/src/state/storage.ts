@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import Dexie from "dexie";
 import {
   type Board,
   type Connection,
@@ -76,6 +77,11 @@ interface StorageState {
    * 오름차순으로 안정 정렬해 돌려준다. Dexie 미러를 읽는다 — 보드 문서를 다 열지 않는다.
    */
   loadAllNotes: () => Promise<Note[]>;
+  /**
+   * 모든 벽 검색용 — 본문 검색 대상 종류(text·textbox·photo)만 `kind` 인덱스로 읽는다.
+   * 펜 손글씨(overlay)·함·이미지 행은 읽지 않는다. createdAt 오름차순.
+   */
+  loadSearchableNotes: () => Promise<Note[]>;
   saveNote: (patch: Partial<Note> & { id: string }) => Promise<Note>;
   /**
    * FEAT-memo-table-view P1-2: 표 인라인 제목 확정 전용. 없는 노트는 만들지 않고
@@ -292,6 +298,9 @@ async function requestPersistIfNeeded(
   }
 }
 
+/** 모든 벽 검색이 읽는 노트 종류. `kind` 인덱스를 종류별 한 범위씩 읽는다. */
+const SEARCHABLE_KINDS = ["text", "textbox", "photo"] as const;
+
 export const useStorage = create<StorageState>((set, get) => ({
   initialized: false,
   settings: null,
@@ -341,7 +350,17 @@ export const useStorage = create<StorageState>((set, get) => ({
     return notes;
   },
 
-  saveNote: (patch) => {
+  loadSearchableNotes: async () => {
+    const db = getDB();
+    const parts = await Promise.all(
+      SEARCHABLE_KINDS.map((kind) => db.notes.where("kind").equals(kind).toArray()),
+    );
+    const notes = parts.flat();
+    notes.sort((a, b) => a.createdAt - b.createdAt);
+    return notes;
+  },
+
+  saveNote: async (patch) => {
     const db = getDB();
     // cmd-z-undo 웨이브 4 리뷰 2바퀴:
     // - W4-8: 메모 미러 쓰기는 모두 여기를 지난다. 진행 중 쓰기를 여기 한 곳에서 등록한다 —
@@ -352,8 +371,7 @@ export const useStorage = create<StorageState>((set, get) => ({
     // - 읽기와 쓰기를 한 트랜잭션에 둔다. 뒤에 연 휴지통 트랜잭션이 그 사이에 끼지 못한다.
     const reserved = patch.boardId !== undefined
       ? beginSave(patch.boardId, `mirror:${patch.id}`, () => get().saveNote(patch)) : null;
-    const previous = mirrorQueue.get(patch.id) ?? Promise.resolve();
-    const write = previous.catch(() => undefined).then(async () => {
+    const run = async () => {
       const current = { ...failedMirrorPatch.get(patch.id), ...patch };
       const boardId = current.boardId !== undefined ? current.boardId : (await db.notes.get(patch.id))?.boardId ?? null;
       const ticket = reserved ?? beginSave(boardId, `mirror:${patch.id}`, () => get().saveNote(patch));
@@ -372,7 +390,11 @@ export const useStorage = create<StorageState>((set, get) => ({
         ticket.failure();
         throw error;
       }
-    });
+    };
+    // 바깥 트랜잭션 안에서 앞 쓰기를 기다리면 바깥 트랜잭션이 먼저 닫힌다. 순서는 IndexedDB가 지킨다.
+    const write = Dexie.currentTransaction
+      ? run()
+      : (mirrorQueue.get(patch.id) ?? Promise.resolve()).catch(() => undefined).then(run);
     mirrorQueue.set(patch.id, write);
     void write.then(() => {
       if (mirrorQueue.get(patch.id) === write) mirrorQueue.delete(patch.id);
@@ -727,10 +749,7 @@ export const useStorage = create<StorageState>((set, get) => ({
     };
     await db.transaction(
       "rw",
-      db.boards,
-      db.notes,
-      db.connections,
-      db.embeddings,
+      [db.boards, db.notes, db.connections, db.embeddings],
       async () => {
         for (const bid of toDelete) {
           const board = await db.boards.get(bid);
