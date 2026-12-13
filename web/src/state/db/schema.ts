@@ -170,8 +170,24 @@ export interface Folder {
   parentFolderId: string | null;
   /** 공유받은 폴더의 원격 사본(N5). 서버에서 사라지면 로컬 사본을 지운다. */
   remote?: boolean;
+  /**
+   * finder-folders N5: 서버 공유 폴더 줄에 있는 폴더면 마지막으로 받은 공유 정보. 비인덱스 optional.
+   * 공유 폴더 안에 새로 만들어 아직 서버에 없는 폴더는 없다 — 다음 동기화가 올린다.
+   */
+  share?: FolderShare;
   createdAt: number;
   updatedAt: number;
+}
+
+/** finder-folders N5: 폴더의 서버 공유 정보 (`/me/folders` 한 줄). */
+export interface FolderShare {
+  role: "owner" | "editor";
+  /** 공유 꼭대기를 연 사람. Finder 가 공유받은 항목 옆에 쓴다(N6). */
+  ownerName: string;
+  /** 이 정보를 받은 계정. 다른 계정의 기록은 이 계정의 서버 목록으로 지우지 않는다. */
+  userId: string;
+  /** 공유 꼭대기(서버 parentId 가 null)면 true. 내 root 트리 어디에 있든 서버는 모른다. */
+  top: boolean;
 }
 
 /** FEAT-connectors: 선이 카드의 어느 변에 붙는가. */

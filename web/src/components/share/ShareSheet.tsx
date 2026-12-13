@@ -24,7 +24,8 @@ type SheetFailure =
   | "offline";
 
 /**
- * 이 벽 안에 있고 아직 서버에 없는 파일함 수. 공유가 시작되면 `shareSubBoards`가 함께 올린다.
+ * 이 벽 안에 있고 아직 서버에 없는 파일함 수. finder-folders N5부터 파일함은 함께 올라가지 않는다 —
+ * 폴더 공유가 대신한다. N9가 파일함과 함께 이 수를 지운다.
  * 이미 공유 중인 파일함과 다른 사람의 보드(`remote`)는 세지 않는다 — 올라가는 일이 아니다.
  */
 export function countSubBoards(

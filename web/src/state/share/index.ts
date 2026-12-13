@@ -6,7 +6,7 @@ export type {
   ShareStatus,
 } from "./types";
 export { MEMBER_LIMIT } from "./types";
-export { realShareApi, type ShareApi } from "./api";
+export { realFolderApi, realShareApi, type FolderApi, type ShareApi } from "./api";
 export { absoluteInviteUrl, buildInvitePath } from "./link";
 export {
   deriveWallShareState,

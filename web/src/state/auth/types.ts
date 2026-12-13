@@ -18,7 +18,18 @@ export interface BoardSummary {
   name: string;
   role: "owner" | "editor";
   ownerName: string;
-  /** 공유 보드 안 파일함이면 부모 보드 id. 공유 루트면 없다. */
+  /** finder-folders N5: 공유 폴더 안 캔버스면 그 폴더 id. 따로 공유한 캔버스면 없다. */
+  folderId?: string | null;
+}
+
+/** finder-folders N5: Ktor 폴더 표현 (FolderDto, `GET /me/folders`). */
+export interface FolderSummary {
+  id: string;
+  name: string;
+  role: "owner" | "editor";
+  /** 공유 꼭대기 폴더를 연 사람 이름. 공유받은 폴더 옆에 붙는다. */
+  ownerName: string;
+  /** 공유 폴더 안 폴더면 부모 폴더 id. 공유 꼭대기면 null. */
   parentId?: string | null;
 }
 

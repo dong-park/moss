@@ -7,7 +7,13 @@ import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
 import { useStorage } from "./storage";
 import { SYSTEM_BOARD_ID, isSystemBoardNote, newBoardId } from "./boardIds";
-import { FolderOpError, folderSubtreeIds, wouldCreateFolderCycle } from "./folders";
+import {
+  FolderOpError,
+  canMoveBoardTo,
+  canMoveFolderTo,
+  folderSubtreeIds,
+  wouldCreateFolderCycle,
+} from "./folders";
 import {
   getDB,
   makeFrameNote,
@@ -5237,10 +5243,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       await writeBoardToDoc(childBoardId);
       const boards = await storage.loadBoards();
       set({ boards });
-      // 공유 보드 안 파일함은 같은 멤버에게 열린다 — 서버에 등록한다.
-      if (useShare.getState().byBoard[parentBoardId]?.status === "shared") {
-        await (await import("./membership")).shareSubBoards();
-      }
+      // finder-folders N5: 파일함은 서버에 올리지 않는다 — 공유는 폴더가 맡는다(N9가 파일함을 지운다).
     })().catch((err) => {
       // 테스트 teardown·새로고침 경계에서 DB가 닫히면 저장이 실패할 수 있다.
       console.warn("[moss] 함 생성 저장 실패", err);
@@ -5331,12 +5334,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       });
       const boards = await storage.loadBoards();
       set({ boards });
-      // 새 부모가 공유 중이면 서버 parent_id를 따라 옮기고, 공유 밖이면 해제한다.
-      void import("./membership")
-        .then((m) => m.syncMovedBoard(movedRef, targetBoardId))
-        .catch(() => {
-          /* 다음 동기화가 다시 시도한다 */
-        });
+      // finder-folders N5: 서버는 캔버스 밑 캔버스를 받지 않는다 — 부모 변경은 이 기기에만 남는다.
     }
   },
 
@@ -5403,12 +5401,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       });
       const boards = await storage.loadBoards();
       set({ boards });
-      // 새 부모가 공유 중이면 서버 parent_id를 따라 옮기고, 공유 밖이면 해제한다.
-      void import("./membership")
-        .then((m) => m.syncMovedBoard(movedRef, targetBoardId))
-        .catch(() => {
-          /* 다음 동기화가 다시 시도한다 */
-        });
+      // finder-folders N5: 서버는 캔버스 밑 캔버스를 받지 않는다 — 부모 변경은 이 기기에만 남는다.
     }
   },
 
@@ -5485,6 +5478,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
     const db = getDB();
+    let oldParentId: string | null | undefined;
     // 읽기와 쓰기를 한 트랜잭션에 둔다 — 동시에 도는 두 옮기기가 함께 사이클을 만들지 못하게.
     await db.transaction("rw", db.folders, async () => {
       const folder = await db.folders.get(id);
@@ -5492,13 +5486,27 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (parentFolderId !== null && !(await db.folders.get(parentFolderId))) {
         throw new FolderOpError("not-found", `없는 폴더입니다: ${parentFolderId}`);
       }
-      if (wouldCreateFolderCycle(await db.folders.toArray(), id, parentFolderId)) {
+      const all = await db.folders.toArray();
+      if (wouldCreateFolderCycle(all, id, parentFolderId)) {
         throw new FolderOpError("cycle", "폴더를 자기 아래로 옮길 수 없습니다.");
       }
+      if (!canMoveFolderTo(all, folder, parentFolderId)) {
+        throw new FolderOpError("shared-received", "공유받은 폴더는 그 공유 폴더 안에서만 옮길 수 있습니다.");
+      }
       if ((folder.parentFolderId ?? null) === parentFolderId) return;
+      oldParentId = folder.parentFolderId ?? null;
       await db.folders.put({ ...folder, parentFolderId, updatedAt: Date.now() });
     });
     set({ folders: await storage.loadFolders() });
+    // finder-folders N5: 공유 폴더 안팎으로 옮겼으면 서버 공유를 맞춘다.
+    if (oldParentId !== undefined) {
+      const from = oldParentId;
+      void import("./membership")
+        .then((m) => m.syncMovedFolder(id, from, parentFolderId))
+        .catch(() => {
+          /* 다음 syncMyBoards가 다시 시도한다 */
+        });
+    }
   },
 
   moveBoardToFolder: async (boardId, folderId) => {
@@ -5508,6 +5516,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
     const db = getDB();
+    let oldFolderId: string | null | undefined;
     await db.transaction("rw", db.boards, db.folders, async () => {
       const board = await db.boards.get(boardId);
       if (!board) throw new FolderOpError("not-found", `없는 캔버스입니다: ${boardId}`);
@@ -5518,10 +5527,23 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         throw new FolderOpError("not-found", `없는 폴더입니다: ${folderId}`);
       }
       if ((board.folderId ?? null) === folderId) return;
-      // 보드 문서에는 쓰지 않는다 — 폴더 자리는 목록 정보다. 서버 반영은 N5 몫이다.
+      if (!canMoveBoardTo(await db.folders.toArray(), board, folderId)) {
+        throw new FolderOpError("shared-received", "공유받은 캔버스는 그 공유 폴더 안에서만 옮길 수 있습니다.");
+      }
+      oldFolderId = board.folderId ?? null;
+      // 보드 문서에는 쓰지 않는다 — 폴더 자리는 목록 정보다.
       await db.boards.put({ ...board, folderId, updatedAt: Date.now() });
     });
     set({ boards: await storage.loadBoards() });
+    // finder-folders N5: 공유 폴더 안으로 넣으면 그 멤버에게 열고, 밖으로 빼면 닫는다.
+    if (oldFolderId !== undefined) {
+      const from = oldFolderId;
+      void import("./membership")
+        .then((m) => m.syncMovedBoard(boardId, from, folderId))
+        .catch(() => {
+          /* 다음 syncMyBoards가 다시 시도한다 */
+        });
+    }
   },
 
   removeFolderWithUndo: async (id) => {
