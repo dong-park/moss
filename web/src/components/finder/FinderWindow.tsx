@@ -431,20 +431,23 @@ function FinderWindowBody() {
             active ? "bg-black/[0.08] font-semibold text-[#1e1e1e]" : "text-[#3b3b39] hover:bg-black/[0.04]",
             "data-[drop-target=true]:bg-[#0d99ff]/20",
           ].join(" ")}
-          style={{ paddingLeft: 6 + depth * 14 }}
+          style={{ paddingLeft: 8 + depth * 14 }}
         >
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label={f.name}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggle(f.id);
-            }}
-            className={`w-3 shrink-0 text-[8px] text-black/40 ${hasKids ? "" : "invisible"}`}
-          >
-            {isOpen ? "▼" : "▶"}
-          </button>
+          {/* 하위 폴더가 있을 때만 펼침 단추를 둔다 — 없으면 빈 자리도 남기지 않는다. */}
+          {hasKids && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={f.name}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggle(f.id);
+              }}
+              className="w-3 shrink-0 text-[8px] text-black/40"
+            >
+              {isOpen ? "▼" : "▶"}
+            </button>
+          )}
           <FolderGlyph small />
           <span className="truncate">{folderLabel(f)}</span>
           {ownerName && <span className="ml-auto shrink-0 pl-1 text-[11px] text-black/40">{ownerName}</span>}

@@ -305,6 +305,17 @@ describe("Finder 창", () => {
     navigate.mockRestore();
   });
 
+  it("사이드바 폴더는 하위 폴더가 있을 때만 펼침 단추가 있다", async () => {
+    const parent = await useWorkspace.getState().createFolder("웨딩");
+    const leaf = await useWorkspace.getState().createFolder("여행");
+    await useWorkspace.getState().createFolder("청첩장", parent);
+    useFinder.getState().openFinder();
+    renderFinder();
+    const row = (id: string) => document.querySelector(`[data-finder-tree-folder="${id}"]`) as HTMLElement;
+    expect(within(row(parent)).queryByRole("button")).toBeTruthy();
+    expect(within(row(leaf)).queryByRole("button")).toBeNull();
+  });
+
   it("격자와 목록을 바꿔 본다", async () => {
     useFinder.getState().openFinder();
     renderFinder();
