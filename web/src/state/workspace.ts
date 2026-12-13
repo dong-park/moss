@@ -5003,6 +5003,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
       return false;
     }
+    // moss/140: 기다리는 동안 공유 권한이 바뀌었을 수 있다 — 쓰기 직전에 다시 본다.
+    if (!canEditCanvas(fromBoardId) || !canEditCanvas(targetBoardId)) {
+      if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
+      notifyCanvasViewOnly();
+      return false;
+    }
 
     const sources: SharedNote[] = [];
     for (const id of ids) {
@@ -5090,13 +5096,19 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }));
 
     // 3) 미러 — 메모는 도착 보드로, 끊은 선은 지운다. 함께 간 선의 미러 행은 그대로다(보드 칸이 없다).
-    await Promise.all(
-      moved.map((n) =>
-        storage.saveNote({ id: n.id, boardId: targetBoardId, x: n.x, y: n.y, frameId: n.frameId, updatedAt: now }),
-      ),
-    );
-    if (severed.length > 0) {
-      await trackConnectionMirrorWrite(getDB().connections.bulkDelete(severed.map((c) => c.id)));
+    // moss/140: 여기서는 두 문서 쓰기가 끝났다 — 카드는 도착 문서에 있다. 미러 실패로 「옮기지 못했다」고
+    // 하거나 던지면 출발에 있다고 잘못 알린다. 경고만 남기고 옮긴 것으로 끝낸다(원본은 Y.Doc 이다).
+    try {
+      await Promise.all(
+        moved.map((n) =>
+          storage.saveNote({ id: n.id, boardId: targetBoardId, x: n.x, y: n.y, frameId: n.frameId, updatedAt: now }),
+        ),
+      );
+      if (severed.length > 0) {
+        await trackConnectionMirrorWrite(getDB().connections.bulkDelete(severed.map((c) => c.id)));
+      }
+    } catch (err) {
+      console.warn("[moveCardsToCanvas] 미러 쓰기 실패 — 문서 이동은 끝났다", err);
     }
     notifyNoteChanges();
     return true;
