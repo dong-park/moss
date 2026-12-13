@@ -4,14 +4,16 @@ import type { ConnectionSide } from "@/state/db/schema";
 import { useEffect, useRef, useState } from "react";
 import { useWorkspace, type Card } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
-import { SIDE_NORMALS, isConnectableCard } from "./geometry";
+import { isConnectableCard } from "./geometry";
 import { beginConnectionDrag } from "./dragSession";
-import { DOT_CENTER, dotHitBox } from "../handleGeometry";
+import { dotHitBox } from "../handleGeometry";
 
 const SIDES: ConnectionSide[] = ["top", "right", "bottom", "left"];
 const DOT = 12;
 /** 카드에서 연결점으로 건너가는 동안 연결점이 사라지지 않게 잠깐 남긴다. */
 export const HOVER_LINGER_MS = 300;
+/** 커서가 연결점 중심에서 이 화면 px 안에 들어오면 가장 가까운 하나만 보인다. */
+export const DOT_REVEAL_PX = 44;
 /** 사진 캡션 여백 높이(text-xs 16px + py-1 8px). 여백은 카드 상자 밖 아래로 흘러넘친다(photo/Content). */
 export const PHOTO_CAPTION_HEIGHT = 24;
 
@@ -22,30 +24,31 @@ function bottomOverflow(card: Card): number {
 
 /**
  * 연결점 4개 — hover 중인 카드 하나에만 렌더된다(ConnectionHandlesLayer가 고른다).
- * 잡는 칸은 카드 변에서 바로 시작해 카드와 연결점 사이에 빈틈이 없다.
- * 크기 조절 칸이 떠 있으면 그 바깥에서 시작해 두 칸이 겹치지 않는다(spec 020, handleGeometry).
+ * 동그라미는 변 가운데에서 카드 안쪽에 놓인다. 크기 조절 칸보다 안쪽이라 두 칸이 겹치지 않는다(spec 020, handleGeometry).
+ * 네 칸 모두 잡을 수 있지만 눈에는 커서와 가장 가까운 하나만 보인다.
  */
 export function ConnectionHandles({ card }: { card: Card }) {
   const t = useT();
   const draftTargetSide = useWorkspace((s) =>
     s.connectionDraft?.targetId === card.id ? s.connectionDraft.targetSide : null,
   );
-  const resizing = useWorkspace(
-    (s) => s.selectedIds.length === 1 && s.selectedIds[0] === card.id && s.editingId !== card.id,
+  const draftSourceSide = useWorkspace((s) =>
+    s.connectionDraft?.sourceId === card.id ? s.connectionDraft.sourceSide : null,
   );
+  const handles = useRef<Partial<Record<ConnectionSide, HTMLDivElement | null>>>({});
+  const near = useNearestSide(handles);
   return (
     <>
       {SIDES.map((side) => {
         const h = (card.height ?? card.width) + (side === "bottom" ? bottomOverflow(card) : 0);
-        const box = dotHitBox(side, card.width, h, resizing);
+        const box = dotHitBox(side, card.width, h);
         const emphasized = draftTargetSide === side;
-        // 동그라미 중심은 선택 여부와 상관없이 변에서 DOT_CENTER 바깥이다.
-        const n = SIDE_NORMALS[side];
-        const cx = (side === "left" ? 0 : side === "right" ? card.width : card.width / 2) + n.x * DOT_CENTER - box.left;
-        const cy = (side === "top" ? 0 : side === "bottom" ? h : h / 2) + n.y * DOT_CENTER - box.top;
+        const visible = emphasized || draftSourceSide === side || near === side;
         return (
           <div
             key={side}
+            ref={(el) => { handles.current[side] = el; }}
+            data-dot-visible={visible ? "true" : undefined}
             data-connection-handle={side}
             role="button"
             aria-label={t("workspace.connectors.handle.aria", { side })}
@@ -70,12 +73,12 @@ export function ConnectionHandles({ card }: { card: Card }) {
             <span
               aria-hidden="true"
               data-connection-dot={side}
-              className={`absolute rounded-full border-2 border-accent-blue shadow-card transition-[transform,background-color] ${
-                emphasized ? "bg-accent-blue" : "bg-bg group-hover/dot:scale-125 group-hover/dot:bg-accent-blue"
-              }`}
+              className={`absolute rounded-full border border-accent-blue/50 transition-[opacity,transform,background-color] duration-150 ${
+                visible ? "opacity-100" : "opacity-0"
+              } ${emphasized ? "bg-accent-blue/70" : "bg-accent-blue/15 group-hover/dot:scale-125 group-hover/dot:bg-accent-blue/40"}`}
               style={{
-                left: cx - DOT / 2,
-                top: cy - DOT / 2,
+                left: (box.width - DOT) / 2,
+                top: (box.height - DOT) / 2,
                 width: DOT,
                 height: DOT,
                 transform: emphasized ? "scale(1.4)" : undefined,
@@ -123,6 +126,27 @@ export function ConnectionHandlesLayer({ cards }: { cards: Card[] }) {
       ))}
     </div>
   );
+}
+
+/** 커서와 가장 가까운 연결점. DOT_REVEAL_PX 밖이면 null. */
+function useNearestSide(handles: React.RefObject<Partial<Record<ConnectionSide, HTMLDivElement | null>>>): ConnectionSide | null {
+  const [near, setNear] = useState<ConnectionSide | null>(null);
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      let best: ConnectionSide | null = null;
+      let bestDist = DOT_REVEAL_PX;
+      for (const side of SIDES) {
+        const r = handles.current?.[side]?.getBoundingClientRect();
+        if (!r) continue;
+        const d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+        if (d < bestDist) { bestDist = d; best = side; }
+      }
+      setNear(best);
+    };
+    window.addEventListener("mousemove", onMove);
+    return () => window.removeEventListener("mousemove", onMove);
+  }, [handles]);
+  return near;
 }
 
 /** hover 가 풀린 카드를 HOVER_LINGER_MS 동안 더 돌려준다. 다른 카드로 옮기면 바로 넘어간다. */

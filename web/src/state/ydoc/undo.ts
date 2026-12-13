@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import type { Connection, Note } from "@/state/db/schema";
-import { connectionsMap, notesMap } from "./model";
+import { connectionsMap, notesMap, strokesMap } from "./model";
 import { LOCAL_ORIGIN, UNTRACKED_ORIGIN } from "./origin";
 
 /**
@@ -104,7 +104,8 @@ function callHooks(fn: (h: UndoStepHooks) => void): void {
  */
 export function createBoardUndo(key: string, doc: Y.Doc): Y.UndoManager {
   disposeBoardUndo(key);
-  const um = new Y.UndoManager([notesMap(doc), connectionsMap(doc)], {
+  // 벽 획도 담는다 — 옮기기는 카드와 한 단계로 돌아온다. 그리기·지우기는 마카 기록이 맡아 기록 안 함 origin 으로 쓴다.
+  const um = new Y.UndoManager([notesMap(doc), connectionsMap(doc), strokesMap(doc)], {
     captureTimeout: UNDO_CAPTURE_TIMEOUT_MS,
     trackedOrigins: new Set<unknown>([LOCAL_ORIGIN]),
   });

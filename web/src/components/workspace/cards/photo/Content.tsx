@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   CARD_MAX_HEIGHT,
   CARD_MIN_HEIGHT,
@@ -8,8 +8,7 @@ import {
   runAsUserAction,
   useWorkspace,
 } from "@/state/workspace";
-import { AttachmentInputGuidance } from "../../AttachmentInputGuidance";
-import { IMAGE_ACCEPT } from "@/state/attachmentLimits";
+import { IMAGE_ACCEPT, IMAGE_FORMAT_LABELS, MAX_IMAGE_BYTES } from "@/state/attachmentLimits";
 import { storePhoto } from "../../canvasCapture";
 import { usePhotoUrl } from "./usePhotoUrl";
 import { useT } from "@/i18n/Provider";
@@ -126,14 +125,13 @@ export function PhotoCardContent({
 
 
 /**
- * 빈 사진 카드 (spec/card-faces.md) — 도크 사진 버튼이 만든다. 가운데 버튼을 누르면 파일 창이 뜨고,
+ * 빈 사진 카드 (spec/card-faces.md) — 도크 사진 버튼이 만든다. 가운데 사진 그림을 누르면 파일 창이 뜨고,
  * 고른 사진을 이 카드에 붙인 뒤 높이를 사진 비율로 맞춘다. 취소면 빈 카드로 남는다.
  * 버튼 밖 자리는 카드 선택·드래그다.
  */
 function EmptyPhoto({ cardId, width }: { cardId: string; width: number }) {
   const t = useT();
   const fileRef = useRef<HTMLInputElement>(null);
-  const guidanceId = useId();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const picking = useRef(false);
@@ -162,23 +160,23 @@ function EmptyPhoto({ cardId, width }: { cardId: string; width: number }) {
 
   return (
     <div
-      className="flex h-full w-full flex-col gap-2 overflow-y-auto rounded-[6px] border border-dashed border-border bg-panel p-3 text-center"
+      className="relative flex h-full w-full flex-col items-center justify-center gap-2 rounded-[6px] border border-dashed border-border bg-panel p-3 text-center"
       data-photo-root
       data-photo-empty
     >
       <button
         type="button"
-        aria-describedby={guidanceId}
+        aria-label={t("cards.photo.pick")}
+        title={t("reviewGuidance.attachment.image", { formats: IMAGE_FORMAT_LABELS, mb: MAX_IMAGE_BYTES / (1024 * 1024) })}
         disabled={saving}
         data-photo-pick
         onClick={() => fileRef.current?.click()}
-        className="rounded-full border border-border bg-bg px-3 py-1.5 text-xs text-text-soft shadow-card hover:text-text"
+        className="flex h-16 w-16 cursor-pointer items-center justify-center rounded-2xl text-text-faint transition-colors hover:bg-black/5 hover:text-text-soft disabled:cursor-default disabled:opacity-50"
       >
-        {t("cards.photo.pick")}
+        <PhotoGlyph />
       </button>
-      <AttachmentInputGuidance kind="photo" id={guidanceId} />
-      {saving && <p role="status" className="text-xs">{t("reviewGuidance.attachment.saving")}</p>}
-      {failed && <p role="alert" className="text-xs">{t("reviewGuidance.attachment.failed")}</p>}
+      {saving && <p role="status" className="text-xs text-text-soft">{t("reviewGuidance.attachment.saving")}</p>}
+      {failed && <p role="alert" className="text-xs text-text-soft">{t("reviewGuidance.attachment.failed")}</p>}
       <input
         ref={fileRef}
         type="file"
@@ -191,5 +189,16 @@ function EmptyPhoto({ cardId, width }: { cardId: string; width: number }) {
         }}
       />
     </div>
+  );
+}
+
+/** 빈 사진 카드 가운데의 사진 그림. 독 드래그 미리보기도 같은 그림을 쓴다. */
+export function PhotoGlyph({ size = 36 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="9" cy="9.5" r="1.6" fill="currentColor" />
+      <path d="M4 17.5l4.6-4.6a1.2 1.2 0 0 1 1.7 0L14 16.6l2.1-2.1a1.2 1.2 0 0 1 1.7 0L20.5 17" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

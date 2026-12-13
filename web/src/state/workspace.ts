@@ -795,6 +795,11 @@ interface WorkspaceState {
    */
   commitMove: (ids?: string[]) => void;
   /**
+   * 끄는 동안 화면에서만 옮긴 벽 획(메모판 소속·함께 고른 획)을 문서에 한 번 쓰고, 모든 획의
+   * 메모판 소속을 다시 잰다. commitMove 가 부른다. 휴지통·다른 캔버스로 놓는 길도 부른다.
+   */
+  commitStrokeMoves: () => void;
+  /**
    * 사용자 리사이즈. 코너 핸들에서 left/top 엣지를 잡으면 x/y도 함께 이동한다.
    * width/height는 [[CARD_MIN_WIDTH]] ~ [[CARD_MAX_WIDTH]], [[CARD_MIN_HEIGHT]] ~ [[CARD_MAX_HEIGHT]]로 클램프.
    */
@@ -984,6 +989,8 @@ interface WorkspaceState {
   addWallStroke: (input: NewWallStroke) => WallStroke | null;
   /** wall-marker n1: 벽 획을 지운다(모르는 id는 건너뛴다). */
   removeWallStrokes: (ids: string[]) => void;
+  /** 고른 벽 획을 지운다(Backspace·Delete). 그리기와 달리 보드 ⌘Z로 되돌린다. */
+  deleteSelectedWallStrokes: () => void;
   /**
    * wall-marker n1: 지우개 쪼개기 — 원본을 지우고 조각을 더한다. 한 트랜잭션이라 다른 기기에
    * 반만 보이지 않는다. 더해진 획을 돌려준다.
@@ -1036,7 +1043,6 @@ interface WorkspaceState {
    */
   promoteCardToNewBoard: (cardId: string, boardName?: string) => Promise<string>;
 
-  toggleAIOptOut: (id: string) => void;
   setPendingAIGate: (p: PendingAIGate | null) => void;
 
   panBy: (dx: number, dy: number) => void;
@@ -2753,6 +2759,16 @@ function loadBoardStrokes(storageBid: string | null): WallStroke[] {
   return readStrokes(doc).map((x) => (x.boardId === boardId ? x : { ...x, boardId }));
 }
 
+/**
+ * 소속을 적기 전에 그은 옛 획은 지금 놓인 메모판에 든 것으로 본다(화면만). 처음 옮길 때부터
+ * 판을 따라가고, 놓을 때(commitStrokeMoves) 문서에 소속이 적힌다.
+ */
+function adoptLegacyStrokes(strokes: WallStroke[], cards: Card[]): WallStroke[] {
+  const frames = framesIn(cards);
+  if (frames.length === 0) return strokes;
+  return strokes.map((x) => (x.frameId === undefined ? withStrokeFrame(x, frames) : x));
+}
+
 function newStrokeId(): string {
   return `s-${newBoardId()}`;
 }
@@ -2770,6 +2786,54 @@ function nextStrokeStamp(): number {
 /** 벽 획을 지금 쓸 수 있나 — 이 보드의 문서가 활성이고 입력이 막혀 있지 않다. */
 function wallWritable(get: WsGet): boolean {
   return !isWallInputBlocked() && isActiveBoard(get().currentBoardId);
+}
+
+/** 획 경계 상자의 가운데. 점이 없으면 null. */
+function strokeCenter(points: readonly StrokePoint[]): { x: number; y: number } | null {
+  if (points.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+}
+
+/** 획의 메모판 소속을 다시 잰다 — 카드 소속과 같은 판정(가운데가 든 판, 겹치면 나중 판). 같으면 그대로 돌려준다. */
+function withStrokeFrame(stroke: WallStroke, frames: Card[]): WallStroke {
+  const center = strokeCenter(stroke.points);
+  const frameId = center ? findOwningFrame(frames, center)?.id : undefined;
+  if (frameId === stroke.frameId) return stroke;
+  const next: WallStroke = { ...stroke };
+  if (frameId) next.frameId = frameId;
+  else delete next.frameId;
+  return next;
+}
+
+const framesIn = (cards: readonly Card[]): Card[] => cards.filter((c) => c.kind === "frame");
+
+/**
+ * 끄는 동안 화면에서만 옮긴 벽 획 id. 카드처럼 드래그 중에는 문서를 쓰지 않고(D4),
+ * 놓을 때 commitStrokeMoves 가 한 번 쓴다.
+ */
+const pendingStrokeMoves = new Set<string>();
+
+/** 화면의 벽 획만 dx·dy 옮긴다. 문서는 놓을 때 쓴다. */
+function shiftStrokesInView(set: WsSet, get: WsGet, ids: ReadonlySet<string>, dx: number, dy: number): void {
+  if (ids.size === 0 || (dx === 0 && dy === 0)) return;
+  let any = false;
+  const next = get().wallStrokes.map((x) => {
+    if (!ids.has(x.id)) return x;
+    any = true;
+    pendingStrokeMoves.add(x.id);
+    return {
+      ...x,
+      points: x.points.map((p) => ({ x: clampBoardCoord(p.x + dx), y: clampBoardCoord(p.y + dy) })),
+    };
+  });
+  if (any) set({ wallStrokes: next });
 }
 
 /**
@@ -3002,7 +3066,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const cards = pruned.cards;
     const connections = await loadBoardConnections(cards.map((c) => c.id));
-    const wallStrokes = loadBoardStrokes(storageBid);
+    const wallStrokes = adoptLegacyStrokes(loadBoardStrokes(storageBid), cards);
     set({
       cards,
       boards,
@@ -3068,7 +3132,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const cards = pruned.cards;
     const connections = await loadBoardConnections(cards.map((c) => c.id));
     if (seq !== boardLoadSeq) return;
-    const wallStrokes = loadBoardStrokes(storageBid);
+    const wallStrokes = adoptLegacyStrokes(loadBoardStrokes(storageBid), cards);
 
     // 3-1) 보드 메타도 문서가 원본 — 목록의 이 보드 이름을 문서 값으로 맞춘다.
     if (storageBid !== null) {
@@ -3704,6 +3768,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }));
     const boardId = get().currentBoardId;
     for (const card of moved) persistCardDebounced(card, boardId);
+    // 함께 고른 벽 획과 옮긴 판에 속한 획도 같은 만큼 — 화면만, 문서는 놓을 때(commitStrokeMoves).
+    const frameSet = new Set(selectedFrameIds);
+    const strokeIds = new Set(state.selectedWallStrokeIds);
+    for (const x of state.wallStrokes) if (x.frameId !== undefined && frameSet.has(x.frameId)) strokeIds.add(x.id);
+    shiftStrokesInView(set, get, strokeIds, dx, dy);
   },
 
   /**
@@ -3742,6 +3811,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         setSharedSnapshot(card.id, toSharedNote(initialNoteFromCard(card, boardId)));
       }
     });
+    get().commitStrokeMoves();
+  },
+
+  commitStrokeMoves: () => {
+    const moved = new Set(pendingStrokeMoves);
+    pendingStrokeMoves.clear();
+    const frames = framesIn(get().cards);
+    const now = Date.now();
+    const update: WallStroke[] = [];
+    for (const x of get().wallStrokes) {
+      const owned = withStrokeFrame(x, frames);
+      if (owned === x && !moved.has(x.id)) continue;
+      update.push({ ...owned, updatedAt: now });
+    }
+    if (update.length > 0) commitWallStrokes(set, get, { update });
   },
 
   resizeCard: (id, next) => {
@@ -3854,6 +3938,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         return c;
       }),
     }));
+    // 판에 그은 벽 획도 같이 — 화면만 옮기고 문서는 놓을 때(commitStrokeMoves) 쓴다.
+    shiftStrokesInView(
+      set,
+      get,
+      new Set(before.wallStrokes.filter((x) => x.frameId === frameId).map((x) => x.id)),
+      dx,
+      dy,
+    );
     // 2단계 리뷰 P1: 이동한 각 행(판+멤버)을 자기 card.id 키로 예약한다. 이전엔
     // `frame-move:${frameId}`라는 별도 키를 써서, persistCardDebounced(card.id 키)가
     // 예약한 renameFrame/setContent 등의 "이동 전 좌표 스냅샷" 쓰기와 순서가 섞여
@@ -4016,6 +4108,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     cancelPersist(id);
     const boardId = get().currentBoardId;
     const afterDelete = new Map(get().cards.map((c) => [c.id, c]));
+    // 판에 그은 벽 획은 제자리에 남고 소속만 풀린다(카드와 같다).
+    const releasedStrokes = get()
+      .wallStrokes.filter((x) => x.frameId === id)
+      .map((x): WallStroke => ({ ...x, frameId: undefined }));
+    if (releasedStrokes.length > 0) {
+      const byId = new Map(releasedStrokes.map((x) => [x.id, x]));
+      set((s) => ({ wallStrokes: s.wallStrokes.map((x) => byId.get(x.id) ?? x) }));
+    }
     let item: UndoStackItem | null = null;
     withActiveDoc(boardId, (doc) => {
       // cmd-z-undo n6: 멤버 frameId 해제와 판 삭제를 한 트랜잭션으로 — 1단계이고 cmd+z 1번에
@@ -4026,6 +4126,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
             const member = afterDelete.get(mid);
             if (member) writeCardToDocHandle(doc, member, boardId);
           }
+          if (releasedStrokes.length > 0) applyStrokeChanges(doc, { update: releasedStrokes });
           deleteNoteDoc(doc, id);
         }),
       ).item;
@@ -4141,6 +4242,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (moved.length === 0) return;
     const boardId = get().currentBoardId;
     for (const card of moved) persistCardDebounced(card, boardId);
+    // 옮겨진 판에 그은 벽 획도 판과 같은 만큼 따라가고, 같은 단계에서 문서에 쓴다.
+    for (const [fid, d] of frameDelta) {
+      const ids = new Set(get().wallStrokes.filter((x) => x.frameId === fid).map((x) => x.id));
+      shiftStrokesInView(set, get, ids, d.dx, d.dy);
+    }
+    if (frameDelta.size > 0) get().commitStrokeMoves();
     // 고른 메모가 판 안팎으로 옮겨졌을 수 있다 — 같은 단계에서 소속을 다시 잰다.
     const memos = moved.filter((c) => c.kind !== "frame" && ids.has(c.id)).map((c) => c.id);
     if (memos.length > 0) get().resolveMembership(memos);
@@ -4313,7 +4420,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  selectOne: (id) => set({ selectedIds: id ? [id] : [], selectedConnectionId: null }),
+  // 카드 하나만 고르면 함께 고른 벽 획 묶음도 푼다 — 그 카드를 끌 때 획이 딸려 오지 않게.
+  selectOne: (id) => set({ selectedIds: id ? [id] : [], selectedConnectionId: null, selectedWallStrokeIds: [] }),
   toggleSelect: (id) =>
     set((s) => {
       const has = s.selectedIds.includes(id);
@@ -4542,18 +4650,28 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       createdAt: input.createdAt ?? now,
       updatedAt: now,
     };
-    return commitWallStrokes(set, get, { put: [stroke] }) ? stroke : null;
+    const owned = withStrokeFrame(stroke, framesIn(get().cards));
+    // 그리기는 마카 기록이 따로 맡는다 — 보드 ⌘Z 기록에는 쌓지 않는다.
+    return withWriteOrigin(UNTRACKED_ORIGIN, () => commitWallStrokes(set, get, { put: [owned] })) ? owned : null;
+  },
+
+  deleteSelectedWallStrokes: () => {
+    const picked = new Set(get().selectedWallStrokeIds);
+    const remove = get().wallStrokes.filter((x) => picked.has(x.id)).map((x) => x.id);
+    set({ selectedWallStrokeIds: [] });
+    if (remove.length > 0) commitWallStrokes(set, get, { remove });
   },
 
   removeWallStrokes: (ids) => {
     const present = new Set(get().wallStrokes.map((x) => x.id));
     const remove = ids.filter((id) => present.has(id));
     if (remove.length === 0) return;
-    commitWallStrokes(set, get, { remove });
+    withWriteOrigin(UNTRACKED_ORIGIN, () => commitWallStrokes(set, get, { remove }));
   },
 
   replaceWallStrokes: (removeIds, add) => {
     const boardId = get().currentBoardId;
+    const frames = framesIn(get().cards);
     const put: WallStroke[] = add
       .map((input) => ({ input, points: sanitizeStrokePoints(input.points) }))
       .filter(({ points }) => points.length > 0)
@@ -4568,7 +4686,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           createdAt: input.createdAt ?? now,
           updatedAt: now,
         };
-      });
+      })
+      // 지우개 조각·되살린 획은 놓인 자리로 소속을 다시 잰다(원래 판 안이면 같은 판).
+      .map((x) => withStrokeFrame(x, frames));
     const present = new Set(get().wallStrokes.map((x) => x.id));
     const remove = removeIds.filter((id) => present.has(id));
     if (put.length === 0 && remove.length === 0) return [];
@@ -4579,7 +4699,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     ) {
       return [];
     }
-    return commitWallStrokes(set, get, { put, remove }) ? put : [];
+    return withWriteOrigin(UNTRACKED_ORIGIN, () => commitWallStrokes(set, get, { put, remove })) ? put : [];
   },
 
   moveWallStrokes: (ids, dx, dy) => {
@@ -4595,7 +4715,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           y: clampBoardCoord(p.y + dy),
         })),
         updatedAt: now,
-      }));
+      }))
+      .map((x) => withStrokeFrame(x, framesIn(get().cards)));
     if (moved.length === 0) return;
     commitWallStrokes(set, get, { update: moved });
   },
@@ -4910,19 +5031,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return id;
   },
 
-  toggleAIOptOut: (id) => {
-    let updated: Card | undefined;
-    set((s) => ({
-      cards: s.cards.map((c) => {
-        if (c.id !== id) return c;
-        updated = { ...c, aiOptOut: !c.aiOptOut };
-        return updated;
-      }),
-    }));
-    if (updated) {
-      persistCard(updated, get().currentBoardId);
-    }
-  },
 
   setPendingAIGate: (p) => set({ pendingAIGate: p }),
 
@@ -5468,7 +5576,9 @@ const RECORDED_ACTIONS = [
   "remove",
   "removeSelected",
   "restoreFromTrash",
-  "toggleAIOptOut",
+  "moveWallStrokes",
+  "deleteSelectedWallStrokes",
+  "commitStrokeMoves",
 ] as const satisfies readonly (keyof WorkspaceState)[];
 /* 기록 안 하는 동작과 그 자기 칸. 자기 칸이 있으면 문서에는 그 칸만 쓴다(웨이브 3). */
 const UNTRACKED_ACTIONS = {

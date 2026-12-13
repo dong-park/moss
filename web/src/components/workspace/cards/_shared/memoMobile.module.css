@@ -22,7 +22,7 @@
     margin-top: 8px;
   }
   .tools button, .scaleToggle { min-width: 44px; min-height: 44px; }
-  .title { width: 100% !important; min-width: 0; height: 44px !important; font-size: 16px !important; }
+  .title { width: 100% !important; min-width: 0; height: 44px !important; font-size: 20px !important; }
   .scroll { overscroll-behavior: contain; scroll-padding-block: 16px; }
   .body { min-height: 96px; }
   .surface[data-memo-layout="reflow"] .body { width: 100% !important; overflow-wrap: anywhere; }

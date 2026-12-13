@@ -61,8 +61,15 @@ function dragTo(source: Element, target: Element): boolean {
   return accepted;
 }
 
+function create(kind: "새 폴더" | "새 캔버스") {
+  fireEvent.click(document.querySelector("[data-finder-create]")!);
+  fireEvent.click(screen.getByLabelText(kind));
+}
+
+const showMine = () => fireEvent.click(document.querySelector('[data-finder-nav="mine"]')!);
+
 async function newFolderNamed(name: string) {
-  fireEvent.click(screen.getByLabelText("새 폴더"));
+  create("새 폴더");
   const input = await screen.findByLabelText("name");
   fireEvent.change(input, { target: { value: name } });
   fireEvent.keyDown(input, { key: "Enter" });
@@ -77,7 +84,7 @@ describe("Finder 창", () => {
     renderFinder();
     act(() => useFinder.getState().openFinderAt("f-later"));
     await screen.findByRole("dialog", { name: "Finder" });
-    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("root");
+    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("내 캔버스");
     // 공유받은 폴더를 받아 왔다.
     const now = Date.now();
     await getDB().folders.put({ id: "f-later", name: "가족여행", parentFolderId: null, remote: true, createdAt: now, updatedAt: now });
@@ -106,6 +113,7 @@ describe("Finder 창", () => {
     useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
     useFinder.getState().openFinder();
     renderFinder();
+    showMine();
 
     await newFolderNamed("웨딩");
     fireEvent.doubleClick(items().getByRole("option", { name: "웨딩" }));
@@ -120,30 +128,29 @@ describe("Finder 창", () => {
     );
     expect(inv.parentFolderId).toBe(wed.id);
     expect(hall.parentFolderId).toBe(inv.id);
-    // 트리에 세 단이 펼쳐져 있다.
+    // 사이드바 폴더 트리에 세 단이 펼쳐져 있다.
     expect(locations().getByText("웨딩")).toBeTruthy();
     expect(locations().getByText("청첩장")).toBeTruthy();
     expect(locations().getByText("식장")).toBeTruthy();
 
-    // root 트리의 캔버스를 오른쪽 목록의 「식장」 폴더로 끌어 놓는다.
-    const canvasRow = document.querySelector('[data-finder-tree-board="c1"]')!;
-    const hallIcon = items().getByRole("option", { name: "식장" });
-    expect(dragTo(canvasRow, hallIcon)).toBe(true);
+    // 검색으로 root 의 캔버스를 찾아 결과의 「식장」 폴더로 끌어 놓는다.
+    fireEvent.change(screen.getByLabelText("검색"), { target: { value: "식" } });
+    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("검색 결과");
+    const found = items().getByRole("option", { name: "식전영상" });
+    expect(dragTo(found, items().getByRole("option", { name: "식장" }))).toBe(true);
     await waitFor(() => expect(useWorkspace.getState().boards.find((b) => b.id === "c1")?.folderId).toBe(hall.id));
-    // 목록: 식장 폴더 항목 수가 1, 트리: root 바로 아래에서 빠지고 식장 아래로.
-    await waitFor(() => expect(within(hallIcon).getByText("1개 항목")).toBeTruthy());
-    const hallRow = document.querySelector(`[data-finder-tree-folder="${hall.id}"]`)!;
-    fireEvent.click(within(hallRow as HTMLElement).getByRole("button"));
-    await waitFor(() => {
-      const row = document.querySelector('[data-finder-tree-board="c1"]')!;
-      expect(row.closest(`li:has(> [data-finder-tree-folder="${hall.id}"])`)).toBeTruthy();
-    });
 
-    // 오른쪽 목록 안에서 식장 폴더로 들어가면 캔버스가 보인다.
+    // 검색을 지우면 청첩장으로 돌아오고, 식장 폴더 항목 수가 1이다.
+    fireEvent.change(screen.getByLabelText("검색"), { target: { value: "" } });
+    const hallIcon = items().getByRole("option", { name: "식장" });
+    await waitFor(() => expect(within(hallIcon).getByText("1개 항목")).toBeTruthy());
+
+    // 식장 폴더로 들어가면 캔버스가 보인다.
     fireEvent.doubleClick(hallIcon);
     expect(await items().findByRole("option", { name: "식전영상" })).toBeTruthy();
+    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("식장");
 
-    // 트리의 root 로 다시 끌어 놓으면 root 목록으로 돌아온다.
+    // 사이드바 「내 캔버스」로 끌어 놓으면 root 로 돌아온다.
     const icon = items().getByRole("option", { name: "식전영상" });
     expect(dragTo(icon, document.querySelector("[data-finder-tree-root]")!)).toBe(true);
     await waitFor(() => expect(useWorkspace.getState().boards.find((b) => b.id === "c1")?.folderId ?? null).toBeNull());
@@ -167,7 +174,7 @@ describe("Finder 창", () => {
     useFinder.getState().openFinder();
     renderFinder();
 
-    // 공유받은 폴더는 사이드바 맨 위 칸에 공유한 사람 이름과 함께 있고, root 트리에는 없다.
+    // 공유받은 폴더는 사이드바 「공유받은 폴더」 칸에 공유한 사람 이름과 함께 있고, 내 폴더 트리에는 없다.
     const shared = within(document.querySelector("[data-finder-shared]") as HTMLElement);
     expect(shared.getByText("팀 기획")).toBeTruthy();
     expect(shared.getByText("지수")).toBeTruthy();
@@ -208,6 +215,7 @@ describe("Finder 창", () => {
     const id = await useWorkspace.getState().createFolder("여행");
     useFinder.getState().openFinder();
     renderFinder();
+    showMine();
     fireEvent.click(items().getByRole("option", { name: "여행" }));
     fireEvent.click(screen.getByLabelText("이름 바꾸기"));
     const input = await screen.findByLabelText("name");
@@ -228,8 +236,9 @@ describe("Finder 창", () => {
     const id = await useWorkspace.getState().createFolder("일");
     useFinder.getState().openFinder();
     renderFinder();
+    showMine();
     fireEvent.doubleClick(items().getByRole("option", { name: "일" }));
-    fireEvent.click(screen.getByLabelText("새 캔버스"));
+    create("새 캔버스");
     await waitFor(() => expect(useWorkspace.getState().boards.some((b) => b.folderId === id)).toBe(true));
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
   });
@@ -239,6 +248,7 @@ describe("Finder 창", () => {
     renderFinder();
     const win = screen.getByRole("dialog", { name: "Finder" });
     expect(document.activeElement).toBe(win);
+    showMine();
     const spy = vi.fn();
     window.addEventListener("keydown", spy);
     fireEvent.mouseDown(items().getByRole("option", { name: "여행" }));
@@ -249,19 +259,70 @@ describe("Finder 창", () => {
     expect(await screen.findByText("폴더를 지울까요?")).toBeTruthy();
   });
 
-  it("사이드바에서 다른 폴더의 캔버스를 고르면 그 폴더를 열어 이름을 바꿀 수 있다", async () => {
+  it("검색으로 다른 폴더의 캔버스를 찾아 이름을 바꿀 수 있다", async () => {
     const id = await useWorkspace.getState().createFolder("일");
     await useStorage.getState().saveBoard({ id: "c9", name: "기획안", isSystem: false, folderId: id });
     useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
     useFinder.getState().openFinder();
     renderFinder();
-    fireEvent.click(within(document.querySelector(`[data-finder-tree-folder="${id}"]`) as HTMLElement).getByRole("button"));
-    fireEvent.click(document.querySelector('[data-finder-tree-board="c9"]')!);
-    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("일");
+    fireEvent.change(screen.getByLabelText("검색"), { target: { value: "기획" } });
+    fireEvent.click(items().getByRole("option", { name: "기획안" }));
     fireEvent.click(screen.getByLabelText("이름 바꾸기"));
     const input = await screen.findByLabelText("name");
     fireEvent.change(input, { target: { value: "기획안 2" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(useWorkspace.getState().boards.find((b) => b.id === "c9")?.name).toBe("기획안 2"));
+  });
+
+  it("처음 열면 최근 보기다 — 모든 캔버스를 마지막으로 연 순서로 보여 준다", async () => {
+    const id = await useWorkspace.getState().createFolder("일");
+    await useStorage.getState().saveBoard({ id: "old", name: "옛 캔버스", isSystem: false });
+    await useStorage.getState().saveBoard({ id: "new", name: "새 캔버스 A", isSystem: false, folderId: id });
+    await useStorage.getState().saveBoard({ id: "old", lastOpenedAt: 1000 });
+    await useStorage.getState().saveBoard({ id: "new", lastOpenedAt: Date.now() });
+    useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
+    useFinder.getState().openFinder();
+    renderFinder();
+    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("최근");
+    const names = items().getAllByRole("option").map((el) => el.getAttribute("aria-label"));
+    // 폴더는 최근 보기에 없고, 폴더 안 캔버스도 함께 나온다.
+    expect(names).not.toContain("일");
+    expect(names.indexOf("새 캔버스 A")).toBeLessThan(names.indexOf("옛 캔버스"));
+    expect(within(items().getByRole("option", { name: "옛 캔버스" })).getByText(/열어 봄$/)).toBeTruthy();
+  });
+
+  it("캔버스를 더블클릭하면 Finder 가 닫히고 그 캔버스로 간다", async () => {
+    await useStorage.getState().saveBoard({ id: "c5", name: "가계부", isSystem: false });
+    useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
+    const navigate = vi.spyOn(useWorkspace.getState(), "navigateToBoard").mockResolvedValue(undefined as never);
+    useFinder.getState().openFinder();
+    renderFinder();
+    fireEvent.click(items().getByRole("option", { name: "가계부" }));
+    expect(screen.getByRole("dialog", { name: "Finder" })).toBeTruthy();
+    fireEvent.doubleClick(items().getByRole("option", { name: "가계부" }));
+    expect(navigate).toHaveBeenCalledWith("c5");
+    expect(screen.queryByRole("dialog", { name: "Finder" })).toBeNull();
+    navigate.mockRestore();
+  });
+
+  it("사이드바 폴더는 하위 폴더가 있을 때만 펼침 단추가 있다", async () => {
+    const parent = await useWorkspace.getState().createFolder("웨딩");
+    const leaf = await useWorkspace.getState().createFolder("여행");
+    await useWorkspace.getState().createFolder("청첩장", parent);
+    useFinder.getState().openFinder();
+    renderFinder();
+    const row = (id: string) => document.querySelector(`[data-finder-tree-folder="${id}"]`) as HTMLElement;
+    expect(within(row(parent)).queryByRole("button")).toBeTruthy();
+    expect(within(row(leaf)).queryByRole("button")).toBeNull();
+  });
+
+  it("격자와 목록을 바꿔 본다", async () => {
+    useFinder.getState().openFinder();
+    renderFinder();
+    const area = document.querySelector("[data-finder-items]")!;
+    expect(area.getAttribute("data-finder-layout")).toBe("grid");
+    fireEvent.click(screen.getByLabelText("목록으로 보기"));
+    expect(area.getAttribute("data-finder-layout")).toBe("list");
+    expect(screen.getByLabelText("목록으로 보기").getAttribute("aria-pressed")).toBe("true");
   });
 });

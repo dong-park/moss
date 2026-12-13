@@ -161,8 +161,9 @@ describe("원격 획의 boardId는 이 문서의 보드로 덮는다", () => {
   });
 });
 
-describe("frameId는 스키마에서 빠졌다", () => {
-  it("문서에 frameId가 적혀 와도 읽지 않고, 쓰지도 않는다", () => {
+// 2026-12-13 주인 결정: 메모판 위 획은 메모판을 따라간다(marker-meets-sticky D4=B). frameId 를 다시 쓴다.
+describe("frameId는 획의 메모판 소속이다", () => {
+  it("문서의 frameId를 읽고 쓴다. 빈 값은 소속 없음으로 읽는다", () => {
     const doc = new Y.Doc();
     const m = strokeToYMap({
       id: "s",
@@ -172,13 +173,12 @@ describe("frameId는 스키마에서 빠졌다", () => {
       width: "thin",
       createdAt: 1,
       updatedAt: 1,
-      // 옛 데이터·낯선 피어가 넣은 값
       frameId: "frame-9",
     } as WallStroke);
-    expect(m.has("frameId")).toBe(false);
     strokesMap(doc).set("s", m);
-    // 원격이 키를 직접 더했다.
-    m.set("frameId", "frame-9");
+    expect(readStroke(doc, "s")?.frameId).toBe("frame-9");
+    // 원격이 빈 값을 적었다.
+    m.set("frameId", "");
     expect(readStroke(doc, "s")).not.toHaveProperty("frameId");
   });
 });

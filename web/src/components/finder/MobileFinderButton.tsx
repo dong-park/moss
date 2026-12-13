@@ -2,7 +2,7 @@
 
 import { useT } from "@/i18n/Provider";
 import { useFinder } from "./finderStore";
-import { FolderGlyph } from "./FinderWindow";
+import { FolderGlyph } from "./glyphs";
 
 /** finder-folders N10: 좁은 화면 탭 줄 앞의 폴더 단추. 누르면 화면 전체 Finder 를 연다. */
 export function MobileFinderButton() {

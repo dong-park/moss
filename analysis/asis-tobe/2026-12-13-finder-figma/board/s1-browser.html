@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>장면 1 캔버스 고르기</title>
+<style>
+@font-face{font-family:SUIT;src:url("SUIT-Variable.woff2") format("woff2");font-weight:100 900}
+*{box-sizing:border-box}
+body{margin:0;font-family:SUIT,-apple-system,sans-serif}
+.board{width:1840px;height:880px;padding:32px;background:#f5f3ee;color:#1d1c19;display:flex;flex-direction:column;gap:20px}
+.cols{display:flex;gap:32px}
+.col{width:872px;display:flex;flex-direction:column;gap:10px}
+.tag{display:flex;align-items:center;gap:8px;font-size:13px;color:#5b5850}
+.pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em}
+.pill.as{background:#e4e1d8;color:#3d3b35}
+.pill.to{background:#1f3b57;color:#fff}
+.leg{display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.5;color:#2b2a26}
+.ln{display:inline-flex;width:20px;height:20px;border-radius:50%;background:#d93a40;color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center;margin-right:8px;vertical-align:1px}
+.win{position:relative;width:872px;height:520px;border-radius:12px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.mark{position:absolute;outline:2px solid #d93a40;outline-offset:3px;border-radius:10px;pointer-events:none}
+.mn{position:absolute;top:-6px;left:-36px;width:24px;height:24px;border-radius:50%;background:#d93a40;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35);z-index:5}
+.call{position:absolute;background:#fff;color:#1d1c19;font-size:12.5px;line-height:1.45;padding:8px 10px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.3);z-index:6}
+
+/* TO-BE 파일 브라우저 */
+.fb{position:absolute;inset:0;display:flex;background:#fff;font-size:12px;color:#1e1e1e}
+.side{width:196px;background:#f7f7f6;border-right:1px solid #e8e8e6;display:flex;flex-direction:column;padding:10px 8px;gap:2px}
+.lights{display:flex;gap:6px;padding:2px 6px 10px}
+.lights i{width:10px;height:10px;border-radius:50%;display:block}
+.ws{display:flex;align-items:center;gap:8px;padding:6px;border-radius:6px;font-weight:700;font-size:12.5px}
+.av{width:20px;height:20px;border-radius:50%;background:#1e1e1e;color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.search{margin:6px 0 8px;height:28px;border-radius:6px;background:#fff;border:1px solid #e3e3e1;display:flex;align-items:center;gap:6px;padding:0 8px;color:#9a9a96}
+.nav{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:#3b3b39}
+.nav.on{background:#e9e9e6;font-weight:700;color:#1e1e1e}
+.nav svg{flex:none}
+.sec{display:flex;justify-content:space-between;align-items:center;padding:14px 8px 4px;font-size:11px;color:#8a8a86;font-weight:600}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.head{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid #efefed}
+.head h2{margin:0;font-size:17px;font-weight:800}
+.btn{height:28px;padding:0 12px;border-radius:6px;background:#0d99ff;color:#fff;font-weight:700;display:flex;align-items:center;gap:6px}
+.sub{height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+.tabs{display:flex;gap:16px;height:100%}
+.tabs span{display:flex;align-items:center;color:#8a8a86;font-weight:600}
+.tabs span.on{color:#1e1e1e;box-shadow:inset 0 -2px #1e1e1e}
+.tools{display:flex;align-items:center;gap:10px;color:#5b5b58}
+.seg{display:flex;border:1px solid #e3e3e1;border-radius:6px;overflow:hidden}
+.seg b{width:26px;height:22px;display:flex;align-items:center;justify-content:center}
+.seg b.on{background:#efefed}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 16px;padding:8px 20px 20px}
+.card{display:flex;flex-direction:column;gap:7px}
+.th{position:relative;height:122px;border-radius:8px;border:1px solid #e6e6e4;overflow:hidden}
+.cork{background:#cfa173;background-image:radial-gradient(#a9773f 1.2px,transparent 1.4px);background-size:12px 12px}
+.plain{background:#eef0f2}
+.st{position:absolute;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.meta{display:flex;align-items:center;gap:8px}
+.meta .t{flex:1;min-width:0}
+.meta .n{font-weight:700;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta .d{color:#8a8a86;font-size:11px;margin-top:2px}
+.stack{display:flex;gap:-8px}
+.stack .av{width:18px;height:18px;font-size:9px;border:2px solid #fff;margin-left:-6px}
+.proj{background:#f4f4f2;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px}
+.proj div{border-radius:4px}
+</style>
+</head>
+<body>
+<div class="board">
+  <div style="display:flex;flex-direction:column;gap:6px">
+    <div style="font-size:13px;font-weight:600;color:#6b685f">장면 1 / 1</div>
+    <h1 style="margin:0;font-size:26px;font-weight:800">Finder를 열어 이어서 할 캔버스를 고른다</h1>
+    <div style="font-size:15px;color:#4a4842">누르면: 독의 폴더 아이콘을 누른다. 지금은 어두운 Finder 창이 뜬다. 바뀐 뒤에는 피그마 파일 브라우저 같은 밝은 창이 뜬다.</div>
+  </div>
+  <div class="cols">
+    <!-- AS-IS -->
+    <div class="col">
+      <div class="tag"><span class="pill as">AS-IS</span><span>지금 · 사용자 캡처 (localhost:3000, 12/13)</span></div>
+      <div class="win" style="background:#262626">
+        <img src="../screens/s1-asis.png" style="position:absolute;left:-12px;top:-34px;width:896px">
+        <div class="mark" style="left:20px;top:84px;width:218px;height:220px"><span class="mn" style="left:auto;right:-14px;top:-14px">1</span></div>
+        <div class="mark" style="left:290px;top:100px;width:240px;height:110px"><span class="mn">2</span></div>
+        <div class="mark" style="left:676px;top:12px;width:180px;height:44px"><span class="mn">3</span></div>
+        <div class="call" style="left:300px;top:250px;width:250px">캔버스가 모두 같은 네모 아이콘이에요. 열어 보기 전에는 무엇이 들었는지 몰라요.</div>
+        <div class="call" style="left:600px;top:80px;width:220px">이름 없는 아이콘 5개. 무슨 버튼인지 올려 봐야 알아요.</div>
+      </div>
+      <div class="leg">
+        <div><span class="ln">1</span>왼쪽이 "공유받은 폴더"와 "위치 › root" 나무 구조라 최근에 연 캔버스를 바로 찾기 어렵다.</div>
+        <div><span class="ln">2</span>캔버스와 폴더가 똑같은 아이콘이라 내용을 열어 봐야 안다.</div>
+        <div><span class="ln">3</span>새 폴더·새 캔버스·이름 바꾸기·올리기·삭제가 글자 없는 아이콘 5개다.</div>
+      </div>
+    </div>
+    <!-- TO-BE -->
+    <div class="col">
+      <div class="tag"><span class="pill to">TO-BE</span><span>바뀐 뒤 · 미구현 제안 · 시안</span></div>
+      <div class="win">
+        <div class="fb">
+          <div class="side">
+            <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+            <div class="ws"><span class="av">동</span>동박의 moss<span style="color:#9a9a96;margin-left:auto">▾</span></div>
+            <div class="search"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>검색</div>
+            <div style="position:relative">
+              <div class="nav on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>최근</div>
+              <div class="nav"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>내 캔버스</div>
+              <div class="nav"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="9" r="3.5"/><circle cx="17" cy="11" r="2.5"/><path d="M3 20c0-3.5 3-5.5 6-5.5s6 2 6 5.5M15 15.5c3 0 6 1.5 6 4.5"/></svg>공유받은 항목</div>
+              <div class="nav"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>휴지통</div>
+              <div class="mark" style="left:0;top:0;width:180px;height:112px"><span class="mn" style="left:auto;right:-14px;top:-14px">1</span></div>
+            </div>
+            <div class="sec"><span>폴더</span><span style="font-size:14px">+</span></div>
+            <div class="nav"><svg width="14" height="12" viewBox="0 0 56 44"><path d="M2 6a4 4 0 0 1 4-4h14l5 5h25a4 4 0 0 1 4 4v3H2z" fill="#4a9ff0"/><rect x="2" y="11" width="52" height="31" rx="4" fill="#6bb6ff"/></svg>결혼준비 자료</div>
+            <div class="nav"><svg width="14" height="12" viewBox="0 0 56 44"><path d="M2 6a4 4 0 0 1 4-4h14l5 5h25a4 4 0 0 1 4 4v3H2z" fill="#4a9ff0"/><rect x="2" y="11" width="52" height="31" rx="4" fill="#6bb6ff"/></svg>이름 없는 보드<span style="margin-left:auto;color:#9a9a96;font-size:10.5px">호홍</span></div>
+          </div>
+          <div class="main">
+            <div class="head">
+              <h2>최근</h2>
+              <div style="position:relative">
+                <div class="btn"><span style="font-size:15px;line-height:1">+</span>새로 만들기</div>
+                <div class="mark" style="left:0;top:0;width:100%;height:28px"><span class="mn">3</span></div>
+              </div>
+            </div>
+            <div class="sub">
+              <div class="tabs"><span class="on">최근 연 캔버스</span><span>공유받은 캔버스</span></div>
+              <div class="tools"><span>최근 편집순 ▾</span><div class="seg"><b class="on"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></b><b><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 6h16M4 12h16M4 18h16"/></svg></b></div></div>
+            </div>
+            <div class="grid">
+              <div class="card" style="position:relative">
+                <div class="th plain">
+                  <div class="st" style="left:30px;top:22px;width:56px;height:52px;background:#f3d36b;transform:rotate(-2deg);font-size:10px;padding:5px">하이</div>
+                  <div class="st" style="left:104px;top:34px;width:70px;height:40px;background:#fff;border-radius:3px"></div>
+                  <div class="st" style="left:96px;top:84px;width:50px;height:22px;background:#fff;border-radius:3px"></div>
+                </div>
+                <div class="meta"><div class="t"><div class="n">동박</div><div class="d">기본 캔버스 · 방금 전</div></div></div>
+                <div class="mark" style="left:0;top:0;width:100%;height:122px"><span class="mn" style="left:auto;right:-14px;top:-14px">2</span></div>
+              </div>
+              <div class="card">
+                <div class="th cork">
+                  <div class="st" style="left:16px;top:14px;width:58px;height:44px;background:#6b4e3d"></div>
+                  <div class="st" style="left:82px;top:20px;width:52px;height:40px;background:#e9c64a"></div>
+                  <div class="st" style="left:142px;top:12px;width:44px;height:56px;background:#c9665a"></div>
+                  <div class="st" style="left:24px;top:68px;width:60px;height:38px;background:#fff"></div>
+                  <div class="st" style="left:96px;top:72px;width:56px;height:34px;background:#fff"></div>
+                </div>
+                <div class="meta"><div class="t"><div class="n">결혼준비</div><div class="d">2시간 전 편집</div></div><div class="stack"><span class="av" style="background:#7a5cff">호</span><span class="av">동</span></div></div>
+              </div>
+              <div class="card">
+                <div class="th cork">
+                  <div class="st" style="left:40px;top:26px;width:60px;height:56px;background:#f3d36b"></div>
+                  <div class="st" style="left:110px;top:40px;width:60px;height:46px;background:#9fd3a3"></div>
+                </div>
+                <div class="meta"><div class="t"><div class="n">(이름 없는 프로젝트)</div><div class="d">어제 편집</div></div></div>
+              </div>
+              <div class="card">
+                <div class="th proj">
+                  <div class="cork"></div><div class="plain" style="background:#eef0f2"></div><div class="cork"></div><div style="background:#e5e5e2"></div>
+                </div>
+                <div class="meta"><svg width="16" height="13" viewBox="0 0 56 44"><path d="M2 6a4 4 0 0 1 4-4h14l5 5h25a4 4 0 0 1 4 4v3H2z" fill="#4a9ff0"/><rect x="2" y="11" width="52" height="31" rx="4" fill="#6bb6ff"/></svg><div class="t"><div class="n">이름 없는 보드</div><div class="d">폴더 · 캔버스 3개 · 호홍 공유</div></div></div>
+              </div>
+              <div class="card">
+                <div class="th cork">
+                  <div class="st" style="left:22px;top:20px;width:150px;height:30px;background:#fff"></div>
+                  <div class="st" style="left:22px;top:58px;width:70px;height:46px;background:#f3d36b"></div>
+                </div>
+                <div class="meta"><div class="t"><div class="n">짬처리</div><div class="d">3일 전 편집</div></div></div>
+              </div>
+              <div class="card">
+                <div class="th cork">
+                  <div class="st" style="left:60px;top:30px;width:80px;height:60px;background:#fff"></div>
+                </div>
+                <div class="meta"><div class="t"><div class="n">어케이</div><div class="d">지난주 편집</div></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="call" style="left:470px;top:340px;width:210px;display:none"></div>
+      </div>
+      <div class="leg">
+        <div><span class="ln">1</span>왼쪽을 최근 · 내 캔버스 · 공유받은 항목 · 휴지통 메뉴로 바꾼다 — 열자마자 최근 캔버스가 보인다.</div>
+        <div><span class="ln">2</span>캔버스마다 내용 미리보기 썸네일과 편집 시각이 붙는다 — 열어 보지 않고 고른다.</div>
+        <div><span class="ln">3</span>아이콘 5개를 "새로 만들기" 버튼 하나로 모으고 나머지는 우클릭 메뉴로 보낸다 — 무엇을 누를지 글자로 보인다.</div>
+      </div>
+    </div>
+  </div>
+  <div style="font-size:12px;color:#6b685f">예시 값: 썸네일 그림, 편집 시각, 공유 아바타, 폴더 이름 "결혼준비 자료". 캔버스 이름은 사용자 캡처에서 가져왔다. 정할 것: 창 크기, 썸네일 만드는 법, 목록 보기 유지 여부.</div>
+</div>
+</body>
+</html>

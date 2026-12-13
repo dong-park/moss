@@ -1,5 +1,6 @@
 "use client";
 
+import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/i18n/Provider";
@@ -11,6 +12,7 @@ import { useShare } from "@/state/share/store";
 import { systemBoardName } from "@/state/systemBoardName";
 import { useWorkspace } from "@/state/workspace";
 import {
+  agoOf,
   canDropOn,
   childrenOf,
   folderPath,
@@ -18,29 +20,39 @@ import {
   isReceivedFolder,
   itemCount,
   receivedTops,
+  recentBoards,
+  searchItems,
+  sortBoardsBy,
   type FinderBoard,
   type FinderData,
   type FinderFolder,
   type FinderItem,
 } from "./finderModel";
 import { useFinder } from "./finderStore";
+import { BoardThumb } from "./BoardThumb";
+import { CanvasGlyph, FolderGlyph, SharedBadge } from "./glyphs";
 import { isCommitEnter } from "@/components/workspace/ime";
 import { useCompactControls } from "@/components/workspace/useCompactControls";
 import { MobileFinder } from "./MobileFinder";
 
 /**
  * finder-folders N6: 캔버스 위에 뜨는 Finder 창(설계 `spec/finder-folders.md` 「Finder 창」).
+ * 2026-12-13: 피그마 파일 브라우저 모양으로 바꿨다(시안 `analysis/asis-tobe/2026-12-13-finder-figma`).
  *
- * - 왼쪽 사이드바: 위 「공유받은 폴더」(공유한 사람 이름), 아래 「위치」 root 트리.
- * - 오른쪽: 고른 폴더의 폴더와 캔버스 아이콘 보기.
- * - 새 폴더·새 캔버스·이름 바꾸기·삭제·끌어 옮기기·폴더 공유.
- * - 캔버스 더블클릭은 그 캔버스를 연다(N7 탭 줄이 들어오면 탭을 연다).
+ * - 왼쪽: 검색, 보기 셋(최근·내 캔버스·공유받은 항목), 내 폴더 트리, 공유받은 폴더.
+ * - 오른쪽: 경로 제목, 「새로 만들기」, 정렬·격자/목록, 미리보기 카드.
+ * - 고르면 이름 바꾸기·공유·삭제 단추가 뜬다. 우클릭 메뉴와 Enter·Delete 도 같다.
+ * - 캔버스 더블클릭은 그 캔버스를 연다.
  * - 끌어 놓기는 HTML5 drag 이벤트다 — 캔버스의 OS 파일 드롭("Files")과 섞이지 않게 자기 형식만 받는다.
  */
 
 const DRAG_TYPE = "application/x-moss-finder-item";
-const WINDOW_W = 760;
-const WINDOW_H = 460;
+const WINDOW_W = 960;
+const WINDOW_H = 600;
+
+type Nav = "recent" | "mine" | "shared";
+type SortBy = "recent" | "name";
+type Layout = "grid" | "list";
 
 /** 창 왼쪽 위를 화면 안에 묶는다 — 제목 막대가 화면 밖으로 사라지지 않게. */
 function clampPosition(x: number, y: number): { x: number; y: number } {
@@ -75,8 +87,9 @@ function FinderWindowBody() {
   const folders = useWorkspace((s) => s.folders);
   const storeBoards = useWorkspace((s) => s.boards);
   const byBoard = useShare((s) => s.byBoard);
+  const userName = useAuth((s) => s.user?.name ?? "");
 
-  // 기본 캔버스 행이 아직 없을 수 있다(첫 실행) — root 에는 늘 보인다.
+  // 기본 캔버스 행이 아직 없을 수 있다(첫 실행) — 내 캔버스에는 늘 보인다.
   const boards = useMemo<FinderBoard[]>(() => {
     if (storeBoards.some((b) => b.id === SYSTEM_BOARD_ID)) return storeBoards;
     return [{ id: SYSTEM_BOARD_ID, name: "", isSystem: true, folderId: null }, ...storeBoards];
@@ -86,17 +99,24 @@ function FinderWindowBody() {
     [folders, boards, byBoard],
   );
 
-  /** 고른 폴더. null 이면 root. 지워졌으면(다른 멤버 정리·삭제) root 로 본다. */
-  // N11: 폴더 초대를 받고 열면 그 폴더에서 시작한다(openFinderAt). 받아 오기 전이면 root 로 보이다가 생기면 그 폴더다.
-  const [pickedLocation, setLocation] = useState<string | null>(() => useFinder.getState().startFolder);
+  // N11: 폴더 초대를 받고 열면 그 폴더에서 시작한다(openFinderAt). 받아 오기 전이면 내 캔버스로 보이다가 생기면 그 폴더다.
+  const [startFolder] = useState<string | null>(() => useFinder.getState().startFolder);
   useEffect(() => {
     if (useFinder.getState().startFolder !== null) useFinder.setState({ startFolder: null });
   }, []);
+  const [pickedNav, setNav] = useState<Nav>(startFolder !== null ? "mine" : "recent");
+  /** 고른 폴더. null 이면 보기의 맨 위. 지워졌으면(다른 멤버 정리·삭제) 맨 위로 본다. */
+  const [pickedLocation, setLocation] = useState<string | null>(startFolder);
   const location = pickedLocation !== null && folders.some((f) => f.id === pickedLocation) ? pickedLocation : null;
-  const [back, setBack] = useState<(string | null)[]>([]);
-  const [forward, setForward] = useState<(string | null)[]>([]);
+  const nav: Nav = location !== null ? (isReceivedFolder(data, location) ? "shared" : "mine") : pickedNav;
+  const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState<SortBy>("recent");
+  const [layout, setLayout] = useState<Layout>("grid");
   const [selected, setSelected] = useState<FinderItem | null>(null);
   const [renaming, setRenaming] = useState<FinderItem | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  /** 「N분 전」의 기준 시각. 창을 열 때 한 번 잡는다. */
+  const [now] = useState(() => Date.now());
   /** 트리에서 손으로 펼친 것과 접은 것. 지금 폴더까지의 줄은 접지 않았으면 펼쳐 보인다. */
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -109,17 +129,14 @@ function FinderWindowBody() {
   const pathIds = useMemo(() => new Set(folderPath(data, location).map((f) => f.id)), [data, location]);
   const isExpanded = (id: string) => opened.has(id) || (pathIds.has(id) && !collapsed.has(id));
 
-  const go = useCallback(
-    (folderId: string | null) => {
-      if (folderId === location) return;
-      setBack((b) => [...b, location]);
-      setForward([]);
-      setLocation(folderId);
-      setSelected(null);
-      setRenaming(null);
-    },
-    [location],
-  );
+  const go = useCallback((nextNav: Nav, folderId: string | null) => {
+    setNav(nextNav);
+    setLocation(folderId);
+    setQuery("");
+    setSelected(null);
+    setRenaming(null);
+  }, []);
+  const goFolder = (folderId: string) => go(isReceivedFolder(data, folderId) ? "shared" : "mine", folderId);
 
   const boardLabel = useCallback(
     (b: FinderBoard) => {
@@ -128,6 +145,8 @@ function FinderWindowBody() {
     },
     [boards, t],
   );
+
+  const folderLabel = (f: FinderFolder) => (f.name.trim() === "" ? t("finder.unnamedFolder") : f.name);
 
   const fail = useCallback(
     (kind: "move" | "action", err: unknown) =>
@@ -169,7 +188,7 @@ function FinderWindowBody() {
     },
   });
 
-  /** target(null=root) 에 놓을 수 있는 곳의 drag 이벤트. 놓을 수 없으면 drop 을 받지 않는다. */
+  /** target(null=내 root) 에 놓을 수 있는 곳의 drag 이벤트. 놓을 수 없으면 drop 을 받지 않는다. */
   const dropProps = (target: string | null) => {
     const key = target ?? "root";
     return {
@@ -197,9 +216,17 @@ function FinderWindowBody() {
   };
 
   /* ─ 만들기·이름 바꾸기·삭제·공유 ─ */
+  /** 만든 것이 보이는 보기로 옮긴다 — 폴더 밖에서 만들면 내 캔버스 맨 위다. */
+  const showCreated = () => {
+    setQuery("");
+    if (location === null) setNav("mine");
+  };
+
   const newFolder = async () => {
+    setCreateOpen(false);
     try {
       const id = await useWorkspace.getState().createFolder(t("finder.newFolderName"), location);
+      showCreated();
       setSelected({ kind: "folder", id });
       setRenaming({ kind: "folder", id });
     } catch (err) {
@@ -208,12 +235,14 @@ function FinderWindowBody() {
   };
 
   const newCanvas = async () => {
+    setCreateOpen(false);
     const before = new Set(useWorkspace.getState().boards.map((b) => b.id));
     try {
       const id = await useWorkspace
         .getState()
         .createBoard(t("finder.newCanvasName"), { folderId: location, navigate: false });
       if (before.has(id)) return; // 만들지 못했다(서버 한도·이전 중)
+      showCreated();
       setSelected({ kind: "board", id });
       setRenaming({ kind: "board", id });
     } catch (err) {
@@ -237,33 +266,38 @@ function FinderWindowBody() {
     }
   };
 
-  const selectedFolder = selected?.kind === "folder" ? folders.find((f) => f.id === selected.id) : undefined;
-  const selectedBoard = selected?.kind === "board" ? boards.find((b) => b.id === selected.id) : undefined;
-  const isSystemSel = !!selectedBoard && (selectedBoard.id === SYSTEM_BOARD_ID || selectedBoard.isSystem);
-  /** 공유받은 꼭대기 폴더와 따로 공유받은 캔버스는 여기서 이름·삭제를 바꾸지 않는다(공유한 사람 것). */
-  const isReceivedTopSel =
-    (!!selectedFolder && selectedFolder.remote && !selectedFolder.parentFolderId) ||
-    (!!selectedBoard && isReceivedBoard(data, selectedBoard) && !isReceivedFolder(data, selectedBoard.folderId ?? ""));
-  const canEditSel = !!selected && !isReceivedTopSel;
-  const canDeleteSel = canEditSel && !isSystemSel;
-  const canShareSel =
-    !!selectedFolder &&
-    !selectedFolder.remote &&
-    !isReceivedFolder(data, selectedFolder.id) &&
-    !sharedFolderOf(folders, selectedFolder.parentFolderId);
+  /** 항목마다 할 수 있는 일. 공유받은 꼭대기 폴더와 따로 공유받은 캔버스는 이름·삭제를 바꾸지 않는다(공유한 사람 것). */
+  const abilities = (item: FinderItem | null) => {
+    const folder = item?.kind === "folder" ? folders.find((f) => f.id === item.id) : undefined;
+    const board = item?.kind === "board" ? boards.find((b) => b.id === item.id) : undefined;
+    const system = !!board && (board.id === SYSTEM_BOARD_ID || board.isSystem);
+    const receivedTop =
+      (!!folder && folder.remote && !folder.parentFolderId) ||
+      (!!board && isReceivedBoard(data, board) && !isReceivedFolder(data, board.folderId ?? ""));
+    const canEdit = (!!folder || !!board) && !receivedTop;
+    return {
+      folder,
+      canEdit,
+      canDelete: canEdit && !system,
+      canShare:
+        !!folder && !folder.remote && !isReceivedFolder(data, folder.id) && !sharedFolderOf(folders, folder.parentFolderId),
+    };
+  };
+  const sel = abilities(selected);
 
-  const deleteSelected = () => {
-    if (!canDeleteSel || !selected) return;
-    if (selected.kind === "folder") setDeleteFolderId(selected.id);
-    else useWorkspace.getState().openDeleteDialog(selected.id);
+  const deleteItem = (item: FinderItem | null) => {
+    if (!item || !abilities(item).canDelete) return;
+    if (item.kind === "folder") setDeleteFolderId(item.id);
+    else useWorkspace.getState().openDeleteDialog(item.id);
   };
 
-  const shareSelected = async () => {
-    if (!canShareSel || !selectedFolder) return;
+  const shareFolder = async (item: FinderItem | null) => {
+    const { canShare, folder } = abilities(item);
+    if (!canShare || !folder) return;
     try {
-      const token = await (await import("@/state/membership")).folderInviteToken(selectedFolder.id);
+      const token = await (await import("@/state/membership")).folderInviteToken(folder.id);
       const ownerName = useAuth.getState().user?.name ?? "";
-      await navigator.clipboard?.writeText(absoluteInviteUrl(buildInvitePath(token, selectedFolder.name, ownerName)));
+      await navigator.clipboard?.writeText(absoluteInviteUrl(buildInvitePath(token, folder.name, ownerName)));
       setNotice(t("finder.inviteCopied"));
     } catch (err) {
       const notLoggedIn = !useAuth.getState().user;
@@ -271,22 +305,12 @@ function FinderWindowBody() {
     }
   };
 
-  /** 사이드바 캔버스를 고르면 그 캔버스가 든 폴더를 오른쪽에 연다 — 이름 바꾸기 입력칸이 오른쪽 목록에 뜬다. */
-  const selectBoardFromTree = (b: FinderBoard) => {
-    const folderId = b.folderId ?? null;
-    const visibleThere =
-      folderId === null ? childrenOf(data, null).boards.some((x) => x.id === b.id) : folders.some((f) => f.id === folderId);
-    if (visibleThere && folderId !== location) go(folderId);
-    setRenaming(null);
-    setSelected({ kind: "board", id: b.id });
-  };
-
   const openItem = (item: FinderItem) => {
     if (item.kind === "folder") {
-      go(item.id);
+      goFolder(item.id);
       return;
     }
-    // N7 탭 줄 전에는 그 캔버스로 이동한다(구현 계획 N6).
+    closeFinder();
     void useWorkspace.getState().navigateToBoard(item.id);
   };
 
@@ -298,7 +322,7 @@ function FinderWindowBody() {
   }, []);
   const startWindowDrag = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest("button, input")) return;
+    if ((e.target as HTMLElement).closest("button, input, select, [role=treeitem], [data-finder-crumb]")) return;
     const rect = windowRef.current?.getBoundingClientRect();
     if (!rect) return;
     e.preventDefault();
@@ -317,28 +341,64 @@ function FinderWindowBody() {
     // 캔버스 단축키(글자 도구·Delete·Esc)가 Finder 안 입력에 끼지 않게 여기서 멈춘다.
     e.stopPropagation();
     if (renaming) return;
+    if ((e.target as HTMLElement).closest("input")) return;
     if (e.key === "Escape") {
-      if (selected) setSelected(null);
+      if (createOpen) setCreateOpen(false);
+      else if (selected) setSelected(null);
       else closeFinder();
     } else if ((e.key === "Delete" || e.key === "Backspace") && selected) {
       e.preventDefault();
-      deleteSelected();
-    } else if (isCommitEnter(e) && selected && canEditSel) {
+      deleteItem(selected);
+    } else if (isCommitEnter(e) && selected && sel.canEdit) {
       e.preventDefault();
       setRenaming(selected);
     }
   };
 
-  const here = childrenOf(data, location);
-  const received = receivedTops(data);
-  const currentFolder = location ? folders.find((f) => f.id === location) : undefined;
-  const title = currentFolder?.name ?? t("finder.root");
+  /* ─ 보이는 항목 ─ */
+  const searching = query.trim() !== "";
+  const navLabel = t(nav === "recent" ? "finder.nav.recent" : nav === "mine" ? "finder.nav.mine" : "finder.nav.shared");
+  const listed = searching
+    ? searchItems(data, query, boardLabel)
+    : location !== null
+      ? childrenOf(data, location)
+      : nav === "recent"
+        ? { folders: [], boards: recentBoards(data) }
+        : nav === "shared"
+          ? receivedTops(data)
+          : childrenOf(data, null);
+  const shownFolders = listed.folders;
+  const shownBoards = nav === "recent" && !searching && location === null ? listed.boards : sortBoardsBy(listed.boards, sortBy);
+  /** 빈 곳에 놓으면 옮길 폴더. undefined 면 놓을 수 없는 보기다. */
+  const areaTarget: string | null | undefined = searching ? undefined : location !== null ? location : nav === "mine" ? null : undefined;
+  const crumbs: { key: string; label: string; target?: string | null; onClick?: () => void }[] = searching
+    ? [{ key: "search", label: t("finder.searchResults") }]
+    : [
+        {
+          key: nav,
+          label: navLabel,
+          target: nav === "mine" ? null : undefined,
+          onClick: location !== null ? () => go(nav, null) : undefined,
+        },
+        ...folderPath(data, location).map((f) => ({
+          key: f.id,
+          label: folderLabel(f),
+          target: f.id,
+          onClick: f.id !== location ? () => goFolder(f.id) : undefined,
+        })),
+      ];
+  const title = crumbs[crumbs.length - 1].label;
+  const agoText = (at: number) => {
+    const a = agoOf(at, now);
+    if (a.key === "justNow") return t("finder.ago.justNow");
+    if (a.key === "date") return t("finder.ago.date", { month: a.month, day: a.day });
+    return t(`finder.ago.${a.key}`, { count: a.count });
+  };
   const style = position
     ? { left: position.x, top: position.y }
-    : { left: `calc(50% - ${WINDOW_W / 2}px)`, top: `max(24px, calc(50% - ${WINDOW_H / 2 + 40}px))` };
+    : { left: `max(8px, calc(50% - ${WINDOW_W / 2}px))`, top: `max(16px, calc(50% - ${WINDOW_H / 2 + 30}px))` };
 
-  /* ─ 사이드바 트리 ─ */
-  const canvasDropId = useWorkspace((s) => s.dropTargetCanvasId);
+  /* ─ 사이드바 폴더 트리 ─ */
   const toggle = (id: string) => {
     const open = isExpanded(id);
     const without = (prev: Set<string>) => {
@@ -351,31 +411,11 @@ function FinderWindowBody() {
     setCollapsed(open ? withId : without);
   };
 
-  const renderTreeBoard = (b: FinderBoard, depth: number) => (
-    <li key={`b:${b.id}`}>
-      <div
-        role="treeitem"
-        aria-selected={sameItem(selected, { kind: "board", id: b.id })}
-        data-finder-tree-board={b.id}
-        data-canvas-drop-board-id={b.id}
-        data-canvas-drop={canvasDropId === b.id ? "true" : undefined}
-        {...dragProps({ kind: "board", id: b.id })}
-        onClick={() => selectBoardFromTree(b)}
-        onDoubleClick={() => openItem({ kind: "board", id: b.id })}
-        className="flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 text-[13px] text-white/85 hover:bg-white/5 data-[canvas-drop=true]:bg-[#0a84ff]/50"
-        style={{ paddingLeft: 8 + depth * 14 + 14 }}
-      >
-        <CanvasGlyph system={b.id === SYSTEM_BOARD_ID || b.isSystem} small />
-        <span className="truncate">{boardLabel(b)}</span>
-      </div>
-    </li>
-  );
-
   const renderTreeFolder = (f: FinderFolder, depth: number, ownerName?: string): React.ReactNode => {
-    const kids = childrenOf(data, f.id);
-    const hasKids = kids.folders.length + kids.boards.length > 0;
+    const kids = childrenOf(data, f.id).folders;
+    const hasKids = kids.length > 0;
     const isOpen = isExpanded(f.id);
-    const active = location === f.id;
+    const active = location === f.id && !searching;
     return (
       <li key={`f:${f.id}`}>
         <div
@@ -385,43 +425,127 @@ function FinderWindowBody() {
           data-finder-tree-folder={f.id}
           {...dragProps({ kind: "folder", id: f.id })}
           {...dropProps(f.id)}
-          onClick={() => go(f.id)}
+          onClick={() => goFolder(f.id)}
           className={[
-            "flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 text-[13px] text-white/85",
-            active ? "bg-white/15" : "hover:bg-white/5",
-            "data-[drop-target=true]:bg-[#0a84ff]/50",
+            "flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 text-[12.5px]",
+            active ? "bg-black/[0.08] font-semibold text-[#1e1e1e]" : "text-[#3b3b39] hover:bg-black/[0.04]",
+            "data-[drop-target=true]:bg-[#0d99ff]/20",
           ].join(" ")}
           style={{ paddingLeft: 8 + depth * 14 }}
         >
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label={f.name}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggle(f.id);
-            }}
-            className={`w-3 text-[9px] text-white/50 ${hasKids ? "" : "invisible"}`}
-          >
-            {isOpen ? "▼" : "▶"}
-          </button>
+          {/* 하위 폴더가 있을 때만 펼침 단추를 둔다 — 없으면 빈 자리도 남기지 않는다. */}
+          {hasKids && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={f.name}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggle(f.id);
+              }}
+              className="w-3 shrink-0 text-[8px] text-black/40"
+            >
+              {isOpen ? "▼" : "▶"}
+            </button>
+          )}
           <FolderGlyph small />
-          <span className="truncate">{f.name}</span>
-          {ownerName && <span className="ml-1 shrink-0 text-[11px] text-white/45">{ownerName}</span>}
+          <span className="truncate">{folderLabel(f)}</span>
+          {ownerName && <span className="ml-auto shrink-0 pl-1 text-[11px] text-black/40">{ownerName}</span>}
           {f.share && !f.remote && <SharedBadge label={t("finder.sharedBadge")} />}
         </div>
-        {hasKids && isOpen && (
-          <ul role="group">
-            {kids.folders.map((k) => renderTreeFolder(k, depth + 1))}
-            {kids.boards.map((b) => renderTreeBoard(b, depth + 1))}
-          </ul>
-        )}
+        {hasKids && isOpen && <ul role="group">{kids.map((k) => renderTreeFolder(k, depth + 1))}</ul>}
       </li>
     );
   };
 
-  const rootKids = childrenOf(data, null);
-  const rootOpen = !collapsed.has("__root");
+  const navItem = (key: Nav, icon: React.ReactNode, extra?: Record<string, unknown>) => {
+    const active = nav === key && location === null && !searching;
+    return (
+      <button
+        type="button"
+        data-finder-nav={key}
+        aria-current={active ? "page" : undefined}
+        onClick={() => go(key, null)}
+        {...extra}
+        className={[
+          "flex h-8 w-full cursor-default items-center gap-2.5 rounded-md px-2 text-left text-[13px]",
+          active ? "bg-black/[0.08] font-semibold text-[#1e1e1e]" : "text-[#3b3b39] hover:bg-black/[0.04]",
+          "data-[drop-target=true]:bg-[#0d99ff]/20",
+        ].join(" ")}
+      >
+        {icon}
+        {t(`finder.nav.${key}`)}
+      </button>
+    );
+  };
+
+  const myFolders = childrenOf(data, null).folders;
+  const received = receivedTops(data);
+
+  const renderItem = (item: FinderItem) => {
+    const isFolder = item.kind === "folder";
+    const folder = isFolder ? folders.find((f) => f.id === item.id)! : undefined;
+    const board = !isFolder ? boards.find((b) => b.id === item.id)! : undefined;
+    const system = !!board && (board.id === SYSTEM_BOARD_ID || board.isSystem);
+    const name = folder ? folderLabel(folder) : boardLabel(board!);
+    const owner = folder && folder.remote && !folder.parentFolderId ? folder.share?.ownerName : undefined;
+    const sub = folder
+      ? owner
+        ? t("finder.sharedBy", { name: owner })
+        : t("finder.items", { count: itemCount(data, folder.id) })
+      : system
+        ? t("finder.defaultCanvas")
+        : board!.lastOpenedAt
+          ? t("finder.opened", { time: agoText(board!.lastOpenedAt) })
+          : t("finder.canvas");
+    const can = abilities(item);
+    const thumb = folder ? (
+      <FolderThumb boards={childrenOf(data, folder.id).boards} />
+    ) : (
+      <BoardThumb boardId={board!.id} wallMaterial={board!.wallMaterial} system={system} />
+    );
+    return (
+      <ContextMenu.Root key={`${item.kind}:${item.id}`}>
+        <ContextMenu.Trigger asChild>
+          <FinderCard
+            item={item}
+            layout={layout}
+            name={name}
+            sub={sub}
+            badge={folder?.share && !folder.remote ? t("finder.sharedBadge") : undefined}
+            glyph={folder ? <FolderGlyph small /> : <CanvasGlyph small system={system} />}
+            thumb={thumb}
+            selected={sameItem(selected, item)}
+            renaming={sameItem(renaming, item)}
+            onSelect={() => setSelected(item)}
+            onOpen={() => openItem(item)}
+            onRename={(n) => void commitRename(item, n)}
+            onCancelRename={() => setRenaming(null)}
+            drag={system ? undefined : dragProps(item)}
+            drop={folder ? dropProps(folder.id) : undefined}
+          />
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content
+            className="z-[var(--z-modal)] min-w-44 rounded-lg border border-black/10 bg-white p-1 text-[13px] text-[#1e1e1e] shadow-[0_8px_30px_rgba(0,0,0,0.18)]"
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <MenuItem onSelect={() => openItem(item)}>{t("finder.open")}</MenuItem>
+            {can.canEdit && (
+              <MenuItem onSelect={() => { setSelected(item); setRenaming(item); }}>{t("finder.rename")}</MenuItem>
+            )}
+            {can.canShare && <MenuItem onSelect={() => void shareFolder(item)}>{t("finder.share")}</MenuItem>}
+            {can.canDelete && (
+              <>
+                <ContextMenu.Separator className="my-1 h-px bg-black/10" />
+                <MenuItem danger onSelect={() => deleteItem(item)}>{t("finder.delete")}</MenuItem>
+              </>
+            )}
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+    );
+  };
 
   return (
     <div
@@ -432,225 +556,233 @@ function FinderWindowBody() {
       data-canvas-control="finder"
       tabIndex={-1}
       onMouseDown={(e) => {
-        if (!(e.target as HTMLElement).closest("input")) windowRef.current?.focus({ preventScroll: true });
+        const target = e.target as HTMLElement;
+        if (createOpen && !target.closest("[data-finder-create], [data-finder-create-menu]")) setCreateOpen(false);
+        if (!target.closest("input, select")) windowRef.current?.focus({ preventScroll: true });
       }}
       onKeyDown={onKeyDown}
       onWheel={(e) => e.stopPropagation()}
-      // 놓을 수 없는 곳(공유받은 항목 → root 트리 등)은 dragover 를 받지 않는다 — 창 전체에서 막지 않는다.
+      // 놓을 수 없는 곳(공유받은 항목 → 내 캔버스 등)은 dragover 를 받지 않는다 — 창 전체에서 막지 않는다.
       onDrop={() => {
         setDragItem(null);
         setDropTarget(null);
       }}
-      className="fixed z-[41] flex select-none outline-none flex-col overflow-hidden rounded-xl border border-black/60 bg-[#1e1e1f]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.45)] backdrop-blur-xl"
-      style={{ ...style, width: WINDOW_W, height: WINDOW_H, maxWidth: "calc(100vw - 16px)" }}
+      className="fixed z-[41] flex select-none flex-col overflow-hidden rounded-xl bg-white text-[#1e1e1e] outline-none shadow-[0_0_0_0.5px_rgba(0,0,0,0.18),0_24px_70px_rgba(20,30,60,0.28)]"
+      style={{ ...style, width: WINDOW_W, height: WINDOW_H, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100vh - 32px)" }}
     >
       <div className="flex min-h-0 flex-1">
         {/* 사이드바 */}
         <nav
           aria-label={t("finder.title")}
-          className="flex w-[210px] shrink-0 flex-col bg-[#2a2a2c]/90 pb-3"
+          className="flex w-[220px] shrink-0 flex-col border-r border-black/[0.07] bg-[#f7f7f6]"
           onPointerDown={startWindowDrag}
         >
-          <div className="flex h-12 shrink-0 items-center gap-2 px-4">
+          <div className="flex h-11 shrink-0 items-center gap-2 px-4">
             <button
               type="button"
               aria-label={t("finder.close")}
               onClick={closeFinder}
               data-finder-close
-              className="h-3 w-3 rounded-full bg-[#ff5f57] ring-1 ring-black/20"
+              className="h-3 w-3 rounded-full bg-[#ff5f57] ring-1 ring-black/10"
             />
-            <span aria-hidden="true" className="h-3 w-3 rounded-full bg-[#febc2e] ring-1 ring-black/20" />
-            <span aria-hidden="true" className="h-3 w-3 rounded-full bg-[#28c840] ring-1 ring-black/20" />
+            <span aria-hidden="true" className="h-3 w-3 rounded-full bg-[#febc2e] ring-1 ring-black/10" />
+            <span aria-hidden="true" className="h-3 w-3 rounded-full bg-[#28c840] ring-1 ring-black/10" />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2" onPointerDown={(e) => e.stopPropagation()}>
-            <h3 className="px-2 pb-1 pt-1 text-[11px] font-semibold text-white/40">{t("finder.shared")}</h3>
+          <div className="flex items-center gap-2 px-4 pb-2 text-[13px] font-bold">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1e1e1e] text-[10px] text-white">
+              {(userName.trim()[0] ?? "m").toUpperCase()}
+            </span>
+            <span className="truncate">{userName.trim() || "moss"}</span>
+          </div>
+          <div className="px-3 pb-2" onPointerDown={(e) => e.stopPropagation()}>
+            <label className="flex h-8 items-center gap-2 rounded-md border border-black/10 bg-white px-2 text-[12.5px] focus-within:border-[#0d99ff]">
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="shrink-0 text-black/40">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+              <input
+                type="search"
+                data-finder-search
+                aria-label={t("finder.search")}
+                placeholder={t("finder.search")}
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setSelected(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && query) {
+                    e.stopPropagation();
+                    setQuery("");
+                  }
+                }}
+                className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-black/35"
+              />
+            </label>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="flex flex-col gap-0.5">
+              {navItem("recent", <ClockIcon />)}
+              {navItem("mine", <SquareIcon />, { "data-finder-tree-root": "", ...dropProps(null) })}
+              {navItem("shared", <PeopleIcon />)}
+            </div>
+            <h3 className="px-2 pb-1 pt-5 text-[11px] font-semibold text-black/45">{t("finder.folders")}</h3>
+            <ul role="tree" aria-label={t("finder.folders")} data-finder-locations>
+              {myFolders.map((f) => renderTreeFolder(f, 0))}
+            </ul>
+            <h3 className="px-2 pb-1 pt-5 text-[11px] font-semibold text-black/45">{t("finder.shared")}</h3>
             <ul role="tree" aria-label={t("finder.shared")} data-finder-shared>
               {received.folders.map((f) => renderTreeFolder(f, 0, f.share?.ownerName))}
-              {received.boards.map((b) => renderTreeBoard(b, -1))}
-              {received.folders.length + received.boards.length === 0 && (
-                <li className="px-2 py-1 text-[12px] text-white/30">{t("finder.sharedEmpty")}</li>
+              {received.folders.length === 0 && (
+                <li className="px-2 py-1 text-[12px] text-black/35">{t("finder.sharedEmpty")}</li>
               )}
-            </ul>
-            <h3 className="px-2 pb-1 pt-4 text-[11px] font-semibold text-white/40">{t("finder.locations")}</h3>
-            <ul role="tree" aria-label={t("finder.locations")} data-finder-locations>
-              <li>
-                <div
-                  role="treeitem"
-                  aria-expanded={rootOpen}
-                  aria-selected={location === null}
-                  data-finder-tree-root
-                  {...dropProps(null)}
-                  onClick={() => go(null)}
-                  className={[
-                    "flex h-7 cursor-default items-center gap-1.5 rounded-md px-2 text-[13px] text-white/85",
-                    location === null ? "bg-white/15" : "hover:bg-white/5",
-                    "data-[drop-target=true]:bg-[#0a84ff]/50",
-                  ].join(" ")}
-                >
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={t("finder.root")}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCollapsed((prev) => {
-                        const next = new Set(prev);
-                        if (!next.delete("__root")) next.add("__root");
-                        return next;
-                      });
-                    }}
-                    className="w-3 text-[9px] text-white/50"
-                  >
-                    {rootOpen ? "▼" : "▶"}
-                  </button>
-                  <span>{t("finder.root")}</span>
-                </div>
-                {rootOpen && (
-                  <ul role="group">
-                    {rootKids.boards.filter((b) => b.id === SYSTEM_BOARD_ID || b.isSystem).map((b) => renderTreeBoard(b, 1))}
-                    {rootKids.folders.map((f) => renderTreeFolder(f, 1))}
-                    {rootKids.boards.filter((b) => !(b.id === SYSTEM_BOARD_ID || b.isSystem)).map((b) => renderTreeBoard(b, 1))}
-                  </ul>
-                )}
-              </li>
             </ul>
           </div>
         </nav>
 
-        {/* 오른쪽: 제목 막대 + 아이콘 보기 */}
+        {/* 오른쪽 */}
         <section className="flex min-w-0 flex-1 flex-col">
           <header
-            className="flex h-12 shrink-0 items-center gap-1 border-b border-black/40 px-3"
+            className="flex h-14 shrink-0 items-center gap-3 border-b border-black/[0.06] px-5"
             onPointerDown={startWindowDrag}
           >
-            <ToolbarButton
-              label={t("finder.back")}
-              disabled={back.length === 0}
-              onClick={() => {
-                const prev = back[back.length - 1];
-                setBack((b) => b.slice(0, -1));
-                setForward((f) => [location, ...f]);
-                setLocation(prev ?? null);
-                setSelected(null);
-              }}
-            >
-              ‹
-            </ToolbarButton>
-            <ToolbarButton
-              label={t("finder.forward")}
-              disabled={forward.length === 0}
-              onClick={() => {
-                const next = forward[0];
-                setForward((f) => f.slice(1));
-                setBack((b) => [...b, location]);
-                setLocation(next ?? null);
-                setSelected(null);
-              }}
-            >
-              ›
-            </ToolbarButton>
-            <h2 className="ml-1 min-w-0 flex-1 truncate text-[14px] font-semibold text-white/90" data-finder-title>
-              {title}
+            <h2 className="flex min-w-0 flex-1 items-center gap-1 text-[16px] font-extrabold">
+              {crumbs.map((c, i) => {
+                const last = i === crumbs.length - 1;
+                return (
+                  <span key={c.key} className="flex min-w-0 items-center gap-1">
+                    {i > 0 && <span aria-hidden="true" className="font-normal text-black/30">›</span>}
+                    {c.onClick ? (
+                      <button
+                        type="button"
+                        data-finder-crumb
+                        onClick={c.onClick}
+                        {...(c.target !== undefined ? dropProps(c.target) : {})}
+                        className="truncate rounded px-1 font-semibold text-black/45 hover:bg-black/[0.05] hover:text-[#1e1e1e] data-[drop-target=true]:bg-[#0d99ff]/20"
+                      >
+                        {c.label}
+                      </button>
+                    ) : (
+                      <span className="truncate px-1" data-finder-title={last ? "" : undefined}>
+                        {c.label}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
             </h2>
-            <ToolbarButton label={t("finder.newFolder")} onClick={() => void newFolder()} data-finder-action="new-folder">
-              <FolderGlyph small plus />
-            </ToolbarButton>
-            <ToolbarButton label={t("finder.newCanvas")} onClick={() => void newCanvas()} data-finder-action="new-canvas">
-              <CanvasGlyph small plus />
-            </ToolbarButton>
-            <ToolbarButton
-              label={t("finder.rename")}
-              disabled={!canEditSel}
-              onClick={() => selected && setRenaming(selected)}
-              data-finder-action="rename"
-            >
-              ✎
-            </ToolbarButton>
-            <ToolbarButton
-              label={t("finder.share")}
-              disabled={!canShareSel}
-              onClick={() => void shareSelected()}
-              data-finder-action="share"
-            >
-              ⇪
-            </ToolbarButton>
-            <ToolbarButton
-              label={t("finder.delete")}
-              disabled={!canDeleteSel}
-              onClick={deleteSelected}
-              data-finder-action="delete"
-            >
-              🗑
-            </ToolbarButton>
+            <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                data-finder-create
+                aria-haspopup="menu"
+                aria-expanded={createOpen}
+                onClick={() => setCreateOpen((o) => !o)}
+                className="flex h-8 items-center gap-1.5 rounded-md bg-[#0d99ff] px-3 text-[13px] font-bold text-white hover:bg-[#0b8ae6]"
+              >
+                <span aria-hidden="true" className="text-[16px] leading-none">+</span>
+                {t("finder.create")}
+              </button>
+              {createOpen && (
+                <div
+                  role="menu"
+                  data-finder-create-menu
+                  className="absolute right-0 top-10 z-10 min-w-44 rounded-lg border border-black/10 bg-white p-1 text-[13px] shadow-[0_8px_30px_rgba(0,0,0,0.18)]"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={t("finder.newCanvas")}
+                    data-finder-action="new-canvas"
+                    onClick={() => void newCanvas()}
+                    className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-black/[0.05]"
+                  >
+                    <CanvasGlyph small />
+                    {t("finder.newCanvas")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={t("finder.newFolder")}
+                    data-finder-action="new-folder"
+                    onClick={() => void newFolder()}
+                    className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-black/[0.05]"
+                  >
+                    <FolderGlyph small />
+                    {t("finder.newFolder")}
+                  </button>
+                </div>
+              )}
+            </div>
           </header>
+
+          <div className="flex h-11 shrink-0 items-center gap-2 px-5 text-[12.5px] text-black/55">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              {selected ? (
+                <>
+                  <ActionButton label={t("finder.rename")} disabled={!sel.canEdit} onClick={() => setRenaming(selected)} action="rename" />
+                  {sel.canShare && (
+                    <ActionButton label={t("finder.share")} onClick={() => void shareFolder(selected)} action="share" />
+                  )}
+                  <ActionButton label={t("finder.delete")} disabled={!sel.canDelete} onClick={() => deleteItem(selected)} action="delete" danger />
+                </>
+              ) : (
+                <span>{t("finder.count", { count: shownFolders.length + shownBoards.length })}</span>
+              )}
+            </div>
+            {!(nav === "recent" && location === null && !searching) && (
+              <select
+                aria-label={t("finder.sort")}
+                data-finder-sort
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortBy)}
+                className="h-7 cursor-pointer rounded-md bg-transparent px-1 text-[12.5px] text-black/60 outline-none hover:bg-black/[0.05]"
+              >
+                <option value="recent">{t("finder.sortRecent")}</option>
+                <option value="name">{t("finder.sortName")}</option>
+              </select>
+            )}
+            <div className="flex overflow-hidden rounded-md border border-black/10">
+              <LayoutButton label={t("finder.grid")} active={layout === "grid"} onClick={() => setLayout("grid")}>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="8" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /><rect x="13" y="13" width="8" height="8" rx="1.5" /></svg>
+              </LayoutButton>
+              <LayoutButton label={t("finder.list")} active={layout === "list"} onClick={() => setLayout("list")}>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+              </LayoutButton>
+            </div>
+          </div>
 
           <div
             role="listbox"
             aria-label={title}
             data-finder-items
-            {...dropProps(location)}
+            data-finder-layout={layout}
+            {...(areaTarget !== undefined ? dropProps(areaTarget) : {})}
             onClick={(e) => {
               if (e.target === e.currentTarget) setSelected(null);
             }}
-            className="grid min-h-0 flex-1 auto-rows-[112px] content-start gap-2 overflow-y-auto p-4 data-[drop-target=true]:bg-[#0a84ff]/10"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))" }}
+            className={[
+              "min-h-0 flex-1 overflow-y-auto px-5 pb-5 data-[drop-target=true]:bg-[#0d99ff]/[0.06]",
+              layout === "grid" ? "grid content-start gap-x-4 gap-y-5 pt-1" : "flex flex-col pt-1",
+            ].join(" ")}
+            style={layout === "grid" ? { gridTemplateColumns: "repeat(auto-fill, minmax(176px, 1fr))" } : undefined}
           >
-            {here.folders.map((f) => {
-              const item: FinderItem = { kind: "folder", id: f.id };
-              return (
-                <FinderIcon
-                  key={`f:${f.id}`}
-                  item={item}
-                  name={f.name}
-                  sub={t("finder.items", { count: itemCount(data, f.id) })}
-                  badge={f.share && !f.remote ? t("finder.sharedBadge") : undefined}
-                  owner={f.remote && !f.parentFolderId ? f.share?.ownerName : undefined}
-                  selected={sameItem(selected, item)}
-                  renaming={sameItem(renaming, item)}
-                  onSelect={() => setSelected(item)}
-                  onOpen={() => openItem(item)}
-                  onRename={(name) => void commitRename(item, name)}
-                  onCancelRename={() => setRenaming(null)}
-                  drag={dragProps(item)}
-                  drop={dropProps(f.id)}
-                >
-                  <FolderGlyph />
-                </FinderIcon>
-              );
-            })}
-            {here.boards.map((b) => {
-              const item: FinderItem = { kind: "board", id: b.id };
-              const system = b.id === SYSTEM_BOARD_ID || b.isSystem;
-              return (
-                <FinderIcon
-                  key={`b:${b.id}`}
-                  item={item}
-                  name={boardLabel(b)}
-                  sub={system ? t("finder.defaultCanvas") : t("finder.canvas")}
-                  selected={sameItem(selected, item)}
-                  renaming={sameItem(renaming, item)}
-                  onSelect={() => setSelected(item)}
-                  onOpen={() => openItem(item)}
-                  onRename={(name) => void commitRename(item, name)}
-                  onCancelRename={() => setRenaming(null)}
-                  drag={system ? undefined : dragProps(item)}
-                >
-                  <CanvasGlyph system={system} />
-                </FinderIcon>
-              );
-            })}
-            {here.folders.length + here.boards.length === 0 && (
-              <p className="col-span-full pt-16 text-center text-[13px] text-white/30">{t("finder.empty")}</p>
+            {shownFolders.map((f) => renderItem({ kind: "folder", id: f.id }))}
+            {shownBoards.map((b) => renderItem({ kind: "board", id: b.id }))}
+            {shownFolders.length + shownBoards.length === 0 && (
+              <p className="col-span-full pt-20 text-center text-[13px] text-black/35">
+                {searching ? t("finder.noResults") : t("finder.empty")}
+              </p>
             )}
           </div>
           {notice && (
             <div
               role="status"
               data-finder-notice
-              className="flex shrink-0 items-center gap-2 border-t border-black/40 px-4 py-2 text-[12px] text-white/70"
+              className="flex shrink-0 items-center gap-2 border-t border-black/[0.06] px-5 py-2 text-[12px] text-black/65"
             >
               <span className="min-w-0 flex-1 truncate">{notice}</span>
-              <button type="button" aria-label="dismiss" onClick={() => setNotice(null)} className="text-white/40">
+              <button type="button" aria-label="dismiss" onClick={() => setNotice(null)} className="text-black/40">
                 ×
               </button>
             </div>
@@ -675,12 +807,35 @@ function FinderWindowBody() {
   );
 }
 
-function FinderIcon({
+/** 폴더 카드 미리보기 — 안의 캔버스 넷까지 작게, 없으면 폴더 아이콘. */
+function FolderThumb({ boards }: { boards: readonly FinderBoard[] }) {
+  const four = boards.slice(0, 4);
+  if (four.length === 0) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-[#f4f4f2]">
+        <FolderGlyph />
+      </div>
+    );
+  }
+  return (
+    <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-1.5 bg-[#f4f4f2] p-2">
+      {four.map((b) => (
+        <div key={b.id} className="overflow-hidden rounded">
+          <BoardThumb boardId={b.id} wallMaterial={b.wallMaterial} system={b.id === SYSTEM_BOARD_ID || b.isSystem} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const FinderCard = ({
   item,
+  layout,
   name,
   sub,
   badge,
-  owner,
+  glyph,
+  thumb,
   selected,
   renaming,
   onSelect,
@@ -689,13 +844,15 @@ function FinderIcon({
   onCancelRename,
   drag,
   drop,
-  children,
+  ...trigger
 }: {
   item: FinderItem;
+  layout: Layout;
   name: string;
   sub: string;
   badge?: string;
-  owner?: string;
+  glyph: React.ReactNode;
+  thumb: React.ReactNode;
   selected: boolean;
   renaming: boolean;
   onSelect: () => void;
@@ -704,12 +861,17 @@ function FinderIcon({
   onCancelRename: () => void;
   drag?: Record<string, unknown>;
   drop?: Record<string, unknown>;
-  children: React.ReactNode;
-}) {
+} & React.HTMLAttributes<HTMLDivElement>) => {
   // finder-folders N8: 캔버스 카드를 끌어 이 캔버스 위에 떨구면 그 캔버스로 옮긴다.
   const canvasDrop = useWorkspace((s) => item.kind === "board" && s.dropTargetCanvasId === item.id);
+  const label = renaming ? (
+    <RenameInput initial={name} onCommit={onRename} onCancel={onCancelRename} />
+  ) : (
+    <span className="block truncate text-[13px] font-semibold text-[#1e1e1e]">{name}</span>
+  );
   return (
     <div
+      {...trigger}
       role="option"
       aria-selected={selected}
       aria-label={name}
@@ -718,6 +880,10 @@ function FinderIcon({
       data-canvas-drop={canvasDrop ? "true" : undefined}
       {...drag}
       {...drop}
+      onContextMenu={(e) => {
+        onSelect();
+        trigger.onContextMenu?.(e);
+      }}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();
@@ -726,27 +892,103 @@ function FinderIcon({
         e.stopPropagation();
         if (!renaming) onOpen();
       }}
-      className="group flex cursor-default flex-col items-center gap-1 rounded-lg p-1.5 text-center data-[drop-target=true]:bg-[#0a84ff]/40 data-[canvas-drop=true]:bg-[#0a84ff]/40"
+      className={
+        layout === "grid"
+          ? "group flex cursor-default flex-col gap-2 rounded-xl p-1 data-[drop-target=true]:bg-[#0d99ff]/15 data-[canvas-drop=true]:bg-[#0d99ff]/15"
+          : [
+              "group flex h-11 cursor-default items-center gap-3 rounded-md px-2",
+              selected ? "bg-[#0d99ff]/10" : "hover:bg-black/[0.03]",
+              "data-[drop-target=true]:bg-[#0d99ff]/15 data-[canvas-drop=true]:bg-[#0d99ff]/15",
+            ].join(" ")
+      }
     >
-      <span
-        className={`flex h-14 w-16 items-center justify-center rounded-md ${selected ? "bg-white/15" : ""}`}
-      >
-        {children}
-      </span>
-      {renaming ? (
-        <RenameInput initial={name} onCommit={onRename} onCancel={onCancelRename} />
+      {layout === "grid" ? (
+        <>
+          <div
+            className={[
+              "aspect-[16/10] overflow-hidden rounded-lg transition-shadow",
+              selected
+                ? "shadow-[0_0_0_2px_#0d99ff]"
+                : "shadow-[0_0_0_1px_rgba(0,0,0,0.09)] group-hover:shadow-[0_0_0_1px_rgba(0,0,0,0.2)]",
+            ].join(" ")}
+          >
+            {thumb}
+          </div>
+          <div className="flex min-w-0 items-start gap-2 px-0.5">
+            <span className="mt-0.5 shrink-0">{glyph}</span>
+            <div className="min-w-0 flex-1">
+              {label}
+              <span className="mt-0.5 flex items-center gap-1 truncate text-[11.5px] text-black/45">
+                {sub}
+                {badge && <SharedBadge label={badge} />}
+              </span>
+            </div>
+          </div>
+        </>
       ) : (
-        <span
-          className={`max-w-full truncate rounded px-1 text-[12px] leading-4 ${selected ? "bg-[#0a64d8] text-white" : "text-white/90"}`}
-        >
-          {name}
-        </span>
+        <>
+          <span className="shrink-0">{glyph}</span>
+          <div className="min-w-0 flex-1">{label}</div>
+          <span className="flex shrink-0 items-center gap-1 text-[12px] text-black/45">
+            {sub}
+            {badge && <SharedBadge label={badge} />}
+          </span>
+        </>
       )}
-      <span className="flex max-w-full items-center gap-1 truncate text-[11px] leading-3 text-[#4ea1ff]">
-        {owner ?? sub}
-        {badge && <SharedBadge label={badge} />}
-      </span>
     </div>
+  );
+};
+
+function MenuItem({ children, danger, onSelect }: { children: React.ReactNode; danger?: boolean; onSelect: () => void }) {
+  return (
+    <ContextMenu.Item
+      onSelect={onSelect}
+      className={`flex h-8 cursor-default items-center rounded-md px-2 outline-none data-[highlighted]:bg-[#0d99ff] data-[highlighted]:text-white ${danger ? "text-red-600" : ""}`}
+    >
+      {children}
+    </ContextMenu.Item>
+  );
+}
+
+function ActionButton({
+  label,
+  disabled,
+  onClick,
+  action,
+  danger,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+  action: string;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      data-finder-action={action}
+      className={`h-7 rounded-md px-2 text-[12.5px] font-semibold hover:bg-black/[0.05] disabled:opacity-35 disabled:hover:bg-transparent ${danger ? "text-red-600" : "text-[#1e1e1e]"}`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function LayoutButton({ label, active, onClick, children }: { label: string; active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      onClick={onClick}
+      className={`flex h-7 w-8 items-center justify-center ${active ? "bg-black/[0.07] text-[#1e1e1e]" : "text-black/45 hover:bg-black/[0.04]"}`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -789,71 +1031,20 @@ function RenameInput({
           onCancel();
         }
       }}
-      className="w-full rounded border border-[#0a84ff] bg-[#1e1e1f] px-1 text-center text-[12px] text-white outline-none"
+      className="w-full rounded border border-[#0d99ff] bg-white px-1 text-[13px] font-semibold text-[#1e1e1e] outline-none"
     />
   );
 }
 
-function ToolbarButton({
-  label,
-  disabled,
-  onClick,
-  children,
-  ...rest
-}: {
-  label: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-} & Record<`data-${string}`, string>) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-[15px] text-white/75 hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
-      {...rest}
-    >
-      {children}
-    </button>
-  );
+const icon = { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, "aria-hidden": true } as const;
+function ClockIcon() {
+  return <svg {...icon}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
 }
-
-export function SharedBadge({ label }: { label: string }) {
-  return (
-    <span className="shrink-0 rounded bg-[#2f6f3a] px-1 text-[10px] leading-4 text-[#b7f0c0]" data-finder-shared-badge>
-      {label}
-    </span>
-  );
+function SquareIcon() {
+  return <svg {...icon}><rect x="4" y="4" width="16" height="16" rx="3" /></svg>;
 }
-
-export function FolderGlyph({ small, plus }: { small?: boolean; plus?: boolean }) {
-  const w = small ? 16 : 56;
-  const h = small ? 13 : 44;
-  return (
-    <svg width={w} height={h} viewBox="0 0 56 44" aria-hidden="true">
-      <path d="M2 6a4 4 0 0 1 4-4h14l5 5h25a4 4 0 0 1 4 4v3H2z" fill="#4a9ff0" />
-      <rect x="2" y="11" width="52" height="31" rx="4" fill="#6bb6ff" />
-      {plus && <path d="M28 18v18M19 27h18" stroke="#fff" strokeWidth="5" strokeLinecap="round" />}
-    </svg>
-  );
-}
-
-export function CanvasGlyph({ small, system, plus }: { small?: boolean; system?: boolean; plus?: boolean }) {
-  const s = small ? 15 : 50;
-  return (
-    <svg width={s} height={s} viewBox="0 0 50 50" aria-hidden="true">
-      <rect x="3" y="3" width="44" height="44" rx="6" fill={system ? "#f2f2f2" : "#c9955b"} />
-      {!system && (
-        <g fill="#a9773f">
-          {[12, 22, 32, 40].flatMap((y) => [12, 22, 32, 40].map((x) => <circle key={`${x}-${y}`} cx={x - 2} cy={y - 2} r="1.6" />))}
-        </g>
-      )}
-      {plus && <path d="M25 14v22M14 25h22" stroke={system ? "#333" : "#fff"} strokeWidth="5" strokeLinecap="round" />}
-    </svg>
-  );
+function PeopleIcon() {
+  return <svg {...icon}><circle cx="9" cy="9" r="3.5" /><circle cx="17" cy="11" r="2.5" /><path d="M3 20c0-3.5 3-5.5 6-5.5s6 2 6 5.5M15 15.5c3 0 6 1.5 6 4.5" /></svg>;
 }
 
 export function FolderDeleteDialog({

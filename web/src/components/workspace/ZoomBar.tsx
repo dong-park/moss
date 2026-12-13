@@ -22,7 +22,7 @@ export function ZoomBar() {
     const root = document.querySelector('[data-canvas-root="true"]');
     if (!root) return;
     const rect = root.getBoundingClientRect();
-    const controls = Array.from(document.querySelectorAll('[data-canvas-control]:not([data-canvas-control="privacy"])'), el => el.getBoundingClientRect());
+    const controls = Array.from(document.querySelectorAll('[data-canvas-control]'), el => el.getBoundingClientRect());
     fitAllCards({ width: rect.width, height: rect.height,
       insets: canvasControlInsets(rect.width, rect.height, rect, controls),
       ...(contentOnly ? { contentOnly: true } : {}) });

@@ -207,7 +207,7 @@ export function MemoExpandDialog() {
               )}
             </div>
           )}
-          <div className="shrink-0 pb-2"><SaveFeedback explainClose /></div>
+          <div className="shrink-0 pb-2 empty:hidden"><SaveFeedback problemsOnly /></div>
           {isPaper && (
             <div
               aria-hidden="true"
