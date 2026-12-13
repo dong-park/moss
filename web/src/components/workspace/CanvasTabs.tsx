@@ -22,7 +22,10 @@ import { isCommitEnter, useImeSafeBlur } from "./ime";
  */
 export function CanvasTabs({
   activeBoardId,
+  touch = false,
 }: {
+  /** finder-folders N10: 좁은 화면 — 손가락 크기 탭, 가로로 밀어 넘긴다. 지금 탭이 보이게 굴린다. */
+  touch?: boolean;
   /**
    * 주소(`/b/[id]`)의 캔버스. URL이 보드 전환의 원본이고 스토어 `currentBoardId`는
    * 접근 확인·문서 열기 뒤에 늦게 따라온다. 늦은 값으로 탭을 고르면 방금 닫은 탭이
@@ -74,6 +77,16 @@ export function CanvasTabs({
 
   const onlyDefault = visible.length === 1 && visible[0].id === SYSTEM_BOARD_ID;
 
+  // 좁은 화면: 지금 탭이 밀려 안 보이면 보이게 굴린다(Finder 에서 연 캔버스가 줄 끝에 붙는다).
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!touch) return;
+    const el = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-canvas-tab-id]") ?? []).find(
+      (x) => x.dataset.canvasTabId === currentBoardId,
+    );
+    (el?.closest<HTMLElement>("[data-canvas-tab-wrap]") ?? el)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [touch, currentBoardId, tabIds.length]);
+
   const close = (id: string) => {
     const next = closeTab(id, (x) => byId.has(x));
     if (next !== currentBoardId) void navigateToBoard(next);
@@ -121,6 +134,7 @@ export function CanvasTabs({
   return (
     <div className="flex min-w-0 items-center gap-1">
       <div
+        ref={listRef}
         role="tablist"
         aria-label={t("workspace.canvasTabs.label")}
         className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
@@ -136,7 +150,8 @@ export function CanvasTabs({
                   data-canvas-drop-board-id={board.id}
                   data-canvas-drop={canvasDropId === board.id ? "true" : undefined}
                   className={[
-                    "group flex h-8 max-w-48 shrink-0 items-center rounded-md border text-sm transition-colors",
+                    touch ? "group flex h-11 max-w-44 shrink-0 bg-bg/90" : "group flex h-8 max-w-48 shrink-0",
+                    "items-center rounded-md border text-sm transition-colors",
                     "data-[canvas-drop=true]:border-accent-lime data-[canvas-drop=true]:bg-accent-lime/30 data-[canvas-drop=true]:ring-2 data-[canvas-drop=true]:ring-accent-lime/60",
                     active
                       ? "border-border bg-bg font-semibold text-text shadow-card"
