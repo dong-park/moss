@@ -16,7 +16,13 @@ import { AuthRequestError, useAuth } from "./auth";
 import { uploadBoardDoc } from "./collab";
 import type { AuthSession, BoardSummary, FolderSummary } from "./auth/types";
 import { getDB, type Board, type Folder, type FolderShare, type ServerDeleteMark } from "./db/schema";
-import { folderSubtreeIds, sharedFolderOf, unsharedChainUnder } from "./folders";
+import {
+  canMoveBoardTo,
+  canMoveFolderTo,
+  folderSubtreeIds,
+  sharedFolderOf,
+  unsharedChainUnder,
+} from "./folders";
 import { useToasts } from "./notifications";
 import { realFolderApi, realShareApi, type FolderApi, type ShareApi } from "./share/api";
 import { askMemberDelete } from "./share/memberDeleteConfirm";
@@ -241,6 +247,11 @@ export async function leaveBoard(boardId: string): Promise<void> {
  */
 const PENDING_MOVES_KEY = "moss.finder.pendingBoardMoves";
 
+/** 계정마다 따로 둔다 — 같은 기기에서 계정을 바꾸면 남의 표시로 share·unshare 를 부르지 않는다. */
+function pendingKey(userId: string): string {
+  return `${PENDING_MOVES_KEY}:${userId}`;
+}
+
 function pendingStore(): Storage | null {
   try {
     return typeof localStorage === "undefined" ? null : localStorage;
@@ -249,9 +260,9 @@ function pendingStore(): Storage | null {
   }
 }
 
-function readPendingMoves(): Set<string> {
+function readPendingMoves(userId: string): Set<string> {
   try {
-    const raw = pendingStore()?.getItem(PENDING_MOVES_KEY);
+    const raw = pendingStore()?.getItem(pendingKey(userId));
     const ids: unknown = raw ? JSON.parse(raw) : [];
     return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
   } catch {
@@ -259,23 +270,23 @@ function readPendingMoves(): Set<string> {
   }
 }
 
-function writePendingMoves(ids: Set<string>): void {
+function writePendingMoves(userId: string, ids: Set<string>): void {
   const store = pendingStore();
   if (!store) return;
-  if (ids.size === 0) store.removeItem(PENDING_MOVES_KEY);
-  else store.setItem(PENDING_MOVES_KEY, JSON.stringify([...ids]));
+  if (ids.size === 0) store.removeItem(pendingKey(userId));
+  else store.setItem(pendingKey(userId), JSON.stringify([...ids]));
 }
 
-function rememberPendingMove(boardId: string): void {
-  const ids = readPendingMoves();
+function rememberPendingMove(userId: string, boardId: string): void {
+  const ids = readPendingMoves(userId);
   if (ids.has(boardId)) return;
   ids.add(boardId);
-  writePendingMoves(ids);
+  writePendingMoves(userId, ids);
 }
 
-function forgetPendingMove(boardId: string): void {
-  const ids = readPendingMoves();
-  if (ids.delete(boardId)) writePendingMoves(ids);
+function forgetPendingMove(userId: string, boardId: string): void {
+  const ids = readPendingMoves(userId);
+  if (ids.delete(boardId)) writePendingMoves(userId, ids);
 }
 
 /** 지금 도는 syncMyBoards. 앱 시작과 Finder 열기가 겹치면 하나만 돈다. */
@@ -333,7 +344,7 @@ async function runSyncMyBoards(): Promise<void> {
   // 이 기기에서 이 계정이 지운 보드는 서버 목록에 있어도 되살리지 않는다.
   const hidden = await settleServerDeletes(summaries, localIds, session);
 
-  const pending = readPendingMoves();
+  const pending = readPendingMoves(session.user.id);
   const retryMoves: { id: string; from: string | null; to: string | null }[] = [];
   for (const summary of summaries) {
     if (hidden.has(summary.id)) continue;
@@ -370,7 +381,7 @@ async function runSyncMyBoards(): Promise<void> {
   }
 
   if (folderList) await dropGoneRemoteFolders(folderList, session.user.id, serverIds);
-  for (const id of pending) if (!serverIds.has(id)) forgetPendingMove(id); // 서버에 없으면 알릴 것도 없다.
+  for (const id of pending) if (!serverIds.has(id)) forgetPendingMove(session.user.id, id); // 서버에 없으면 알릴 것도 없다.
   for (const move of retryMoves) await syncMovedBoard(move.id, move.from, move.to);
 
   const fresh = await storage.loadBoards();
@@ -883,31 +894,33 @@ export async function syncMovedBoard(
   const folders = await db.folders.toArray();
   const toShared = sharedFolderOf(folders, newFolderId) !== null;
   const fromShared = sharedFolderOf(folders, oldFolderId) !== null;
-  if (!toShared && !fromShared) {
-    forgetPendingMove(boardId);
-    return;
-  }
-  const board = await db.boards.get(boardId);
-  if (!board) {
-    forgetPendingMove(boardId);
-    return;
-  }
-  // 서버에 알리기 전까지 표시해 둔다 — 실패하면 다음 syncMyBoards가 서버 자리로 되돌리지 않고 다시 알린다.
-  rememberPendingMove(boardId);
-
   let session;
   try {
     session = await useAuth.getState().ensureSession();
   } catch {
     return;
   }
+  const userId = session.user.id;
+  const board = await db.boards.get(boardId);
+  if ((!toShared && !fromShared) || !board) {
+    forgetPendingMove(userId, boardId);
+    return;
+  }
+  // 공유받은 캔버스를 공유 줄 밖으로 뺀 것은 부르지 않는다 — unshare 가 모든 멤버에게서 지운다.
+  // workspace 옮기기가 먼저 거절한다. 여기는 다른 길로 들어온 호출을 막는 둘째 문이다.
+  if (!canMoveBoardTo(folders, { remote: board.remote, folderId: oldFolderId }, newFolderId)) {
+    forgetPendingMove(userId, boardId);
+    return;
+  }
+  // 서버에 알리기 전까지 표시해 둔다 — 실패하면 다음 syncMyBoards가 서버 자리로 되돌리지 않고 다시 알린다.
+  rememberPendingMove(userId, boardId);
 
   if (toShared && newFolderId) {
     if (!(await ensureFolderChain(session, newFolderId))) return;
     const wasShared = useShare.getState().byBoard[boardId]?.status === "shared";
     try {
       const summary = await deps.api.share(boardId, board.name, session.accessToken, newFolderId);
-      forgetPendingMove(boardId);
+      forgetPendingMove(userId, boardId);
       useShare.getState().restoreShared(boardId, summary.role);
       if (!wasShared || !fromShared) {
         deps.uploadDoc(boardId, session.accessToken).catch(() => {
@@ -926,7 +939,7 @@ export async function syncMovedBoard(
   } catch (err) {
     if (!(err instanceof AuthRequestError && err.status === 404)) return; // 다음 syncMyBoards가 다시 알린다.
   }
-  forgetPendingMove(boardId);
+  forgetPendingMove(userId, boardId);
   await returnToSolo([boardId]);
 }
 
@@ -949,6 +962,10 @@ export async function syncMovedFolder(
   const folders = await db.folders.toArray();
   const folder = folders.find((f) => f.id === folderId);
   if (!folder || folder.share?.top) return;
+  // 공유받은 폴더를 그 공유 밖으로 뺀 것은 부르지 않는다 — 폴더 unshare 가 모든 멤버의 트리를 지운다.
+  // 옮긴 뒤의 목록이라 옛 부모 자리로 되돌려 판정한다.
+  const before = folders.map((f) => (f.id === folderId ? { ...f, parentFolderId: oldParentId } : f));
+  if (!canMoveFolderTo(before, folder, newParentId)) return;
   const toShared = sharedFolderOf(folders, newParentId) !== null;
   const fromShared = folder.share != null || sharedFolderOf(folders, oldParentId) !== null;
   if (!toShared && !fromShared) return;

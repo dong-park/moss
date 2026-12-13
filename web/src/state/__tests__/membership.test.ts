@@ -844,6 +844,101 @@ describe("finder-folders N5 · 폴더 공유 시작과 안팎 옮기기", () => 
     expect(unshare).toHaveBeenCalledTimes(2);
   });
 
+  it("공유받은 캔버스를 내 트리나 root 로 옮기면 거절하고 unshare 를 부르지 않는다", async () => {
+    await useStorage.getState().init();
+    const RECEIVED: FolderShare = { role: "editor", ownerName: "민지", userId: "me", top: true };
+    await seedFolder("fW", null, { remote: true, share: RECEIVED });
+    await seedFolder("fSub", "fW", { remote: true, share: { ...RECEIVED, top: false } });
+    await seedFolder("private", null);
+    await getDB().boards.bulkPut([
+      makeBoard("c", { folderId: "fSub", remote: true }),
+      makeBoard("solo", { folderId: null, remote: true }), // 따로 공유받은 캔버스
+    ]);
+    useShare.getState().restoreShared("c", "editor");
+    const unshare = vi.fn<ShareApi["unshare"]>(async () => undefined);
+    configureMembership({ api: fakeShareApi({ unshare }) });
+    const ws = useWorkspace.getState();
+
+    await expect(ws.moveBoardToFolder("c", "private")).rejects.toMatchObject({ code: "shared-received" });
+    await expect(ws.moveBoardToFolder("c", null)).rejects.toMatchObject({ code: "shared-received" });
+    await expect(ws.moveBoardToFolder("solo", "private")).rejects.toMatchObject({ code: "shared-received" });
+    expect((await getDB().boards.get("c"))?.folderId).toBe("fSub");
+
+    // 데이터 계층을 거치지 않은 호출도 둘째 문이 막는다.
+    await syncMovedBoard("c", "fSub", "private");
+    expect(unshare).not.toHaveBeenCalled();
+    expect(useShare.getState().byBoard.c.status).toBe("shared");
+  });
+
+  it("공유받은 폴더를 내 트리로 옮기거나 꼭대기를 옮기면 거절하고 폴더 unshare 를 부르지 않는다", async () => {
+    await useStorage.getState().init();
+    const RECEIVED: FolderShare = { role: "editor", ownerName: "민지", userId: "me", top: true };
+    await seedFolder("fW", null, { remote: true, share: RECEIVED });
+    await seedFolder("fSub", "fW", { remote: true, share: { ...RECEIVED, top: false } });
+    await seedFolder("private", null);
+    const unshareFolder = vi.fn<FolderApi["unshareFolder"]>(async () => undefined);
+    configureMembership({ folderApi: fakeFolderApi({ unshareFolder }) });
+    const ws = useWorkspace.getState();
+
+    await expect(ws.moveFolder("fSub", "private")).rejects.toMatchObject({ code: "shared-received" });
+    await expect(ws.moveFolder("fSub", null)).rejects.toMatchObject({ code: "shared-received" });
+    await expect(ws.moveFolder("fW", "private")).rejects.toMatchObject({ code: "shared-received" });
+    expect((await getDB().folders.get("fSub"))?.parentFolderId).toBe("fW");
+
+    await syncMovedFolder("fSub", "fW", "private");
+    expect(unshareFolder).not.toHaveBeenCalled();
+  });
+
+  it("공유받은 폴더 안에서는 옮길 수 있다", async () => {
+    await useStorage.getState().init();
+    const RECEIVED: FolderShare = { role: "editor", ownerName: "민지", userId: "me", top: true };
+    await seedFolder("fW", null, { remote: true, share: RECEIVED });
+    await seedFolder("fA", "fW", { remote: true, share: { ...RECEIVED, top: false } });
+    await seedFolder("fB", "fW", { remote: true, share: { ...RECEIVED, top: false } });
+    await getDB().boards.put(makeBoard("c", { folderId: "fA", remote: true }));
+    useShare.getState().restoreShared("c", "editor");
+    const share = vi.fn<ShareApi["share"]>(async (id, _n, _t, folderId) => ({
+      ...summary(id, "editor"),
+      folderId,
+    }));
+    configureMembership({ api: fakeShareApi({ share }) });
+
+    await useWorkspace.getState().moveBoardToFolder("c", "fB");
+    await useWorkspace.getState().moveFolder("fB", "fA");
+
+    expect((await getDB().boards.get("c"))?.folderId).toBe("fB");
+    await vi.waitFor(() => expect(share.mock.calls.map((c) => [c[0], c[3]])).toEqual([["c", "fB"]]));
+  });
+
+  it("다른 계정이 남긴 옮기기 표시로는 다시 알리지 않는다", async () => {
+    await useStorage.getState().init();
+    await seedFolder("shared", null, { share: SHARE });
+    await getDB().boards.put(makeBoard("c", { folderId: null }));
+    localStorage.setItem("moss.finder.pendingBoardMoves:other-account", JSON.stringify(["c"]));
+    localStorage.setItem("moss.finder.pendingBoardMoves", JSON.stringify(["c"])); // 옛 키
+    const share = vi.fn<ShareApi["share"]>();
+    const unshare = vi.fn<ShareApi["unshare"]>();
+    configureMembership({
+      api: fakeShareApi({
+        share,
+        unshare,
+        myBoards: vi.fn(async () => [{ ...summary("c", "owner"), folderId: "shared" }]),
+      }),
+      folderApi: fakeFolderApi({
+        myFolders: vi.fn(async () => [
+          { id: "shared", name: "폴더 shared", role: "owner" as const, ownerName: "동환", parentId: null },
+        ]),
+      }),
+    });
+
+    await syncMyBoards();
+
+    expect(unshare).not.toHaveBeenCalled();
+    // 표시가 없으니 서버 자리를 따른다.
+    expect((await getDB().boards.get("c"))?.folderId).toBe("shared");
+    expect(localStorage.getItem("moss.finder.pendingBoardMoves:other-account")).not.toBeNull();
+  });
+
   it("공유 폴더 안으로 옮긴 캔버스는 그 폴더 id 로 올리고 내용도 올린다", async () => {
     await useStorage.getState().init();
     await seedFolder("shared", null, { share: SHARE });

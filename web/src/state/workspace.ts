@@ -7,7 +7,13 @@ import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
 import { useStorage } from "./storage";
 import { SYSTEM_BOARD_ID, isSystemBoardNote, newBoardId } from "./boardIds";
-import { FolderOpError, folderSubtreeIds, wouldCreateFolderCycle } from "./folders";
+import {
+  FolderOpError,
+  canMoveBoardTo,
+  canMoveFolderTo,
+  folderSubtreeIds,
+  wouldCreateFolderCycle,
+} from "./folders";
 import {
   getDB,
   makeFrameNote,
@@ -5480,8 +5486,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (parentFolderId !== null && !(await db.folders.get(parentFolderId))) {
         throw new FolderOpError("not-found", `없는 폴더입니다: ${parentFolderId}`);
       }
-      if (wouldCreateFolderCycle(await db.folders.toArray(), id, parentFolderId)) {
+      const all = await db.folders.toArray();
+      if (wouldCreateFolderCycle(all, id, parentFolderId)) {
         throw new FolderOpError("cycle", "폴더를 자기 아래로 옮길 수 없습니다.");
+      }
+      if (!canMoveFolderTo(all, folder, parentFolderId)) {
+        throw new FolderOpError("shared-received", "공유받은 폴더는 그 공유 폴더 안에서만 옮길 수 있습니다.");
       }
       if ((folder.parentFolderId ?? null) === parentFolderId) return;
       oldParentId = folder.parentFolderId ?? null;
@@ -5517,6 +5527,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         throw new FolderOpError("not-found", `없는 폴더입니다: ${folderId}`);
       }
       if ((board.folderId ?? null) === folderId) return;
+      if (!canMoveBoardTo(await db.folders.toArray(), board, folderId)) {
+        throw new FolderOpError("shared-received", "공유받은 캔버스는 그 공유 폴더 안에서만 옮길 수 있습니다.");
+      }
       oldFolderId = board.folderId ?? null;
       // 보드 문서에는 쓰지 않는다 — 폴더 자리는 목록 정보다.
       await db.boards.put({ ...board, folderId, updatedAt: Date.now() });
