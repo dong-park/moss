@@ -169,3 +169,21 @@ export function canMoveFolderTo(
   if (!srcTop || srcTop.id === folder.id) return false;
   return receivedTopOf(folders, newParentId)?.id === srcTop.id;
 }
+
+/**
+ * moss/140: 부모가 사라진 내 폴더·캔버스. 공유가 끝나 원격 사본 부모가 지워지면 그 안에 내가 만든
+ * 폴더(원본)는 남지만 없는 부모를 가리켜 Finder 어디에도 보이지 않는다. 이것들을 root 로 올린다.
+ * 원격 사본(remote)은 고르지 않는다 — 공유받은 줄은 Finder 가 「공유받은 항목」으로 따로 보인다.
+ */
+export function orphanedItems(
+  folders: readonly Pick<Folder, "id" | "parentFolderId" | "remote">[],
+  boards: readonly { id: string; folderId?: string | null; remote?: boolean }[],
+): { folderIds: string[]; boardIds: string[] } {
+  const ids = new Set(folders.map((f) => f.id));
+  return {
+    folderIds: folders
+      .filter((f) => !f.remote && f.parentFolderId != null && !ids.has(f.parentFolderId))
+      .map((f) => f.id),
+    boardIds: boards.filter((b) => !b.remote && b.folderId != null && !ids.has(b.folderId)).map((b) => b.id),
+  };
+}

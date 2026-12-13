@@ -177,6 +177,7 @@ import { searchMemos as searchMemosImpl } from "./memoSearch";
 import { normalizeTitle, normalizeTitleTyping } from "./memoTitle";
 import { getTemplate } from "@/templates";
 import type { Translator } from "@/i18n";
+import { canEditCanvas, notifyCanvasMoveFailed, notifyCanvasViewOnly } from "./canvasEdit";
 import {
   anchorPoint,
   nearestSide,
@@ -2981,6 +2982,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     initLiveSync(); // n3: 탭 간 Yjs 업데이트 동기화 구독 시작(멱등)
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
+    // moss/140: 부모가 사라진 내 폴더·캔버스는 root 로 올린다 — 안 올리면 Finder 어디에도 안 보인다.
+    await storage.liftOrphans().catch((err: unknown) => console.warn("[loadFromStorage] liftOrphans", err));
     const boards = await storage.loadBoards();
     set({ folders: await storage.loadFolders() });
 
@@ -4962,6 +4965,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const fromBoardId = get().currentBoardId;
     if (!targetBoardId || targetBoardId === fromBoardId) return false;
     if (!get().boards.some((b) => b.id === targetBoardId)) return false;
+    // moss/140: 출발·도착 모두 편집 권한이 있어야 한다(spec/finder-folders.md). 보기 전용에 쓰면
+    // 도착 쓰기는 sync 에서 거부되고 출발에서는 지워져 카드를 잃는다.
+    if (!canEditCanvas(fromBoardId) || !canEditCanvas(targetBoardId)) {
+      notifyCanvasViewOnly();
+      return false;
+    }
     // 문서 쓰기는 await 뒤라 지금 문맥 origin을 잡아 둔다(cmd-z-undo n4).
     const origin = currentWriteOrigin();
     const cards = get().cards;
@@ -4974,21 +4983,30 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const ids = [...picked];
 
     const storage = useStorage.getState();
-    if (!storage.initialized) await storage.init();
-    // 드래그 중 예약된 디바운스 저장과의 경쟁 — 남은 미러 쓰기를 내보내고 진행 중 쓰기를 기다린다.
-    await Promise.all(ids.map((id) => flushCard(id)));
-    await persistSettled(ids);
-
-    const toHandle = getOrOpenBoardDoc(targetBoardId);
+    let toHandle: ReturnType<typeof getOrOpenBoardDoc> | null = null;
     try {
+      if (!storage.initialized) await storage.init();
+      // 드래그 중 예약된 디바운스 저장과의 경쟁 — 남은 미러 쓰기를 내보내고 진행 중 쓰기를 기다린다.
+      await Promise.all(ids.map((id) => flushCard(id)));
+      await persistSettled(ids);
+      toHandle = getOrOpenBoardDoc(targetBoardId);
       await toHandle.whenLoaded;
     } catch (err) {
-      discardBoardDocByKey(docKeyForBoard(targetBoardId));
-      throw err;
+      // moss/140: 아무것도 쓰기 전이다 — 카드는 출발에 그대로 있다. 삼키지 않고 알린다.
+      if (toHandle) discardBoardDocByKey(docKeyForBoard(targetBoardId));
+      console.warn("[moveCardsToCanvas] 도착 캔버스를 열지 못했다", err);
+      notifyCanvasMoveFailed();
+      return false;
     }
     const fromDoc = getActiveBoardDoc()?.doc;
     if (!fromDoc || get().currentBoardId !== fromBoardId || !isActiveBoard(fromBoardId)) {
       if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
+      return false;
+    }
+    // moss/140: 기다리는 동안 공유 권한이 바뀌었을 수 있다 — 쓰기 직전에 다시 본다.
+    if (!canEditCanvas(fromBoardId) || !canEditCanvas(targetBoardId)) {
+      if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
+      notifyCanvasViewOnly();
       return false;
     }
 
@@ -5078,13 +5096,19 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }));
 
     // 3) 미러 — 메모는 도착 보드로, 끊은 선은 지운다. 함께 간 선의 미러 행은 그대로다(보드 칸이 없다).
-    await Promise.all(
-      moved.map((n) =>
-        storage.saveNote({ id: n.id, boardId: targetBoardId, x: n.x, y: n.y, frameId: n.frameId, updatedAt: now }),
-      ),
-    );
-    if (severed.length > 0) {
-      await trackConnectionMirrorWrite(getDB().connections.bulkDelete(severed.map((c) => c.id)));
+    // moss/140: 여기서는 두 문서 쓰기가 끝났다 — 카드는 도착 문서에 있다. 미러 실패로 「옮기지 못했다」고
+    // 하거나 던지면 출발에 있다고 잘못 알린다. 경고만 남기고 옮긴 것으로 끝낸다(원본은 Y.Doc 이다).
+    try {
+      await Promise.all(
+        moved.map((n) =>
+          storage.saveNote({ id: n.id, boardId: targetBoardId, x: n.x, y: n.y, frameId: n.frameId, updatedAt: now }),
+        ),
+      );
+      if (severed.length > 0) {
+        await trackConnectionMirrorWrite(getDB().connections.bulkDelete(severed.map((c) => c.id)));
+      }
+    } catch (err) {
+      console.warn("[moveCardsToCanvas] 미러 쓰기 실패 — 문서 이동은 끝났다", err);
     }
     notifyNoteChanges();
     return true;

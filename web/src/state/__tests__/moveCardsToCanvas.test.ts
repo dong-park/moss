@@ -12,6 +12,9 @@ import { getDB } from "@/state/db/schema";
 import { getOrOpenBoardDoc } from "@/state/ydoc/activeDoc";
 import { readConnection, readNote } from "@/state/ydoc/model";
 import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
+import { useToasts } from "@/state/notifications";
+import { useShare } from "@/state/share";
+import { resetShareStore } from "@/state/share/store";
 import {
   addMemo,
   bootBoard,
@@ -186,6 +189,55 @@ describe("moveCardsToCanvas", () => {
     expect(readNote(qd, frame)).toBeDefined();
     expect(readNote(qd, inside)?.frameId).toBe(frame);
     expect(note(inside)).toBeUndefined();
+  });
+});
+
+describe("moss/140 · 편집 권한과 실패", () => {
+  afterEach(() => {
+    resetShareStore();
+    useToasts.getState().clear();
+  });
+
+  function setRole(boardId: string, info: Record<string, unknown>) {
+    useShare.setState((s) => ({
+      byBoard: { ...s.byBoard, [boardId]: { status: "shared", inviteToken: null, ...info } as never },
+    }));
+  }
+
+  async function expectStayed(p: string, q: string, ids: string[]) {
+    for (const id of ids) expect(note(id)).toBeDefined();
+    expect(ws().cards.map((x) => x.id)).toEqual(expect.arrayContaining(ids));
+    const qd = await targetDoc(q);
+    for (const id of ids) expect(readNote(qd, id)).toBeUndefined();
+    for (const id of ids) expect((await getDB().notes.get(id))?.boardId).toBe(p);
+  }
+
+  it("도착이 보기 권한만 있는 공유 캔버스면 옮기지 않고 출발에 그대로 두며 안내한다", async () => {
+    const { p, q, a, b } = await setup();
+    setRole(q, { role: "viewer" });
+
+    expect(await ws().moveCardsToCanvas([a, b], q)).toBe(false);
+
+    await expectStayed(p, q, [a, b]);
+    expect(useToasts.getState().toasts.map((x) => x.title)).toContain("보기 권한만 있는 캔버스예요");
+  });
+
+  it("출발이 보기 전용(공유가 끊김)이어도 옮기지 않는다", async () => {
+    const { p, q, a } = await setup();
+    setRole(p, { status: "revoked" });
+
+    expect(await ws().moveCardsToCanvas([a], q)).toBe(false);
+
+    await expectStayed(p, q, [a]);
+    expect(useToasts.getState().toasts.map((x) => x.title)).toContain("보기 권한만 있는 캔버스예요");
+  });
+
+  it("편집자로 공유된 캔버스로는 그대로 옮긴다", async () => {
+    const { q, a } = await setup();
+    setRole(q, { role: "editor" });
+    expect(await ws().moveCardsToCanvas([a], q)).toBe(true);
+    expect(note(a)).toBeUndefined();
+    expect(useToasts.getState().toasts).toEqual([]);
   });
 });
 

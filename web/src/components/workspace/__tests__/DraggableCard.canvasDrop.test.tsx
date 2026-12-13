@@ -11,6 +11,9 @@ import { DraggableCard } from "@/components/workspace/DraggableCard";
 import { getOrOpenBoardDoc } from "@/state/ydoc/activeDoc";
 import { readConnection, readNote } from "@/state/ydoc/model";
 import { getBoardUndoGroupState } from "@/state/ydoc/undo";
+import { useShare } from "@/state/share";
+import { resetShareStore } from "@/state/share/store";
+import { useToasts } from "@/state/notifications";
 import {
   addMemo,
   bootBoard,
@@ -56,6 +59,8 @@ function tabEl(boardId: string): HTMLElement {
 
 beforeEach(() => setupNavigatorStorage());
 afterEach(async () => {
+  resetShareStore();
+  useToasts.getState().clear();
   await teardown();
 });
 
@@ -114,6 +119,30 @@ describe("DraggableCard · 탭·Finder 캔버스에 떨구기", () => {
     // 지금 캔버스 탭에 놓으면 보통 드롭이다.
     fireEvent.mouseUp(window, { clientX: 40, clientY: 0 });
     expect(note(a)).toMatchObject({ x: 140, y: 100 });
+    expectGroupClosed();
+  });
+
+  it("moss/140 · 보기 권한만 있는 캔버스 탭은 강조하지 않고, 놓아도 옮기지 않고 안내한다", async () => {
+    const q = await bootBoard("Q");
+    const p = await ws().createBoard("P");
+    const a = addMemo(100, 100);
+    await readyCheck(p);
+    useShare.setState({ byBoard: { [q]: { status: "shared", inviteToken: null, role: "viewer" as never } } });
+    const { container } = wrap(<DraggableCard card={card(a)} />);
+    const el = root(container, a);
+    fireEvent.mouseDown(el, { button: 0, clientX: 0, clientY: 0 });
+    under([tabEl(q)]);
+    fireEvent.mouseMove(window, { clientX: 30, clientY: 0 });
+    expect(ws().dropTargetCanvasId).toBeNull();
+    fireEvent.mouseMove(window, { clientX: 40, clientY: 0 });
+    fireEvent.mouseUp(window, { clientX: 40, clientY: 0 });
+
+    // 제자리 드롭 — 카드는 출발에 있고 도착 문서에는 없다.
+    expect(note(a)).toMatchObject({ x: 140, y: 100 });
+    const h = getOrOpenBoardDoc(q);
+    await h.whenLoaded;
+    expect(readNote(h.doc, a)).toBeUndefined();
+    expect(useToasts.getState().toasts.map((t) => t.title)).toContain("보기 권한만 있는 캔버스예요");
     expectGroupClosed();
   });
 });

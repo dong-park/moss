@@ -344,6 +344,11 @@
       "openMenu": "캔버스 열기·새 캔버스",
       "openFinder": "Finder 열기"
     },
+    "canvasMove": {
+      "viewOnly": "보기 권한만 있는 캔버스예요",
+      "viewOnlyShort": "보기 전용",
+      "failed": "카드를 옮기지 못했어요. 카드는 그대로 있어요"
+    },
     "memoColor": {
       "menu": "색",
       "default": "기본",

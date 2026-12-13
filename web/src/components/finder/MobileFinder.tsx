@@ -8,6 +8,7 @@ import { SYSTEM_BOARD_ID } from "@/state/boardIds";
 import { sharedFolderOf } from "@/state/folders";
 import { absoluteInviteUrl, buildInvitePath } from "@/state/share";
 import { useShare } from "@/state/share/store";
+import { canEditCanvas } from "@/state/canvasEdit";
 import { systemBoardName } from "@/state/systemBoardName";
 import { useWorkspace } from "@/state/workspace";
 import { isCommitEnter } from "@/components/workspace/ime";
@@ -397,6 +398,8 @@ export function FolderPicker(props: PickerProps) {
   const t = useT();
   const { data, mode } = props;
   const boardLabel = useBoardLabel(data);
+  // moss/140: 공유 역할이 바뀌면 보기 전용 표시를 다시 그린다.
+  useShare((s) => s.byBoard);
   const [picked, setLocation] = useState<string | null>(() =>
     props.start !== null && data.folders.some((f) => f.id === props.start) ? props.start : null,
   );
@@ -430,18 +433,22 @@ export function FolderPicker(props: PickerProps) {
   const boardRow = (b: FinderBoard) => {
     if (mode !== "canvas") return null;
     const here = b.id === props.currentBoardId;
+    // moss/140: 출발이나 도착이 보기 전용이면 고를 수 없다.
+    const viewOnly = !here && (!canEditCanvas(b.id) || !canEditCanvas(props.currentBoardId));
     return (
       <li key={`b:${b.id}`}>
         <button
           type="button"
           aria-label={boardLabel(b)}
-          disabled={here}
+          disabled={here || viewOnly}
+          data-view-only={viewOnly ? "true" : undefined}
           onClick={() => props.onPickCanvas(b.id)}
           className="flex min-h-14 w-full items-center gap-3 px-4 text-left active:bg-panel disabled:opacity-35"
         >
           <CanvasGlyph small system={isSystemBoard(b)} />
           <span className="min-w-0 flex-1 truncate text-[16px]">{boardLabel(b)}</span>
           {here && <span className="shrink-0 text-[12px] text-text-muted">{t("finder.mobile.currentCanvas")}</span>}
+          {viewOnly && <span className="shrink-0 text-[12px] text-text-muted">{t("workspace.canvasMove.viewOnlyShort")}</span>}
         </button>
       </li>
     );
