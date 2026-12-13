@@ -2,6 +2,7 @@
  * cmd-z-undo 웨이브 5 코드 리뷰 회귀 — 사진 파일은 무엇이든 그 파일을 가리키는 동안 지우지 않는다.
  *
  * W5-1: 함을 지운 뒤 5초 되돌리기를 기다리는 스냅샷이 가리키는 파일을 청소가 지웠다(파일 규칙 5번).
+ *       finder-folders N9 뒤로는 파일함 대신 Finder 폴더 지우기의 되돌리기 스냅샷으로 같은 규칙을 본다.
  * W5-2: 사진 카드를 만든 같은 틱에 다른 보드로 옮기면 미러 행이 kind "text", ref 없음이 됐다.
  * 대조군 R1~R13: 판 삭제 한 사이클과 청소 시점마다 기대한 파일만 지운다.
  *
@@ -59,33 +60,26 @@ function photoIn(x: number, y: number, ref: string): string {
   return id;
 }
 
-async function funnel(x = 600, y = 100): Promise<{ h: string; sub: string }> {
-  const h = ws().createSubcanvas(x, y);
-  await waitFor(() => !!note(h), "H doc");
-  const sub = card(h).boardRef!;
-  await waitFor(async () => !!(await getDB().boards.get(sub)), "H board row");
-  useWorkspace.setState({ editingId: null, selectedIds: [] });
-  return { h, sub };
-}
-
-/** V에 함 H를 두고 사진 P를 H에 넣는다. P를 만든 단계는 기록에 남아 R을 쥔다. */
-async function photoInFunnel(name: string) {
+/** V 옆 캔버스 S 를 폴더 F 에 두고, S 에 사진 P(파일 R)를 만든 뒤 V 로 돌아온다. */
+async function photoInFolder(name: string) {
   const v = await bootBoard("V");
   const w = await ws().createBoard("W");
-  await ws().setCurrentBoard(v);
-  const { h, sub } = await funnel();
+  const s = await ws().createBoard("S");
+  const folder = await ws().createFolder("F");
+  await ws().moveBoardToFolder(s, folder);
   const R = await putBlob(name, new Blob(["photo-bytes"]));
-  await readyCheck(v);
+  await readyCheck(s);
   const p = photoIn(100, 100, R);
   await waitFor(async () => (await mirror(p))?.attachmentRef === R, "P mirror");
-  await ws().moveCardToSubcanvas(p, h);
-  expect((await mirror(p))?.boardId).toBe(sub);
-  return { v, w, h, sub, R, p };
+  await ws().setCurrentBoard(v);
+  await idle();
+  expect(await getBlob(R)).not.toBeNull(); // S 미러 행이 쥔다
+  return { v, w, s, folder, R, p };
 }
 
-const deleteFunnel = async (h: string) => {
-  ws().remove(h, { deleteConfirmed: true });
-  await waitFor(() => !!ws().pendingSubcanvasUndo, "funnel undo pending");
+const deleteFolder = async (folder: string) => {
+  await ws().removeFolderWithUndo(folder);
+  expect(ws().pendingFolderUndo).not.toBeNull();
 };
 
 const photo = (ref: string, w = 800, h = 800) => ({ ref, mediaType: "image/png", w, h });
@@ -96,88 +90,77 @@ function frameWith(ref: string, x = 0, y = 0) {
   return f;
 }
 
-describe("W5-1 함 삭제 5초 되돌리기 동안 그 안 사진 파일을 지우지 않는다", () => {
-  it("1: H를 지운 뒤 cmd+z, 토스트 되돌리기 — H 안 P의 사진 파일이 남는다", async () => {
-    const { h, sub, R, p } = await photoInFunnel("p1.png");
-    await deleteFunnel(h);
-    pressUndo(); // 사용자는 함 삭제를 되돌리려 cmd+z부터 누른다
+describe("W5-1 폴더 삭제 5초 되돌리기 동안 그 안 캔버스의 사진 파일을 지우지 않는다", () => {
+  it("1: 폴더를 지운 뒤 cmd+z, 토스트 되돌리기 — 안 캔버스 P의 사진 파일이 남는다", async () => {
+    const { s, folder, R, p } = await photoInFolder("p1.png");
+    await deleteFolder(folder);
+    pressUndo(); // 사용자는 cmd+z부터 누른다 — 폴더 삭제는 기록 밖이다
     await settle();
-    await ws().undoSubcanvasRemove(); // 토스트의 되돌리기
+    expect(await getBlob(R)).not.toBeNull();
+    await ws().undoFolderRemove(); // 토스트의 되돌리기
     expect((await mirror(p))?.attachmentRef).toBe(R);
-    await ws().setCurrentBoard(sub);
+    await ws().setCurrentBoard(s);
     await idle();
     expect(card(p).attachmentRef).toBe(R);
     expect(await getBlob(R)).not.toBeNull();
     expect(removed).not.toContain(R);
   });
 
-  it("2: H를 지운 뒤 다른 보드로 갔다가 토스트 되돌리기 — 사진 파일이 남는다", async () => {
-    const { w, h, sub, R, p } = await photoInFunnel("p2.png");
-    await deleteFunnel(h);
+  it("2: 폴더를 지운 뒤 다른 보드로 갔다가 토스트 되돌리기 — 사진 파일이 남는다", async () => {
+    const { w, s, folder, R, p } = await photoInFolder("p2.png");
+    await deleteFolder(folder);
     await ws().setCurrentBoard(w);
     await settle();
-    await ws().undoSubcanvasRemove();
+    await ws().undoFolderRemove();
     expect((await mirror(p))?.attachmentRef).toBe(R);
-    await ws().setCurrentBoard(sub);
+    await ws().setCurrentBoard(s);
     await idle();
     expect(card(p).attachmentRef).toBe(R);
     expect(await getBlob(R)).not.toBeNull();
   });
 
-  it("3: 함 지우기가 도는 동안 누른 cmd+z도 그 파일을 지우지 않는다", async () => {
-    const { h, R, p } = await photoInFunnel("p3.png");
-    ws().remove(h, { deleteConfirmed: true });
+  it("3: 폴더 지우기가 도는 동안 누른 cmd+z도 그 파일을 지우지 않는다", async () => {
+    const { folder, R, p } = await photoInFolder("p3.png");
+    const removing = ws().removeFolderWithUndo(folder);
     pressUndo(); // 스냅샷이 서기 전 — 미러 행이 사라지는 틈
-    await waitFor(() => !!ws().pendingSubcanvasUndo, "funnel undo pending");
+    await removing;
     await settle();
-    await ws().undoSubcanvasRemove();
+    await ws().undoFolderRemove();
     expect((await mirror(p))?.attachmentRef).toBe(R);
     expect(await getBlob(R)).not.toBeNull();
   });
 
-  it("4: 토스트를 닫아도 남은 기록 단계가 쥐면 남고, 보드를 떠나 단계가 빠지면 지운다", async () => {
-    const { w, h, R } = await photoInFunnel("p4.png");
-    await deleteFunnel(h);
-    ws().clearSubcanvasUndo();
+  it("4: 토스트를 닫아 삭제가 확정되면 아무도 안 가리키는 파일을 지운다(누수 없음)", async () => {
+    const { folder, R } = await photoInFolder("p4.png");
+    await deleteFolder(folder);
     await settle();
-    expect(await getBlob(R)).not.toBeNull(); // P를 만든 단계가 아직 쥔다
-    await ws().setCurrentBoard(w);
+    expect(await getBlob(R)).not.toBeNull();
+    ws().clearFolderUndo();
     await settle();
     expect(await getBlob(R)).toBeNull();
     expect(removed).toEqual([R]);
   });
 
-  it("5: 단계가 이미 놓은 파일은 토스트를 닫으면 지운다(누수 없음)", async () => {
-    const { h, R } = await photoInFunnel("p5.png");
-    await deleteFunnel(h);
-    pressUndo(); // P 만들기 단계는 건너뛰어져 R을 놓는다 — 스냅샷만 쥔다
+  it("5: 둘째 폴더를 지워 첫 스냅샷이 확정되면 첫 폴더 안 파일을 파일 규칙으로 청소한다", async () => {
+    const { folder, R } = await photoInFolder("p5.png");
+    const second = await ws().createFolder("F2");
+    await deleteFolder(folder);
     await settle();
     expect(await getBlob(R)).not.toBeNull();
-    ws().clearSubcanvasUndo();
-    await settle();
-    expect(await getBlob(R)).toBeNull();
-  });
-
-  it("6: 둘째 함을 지워 첫 스냅샷이 확정되면 첫 함 안 파일을 파일 규칙으로 청소한다", async () => {
-    const { h, R } = await photoInFunnel("p6.png");
-    const { h: h2 } = await funnel(1200, 100);
-    await deleteFunnel(h);
-    pressUndo();
-    await settle();
-    const first = ws().pendingSubcanvasUndo;
-    ws().remove(h2, { deleteConfirmed: true });
-    await waitFor(() => ws().pendingSubcanvasUndo !== first, "second snapshot");
+    const first = ws().pendingFolderUndo;
+    await ws().removeFolderWithUndo(second);
+    expect(ws().pendingFolderUndo).not.toBe(first);
     await settle();
     expect(await getBlob(R)).toBeNull();
   });
 });
 
-describe("W5-1 대조: 함을 지우지 않으면", () => {
-  it("0: P를 함 H에 넣고 cmd+z하면 사진 파일이 남는다(미러 행이 가리킨다)", async () => {
-    const { sub, R, p } = await photoInFunnel("p0.png");
-    pressUndo();
-    await idle();
-    await ws().setCurrentBoard(sub);
+describe("W5-1 대조: 폴더를 지우지 않으면", () => {
+  it("0: 안 캔버스 S의 사진은 V를 떠나도 파일이 남는다(미러 행이 가리킨다)", async () => {
+    const { w, s, R, p } = await photoInFolder("p0.png");
+    await ws().setCurrentBoard(w);
+    await settle();
+    await ws().setCurrentBoard(s);
     await idle();
     expect(card(p).attachmentRef).toBe(R);
     expect(await getBlob(R)).not.toBeNull();
@@ -191,9 +174,8 @@ describe("W5-2 만든 직후 다른 보드로 옮긴 사진", () => {
     ["W 1틱", true, 1],
     ["W 5ms", true, 5],
     ["W 30ms", true, 30],
-  ])("P를 만들고 바로 Q로 옮긴 뒤 V를 떠나(%s) Q를 열면 사진 파일이 남는다", async (_l, viaW, gap) => {
+  ])("P를 만들고 바로 새 캔버스 Q로 올려 V를 떠난 뒤(%s) Q를 열면 사진 파일이 남는다", async (_l, viaW, gap) => {
     const v = await bootBoard("V");
-    const q = await ws().createBoard("Q");
     const w = await ws().createBoard("W");
     await ws().setCurrentBoard(v);
     const R = await putBlob("m.png", new Blob(["photo-bytes"]));
@@ -201,7 +183,7 @@ describe("W5-2 만든 직후 다른 보드로 옮긴 사진", () => {
     const p = photoIn(100, 100, R);
     if (gap === 1) await new Promise((r) => setImmediate(r));
     else if (gap) await sleep(gap as number);
-    await ws().moveCardToBoard(p, q);
+    const q = await ws().promoteCardToNewBoard(p, "Q"); // finder-folders N9: 남은 크로스보드 이동
     const row = await mirror(p);
     expect(row?.kind).toBe("photo");
     expect(row?.boardId).toBe(q);
@@ -229,23 +211,6 @@ describe("W5-2 만든 직후 다른 보드로 옮긴 사진", () => {
     expect(r.removed).not.toContain(P);
   });
 
-  it("같은 틱에 함 안으로 옮겨도 미러 행이 사진이고 파일이 남는다", async () => {
-    const v = await bootBoard("V");
-    const w = await ws().createBoard("W");
-    await ws().setCurrentBoard(v);
-    const { h, sub } = await funnel();
-    await readyCheck(v);
-    const p = photoIn(100, 100, P);
-    await ws().moveCardToSubcanvas(p, h);
-    const row = await mirror(p);
-    expect(row?.kind).toBe("photo");
-    expect(row?.boardId).toBe(sub);
-    expect(row?.attachmentRef).toBe(P);
-    await ws().setCurrentBoard(w);
-    await settle();
-    expect(removed).not.toContain(P);
-  });
-
   it("같은 틱에 새 보드로 올려도 미러 행이 사진이고 새 보드를 가리킨다", async () => {
     const v = await bootBoard("V");
     await readyCheck(v);
@@ -260,13 +225,12 @@ describe("W5-2 만든 직후 다른 보드로 옮긴 사진", () => {
 
 async function raceCase(gapMs: number) {
   const v = await bootBoard("V");
-  const q = await ws().createBoard("Q");
   const w = await ws().createBoard("W");
   await ws().setCurrentBoard(v);
   await readyCheck(v);
   const p = ws().addPhotoAt(100, 100, { ref: P, mediaType: "image/png", naturalW: 10, naturalH: 10 });
   if (gapMs > 0) await sleep(gapMs);
-  await ws().moveCardToBoard(p, q);
+  const q = await ws().promoteCardToNewBoard(p, "Q");
   await ws().setCurrentBoard(w);
   await settle();
   const qd = getOrOpenBoardDoc(q);
@@ -277,47 +241,6 @@ async function raceCase(gapMs: number) {
     inQ: readNoteIn(qd.doc, p)?.attachmentRef,
   };
 }
-
-describe("W5-1 R10 검토자 ① 재현", () => {
-  it("R10 P를 H에 넣고 H를 지운 뒤 cmd+z, 토스트 되돌리기: P 파일이 남는다", async () => {
-    const v = await bootBoard("V");
-    const h = ws().createSubcanvas(600, 100);
-    for (let i = 0; i < 100 && !note(h); i++) await sleep(20);
-    useWorkspace.setState({ editingId: null, selectedIds: [] });
-    await readyCheck(v);
-    const p = ws().addPhotoAt(100, 100, { ref: P, mediaType: "image/png", naturalW: 10, naturalH: 10 });
-    useWorkspace.setState({ editingId: null, selectedIds: [] });
-    await sleep(100);
-    await ws().moveCardToSubcanvas(p, h);
-    expect((await mirror(p))?.attachmentRef).toBe(P);
-    await deleteFunnel(h);
-    pressUndo();
-    await settle();
-    await ws().undoSubcanvasRemove();
-    expect((await mirror(p))?.attachmentRef).toBe(P);
-    expect(removed).not.toContain(P);
-  });
-
-  it("R10b cmd+z 대신 보드를 떠나도 P 파일이 남는다", async () => {
-    const v = await bootBoard("V");
-    const w = await ws().createBoard("W");
-    await ws().setCurrentBoard(v);
-    const h = ws().createSubcanvas(600, 100);
-    for (let i = 0; i < 100 && !note(h); i++) await sleep(20);
-    useWorkspace.setState({ editingId: null, selectedIds: [] });
-    await readyCheck(v);
-    const p = ws().addPhotoAt(100, 100, { ref: P, mediaType: "image/png", naturalW: 10, naturalH: 10 });
-    useWorkspace.setState({ editingId: null, selectedIds: [] });
-    await sleep(100);
-    await ws().moveCardToSubcanvas(p, h);
-    await deleteFunnel(h);
-    await ws().setCurrentBoard(w);
-    await settle();
-    await ws().undoSubcanvasRemove();
-    expect((await mirror(p))?.attachmentRef).toBe(P);
-    expect(removed).not.toContain(P);
-  });
-});
 
 describe("대조 R1~R2 판 삭제", () => {
   it("R1 지우기·되돌리기·다시 실행·되돌리기가 판·배경·소속을 지키고 한 단계씩이다", async () => {
@@ -446,18 +369,14 @@ describe("대조 R4~R7 보드를 떠날 때", () => {
     expect(removed).toEqual([P]);
   });
 
-  it("R7 판을 닫힌 보드 Q로 옮기고 V를 떠나면 B는 남고(Q 미러) A는 지운다", async () => {
+  it("R7 판을 새 캔버스 Q로 올려 V를 떠나면 B는 남고(Q 미러) A는 지운다", async () => {
     const v = await bootBoard("V");
-    const q = await ws().createBoard("Q");
-    const w = await ws().createBoard("W");
-    await ws().setCurrentBoard(v);
     const f = frameWith(A);
     await readyCheck(v);
     ws().setFrameBackground(f, photo(B));
     await sleep(400);
     await flushAll();
-    await ws().moveCardToBoard(f, q);
-    await ws().setCurrentBoard(w);
+    await ws().promoteCardToNewBoard(f, "Q");
     await idle();
     expect(removed).toEqual([A]);
     expect(useStorage.getState().initialized).toBe(true);

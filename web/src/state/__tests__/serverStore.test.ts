@@ -20,7 +20,7 @@ import {
   registerNewBoards,
   resetMembershipDeps,
   syncMyBoards,
-  unshareRemovedSubBoards,
+  unshareRemovedBoards,
 } from "@/state/membership";
 import { configureShare, useShare, type BoardMember } from "@/state/share";
 import type { ShareApi } from "@/state/share";
@@ -213,14 +213,13 @@ describe("T1 · 보드를 서버에 저장한다 (초대 링크 없이)", () => 
     expect(notified).toEqual([]);
   });
 
-  it("고르기를 끝낸 뒤에 만든 최상위 보드만 자동으로 올린다", async () => {
+  it("고르기를 끝낸 뒤에 만든 보드만 자동으로 올린다", async () => {
     const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
     install(fakeApi({ share }));
     const since = NOW + 1000;
     await getDB().boards.bulkPut([
       makeBoard("old", { createdAt: NOW }),
       makeBoard("fresh", { createdAt: since + 1 }),
-      makeBoard("child", { createdAt: since + 2, parentBoardId: "fresh" }),
       makeBoard("remote", { createdAt: since + 3, remote: true }),
     ]);
 
@@ -238,7 +237,7 @@ describe("D1 · 처음 로그인하면 올릴 보드를 고른다", () => {
   it("로컬 보드가 있으면 목록을 주고, 고른 것만 올리고, 로그아웃해도 로컬 사본이 남는다", async () => {
     const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
     install(fakeApi({ share }));
-    await getDB().boards.bulkPut([makeBoard("a"), makeBoard("b"), makeBoard("sub", { parentBoardId: "a" })]);
+    await getDB().boards.bulkPut([makeBoard("a"), makeBoard("b")]);
 
     const prepared = await prepareUploadChoice("me");
     expect(prepared?.boards.map((b) => b.id).sort()).toEqual(["a", "b"]);
@@ -255,7 +254,7 @@ describe("D1 · 처음 로그인하면 올릴 보드를 고른다", () => {
     // 로그아웃해도 올리지 않은 보드를 포함한 로컬 사본은 그대로다.
     await useAuth.getState().logout();
     const ids = (await getDB().boards.toArray()).map((b) => b.id).sort();
-    expect(ids).toEqual(expect.arrayContaining(["a", "b", "sub"]));
+    expect(ids).toEqual(expect.arrayContaining(["a", "b"]));
   });
 
   it("고를 보드가 없으면 창 없이 끝내고, 이후 만든 보드는 자동으로 올라간다", async () => {
@@ -291,9 +290,9 @@ describe("지운 최상위 보드는 서버에서도 지운다", () => {
     useShare.getState().restoreShared("theirs", "editor");
     useShare.getState().setLocal("localOnly");
 
-    await unshareRemovedSubBoards([
+    await unshareRemovedBoards([
       makeBoard("mine"),
-      makeBoard("theirs", { parentBoardId: SYSTEM_BOARD_ID }),
+      makeBoard("theirs"),
       makeBoard("localOnly"),
     ]);
 
@@ -309,7 +308,7 @@ describe("지운 최상위 보드는 서버에서도 지운다", () => {
     useShare.getState().restoreShared("together", "owner");
     useShare.getState().restoreShared("alone", "owner");
 
-    await unshareRemovedSubBoards([makeBoard("together"), makeBoard("alone")]);
+    await unshareRemovedBoards([makeBoard("together"), makeBoard("alone")]);
 
     expect(unshare.mock.calls.map((c) => c[0])).toEqual(["alone"]);
     expect(useShare.getState().byBoard.together?.status).toBe("shared");
@@ -320,7 +319,7 @@ describe("지운 최상위 보드는 서버에서도 지운다", () => {
     install(fakeApi({ unshare, members: vi.fn(async () => { throw new TypeError("network"); }) }));
     useShare.getState().restoreShared("mine", "owner");
 
-    await unshareRemovedSubBoards([makeBoard("mine")]);
+    await unshareRemovedBoards([makeBoard("mine")]);
 
     expect(unshare).not.toHaveBeenCalled();
   });
@@ -447,7 +446,7 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
 
   afterEach(() => {
     // 남은 undo 타이머가 다음 테스트의 가짜 API를 부르지 않게 한다.
-    useWorkspace.setState({ pendingBoardUndo: null, pendingSubcanvasUndo: null, pendingFolderUndo: null });
+    useWorkspace.setState({ pendingBoardUndo: null, pendingFolderUndo: null });
   });
 
   it("finder-folders N1: 폴더를 지운 뒤 실행 취소 기간에는 syncMyBoards가 안의 서버 사본을 지우지 않고, 되돌리면 그대로다", async () => {
@@ -497,38 +496,30 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
     expect(unshare).not.toHaveBeenCalled();
   });
 
-  it("홈의 보드 카드를 지울 때도 묻고, 거절하면 카드와 보드가 남는다", async () => {
+  // finder-folders N9: 옛 「홈의 보드 카드(파일함) 지우기」 자리. 캔버스를 품은 폴더를 지울 때 묻는다.
+  it("공유 캔버스를 품은 폴더를 지울 때도 묻고, 거절하면 폴더와 캔버스가 남는다", async () => {
     setup(false);
-    await getDB().boards.put(makeBoard("together", { parentBoardId: SYSTEM_BOARD_ID }));
-    const card = { id: "c1", kind: "board", boardRef: "together" } as Card;
-    useWorkspace.setState({
-      cards: [card],
-      boards: await useStorage.getState().loadBoards(),
-      currentBoardId: SYSTEM_BOARD_ID,
-    });
+    const folderId = await useWorkspace.getState().createFolder("함께");
+    await getDB().boards.put(makeBoard("together", { folderId }));
 
-    useWorkspace.getState().removeSelected(["c1"]);
+    await useWorkspace.getState().removeFolderWithUndo(folderId);
 
-    await vi.waitFor(() => expect(confirmMemberDelete).toHaveBeenCalledWith(1));
-    await new Promise((r) => setTimeout(r, 0));
-    expect(useWorkspace.getState().cards.map((c) => c.id)).toEqual(["c1"]);
+    expect(confirmMemberDelete).toHaveBeenCalledWith(1);
+    expect(await getDB().folders.get(folderId)).toBeDefined();
     expect(await getDB().boards.get("together")).toBeDefined();
+    expect(useWorkspace.getState().pendingFolderUndo).toBeNull();
   });
 
-  it("홈의 보드 카드 삭제를 확인하면 카드와 보드를 지운다", async () => {
+  it("공유 캔버스를 품은 폴더 지우기를 확인하면 폴더와 캔버스를 지운다", async () => {
     setup(true);
-    await getDB().boards.put(makeBoard("together", { parentBoardId: SYSTEM_BOARD_ID }));
-    const card = { id: "c1", kind: "board", boardRef: "together" } as Card;
-    useWorkspace.setState({
-      cards: [card],
-      boards: await useStorage.getState().loadBoards(),
-      currentBoardId: SYSTEM_BOARD_ID,
-    });
+    const folderId = await useWorkspace.getState().createFolder("함께");
+    await getDB().boards.put(makeBoard("together", { folderId }));
 
-    useWorkspace.getState().remove("c1");
+    await useWorkspace.getState().removeFolderWithUndo(folderId);
 
-    await vi.waitFor(async () => expect(await getDB().boards.get("together")).toBeUndefined());
-    expect(useWorkspace.getState().cards).toEqual([]);
+    expect(confirmMemberDelete).toHaveBeenCalledWith(1);
+    expect(await getDB().folders.get(folderId)).toBeUndefined();
+    expect(await getDB().boards.get("together")).toBeUndefined();
   });
 
   it("혼자 쓰는 보드는 묻지 않는다", async () => {
@@ -735,45 +726,33 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
     expect(onServer.has("together")).toBe(true);
   });
 
-  it("파일함을 지우는 도중 sync가 끼어도 서버 사본을 지우거나 되살리지 않는다", async () => {
+  it("폴더를 지우는 도중 sync가 끼어도 서버 사본을 지우거나 되살리지 않는다", async () => {
     setup(true);
-    onServer = new Set(["parent", "child"]);
-    install(
-      fakeApi({
-        unshare,
-        myBoards: vi.fn(async () =>
-          [...onServer].map((id) => (id === "child" ? { ...summary(id), folderId: "f-parent" } : summary(id))),
-        ),
-      }),
-    );
-    useShare.getState().restoreShared("parent", "owner");
-    useShare.getState().restoreShared("child", "owner");
-    await getDB().boards.bulkPut([makeBoard("parent"), makeBoard("child", { parentBoardId: "parent" })]);
-    const card = { id: "c1", kind: "board", boardRef: "child" } as Card;
-    useWorkspace.setState({
-      cards: [card],
-      boards: await useStorage.getState().loadBoards(),
-      currentBoardId: "parent",
-    });
-    const original = useStorage.getState().removeBoardCascade;
+    onServer = new Set(["inside"]);
+    install(fakeApi({ unshare, myBoards: vi.fn(async () => [...onServer].map(summary)) }));
+    useShare.getState().restoreShared("inside", "owner");
+    const folderId = await useWorkspace.getState().createFolder("폴더");
+    await getDB().boards.put(makeBoard("inside", { folderId }));
+    useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
+    const original = useStorage.getState().removeFolderCascade;
     useStorage.setState({
-      removeBoardCascade: async (id) => {
+      removeFolderCascade: async (id) => {
         const snap = await original(id);
         await syncMyBoards();
         return snap;
       },
     });
     try {
-      useWorkspace.getState().remove("c1");
-      await vi.waitFor(() => expect(useWorkspace.getState().pendingSubcanvasUndo).not.toBeNull());
+      await useWorkspace.getState().removeFolderWithUndo(folderId);
+      expect(useWorkspace.getState().pendingFolderUndo).not.toBeNull();
     } finally {
-      useStorage.setState({ removeBoardCascade: original });
+      useStorage.setState({ removeFolderCascade: original });
     }
 
     expect(unshare).not.toHaveBeenCalled();
-    expect(await getDB().boards.get("child")).toBeUndefined();
-    await useWorkspace.getState().undoSubcanvasRemove();
-    expect(await getDB().boards.get("child")).toBeDefined();
+    expect(await getDB().boards.get("inside")).toBeUndefined();
+    await useWorkspace.getState().undoFolderRemove();
+    expect(await getDB().boards.get("inside")).toBeDefined();
     expect(await storedMarks()).toEqual([]);
   });
 
@@ -875,7 +854,7 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
     const board = useWorkspace.getState().pendingBoardUndo!.board;
     useWorkspace.setState({ pendingBoardUndo: null }); // 실행 취소 기간이 끝났다
 
-    const both = Promise.all([unshareRemovedSubBoards([board]), syncMyBoards()]);
+    const both = Promise.all([unshareRemovedBoards([board]), syncMyBoards()]);
     // 두 경로가 모두 서버에 지우기를 보낸 뒤에야 먼저 보낸 쪽의 응답을 돌려준다.
     await vi.waitFor(() => expect(unshare).toHaveBeenCalledTimes(2));
     releaseFirst();

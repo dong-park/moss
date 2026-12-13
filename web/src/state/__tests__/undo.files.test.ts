@@ -257,14 +257,14 @@ describe("T15 휴지통에서 살린 메모를 되돌리면 메모가 휴지통�
 
   it("넷째: 원래 보드 Q로 E를 살리면 E–S 연결선이 V 문서에 쓰이지만 V undoStack은 그대로, cmd+z는 X만 되돌린다", async () => {
     const v = await bootBoard("V");
-    const q = await ws().createBoard("Q");
-    await ws().setCurrentBoard(v);
     const s = addMemo(100, 100);
     const e = addMemo(600, 100);
     const x = addMemo(100, 600);
     await flushAll();
     const cid = await connect(s, e); // source는 V의 S
-    await ws().moveCardToBoard(e, q);
+    // E를 다른 캔버스 Q로 보낸다(finder-folders N9: 남은 크로스보드 이동은 새 캔버스로 올리기).
+    await ws().promoteCardToNewBoard(e, "Q");
+    await ws().setCurrentBoard(v);
     await flushAll();
     await useStorage.getState().trashNote(e);
     deleteConnection(doc(), cid, UNTRACKED_ORIGIN);
@@ -521,10 +521,8 @@ describe("T18 사진 파일은 기록에서 빠지고 어디에서도 안 쓸 �
     await expectLiveFilesKept();
   });
 
-  it("여섯째: 이 보드에서 만든 P를 Q로 옮긴 뒤 이 보드를 떠나면 P 파일이 남고 Q에서 P에 사진이 보인다", async () => {
+  it("여섯째: 이 보드에서 만든 P를 새 캔버스 Q로 올려 이 보드를 떠나면 P 파일이 남고 Q에서 P에 사진이 보인다", async () => {
     const v = await bootBoard("V");
-    const q = await ws().createBoard("Q");
-    await ws().setCurrentBoard(v);
     spyPurge();
     frameWith(A);
     await readyCheck(v);
@@ -535,11 +533,9 @@ describe("T18 사진 파일은 기록에서 빠지고 어디에서도 안 쓸 �
     // 만든 직후 바로 옮기면 생성 미러 쓰기와 옮기기 saveNote가 엇갈려 미러 행이 비는 기존 경쟁이
     // 있다(구현 메모). 사용자가 옮기는 때처럼 생성 미러 쓰기가 끝난 뒤 옮긴다.
     await settle(async () => (await mirrorRef(p)) === P_REF, "P 미러");
-    await ws().moveCardToBoard(p, q);
+    const q = await ws().promoteCardToNewBoard(p, "Q"); // Q로 옮기고 V를 떠난다
     expect((await getDB().notes.get(p))?.boardId).toBe(q);
     expect(await mirrorRef(p)).toBe(P_REF);
-    expect(has(p)).toBe(false);
-    await ws().setCurrentBoard(q);
     await idle();
     expect(ws().currentBoardId).toBe(q);
     expect(card(p).attachmentRef).toBe(P_REF);
@@ -608,33 +604,29 @@ describe("T18 사진 파일은 기록에서 빠지고 어디에서도 안 쓸 �
 
 /* ── T19 ────────────────────────────────────────────────────────── */
 
-describe("T19 함 카드 삭제와 만들기는 cmd+z 대상이 아니다", () => {
-  it("첫째: X를 옮긴 뒤 함 H를 지우고 cmd+z하면 H는 지워진 채이고 X가 돌아간다", async () => {
+// finder-folders N9: 옛 「함 카드 삭제와 만들기」 자리. 폴더는 Finder 안에만 있고, 폴더 만들기·지우기는
+// 캔버스 문서를 바꾸지 않으므로 cmd+z 대상이 아니다.
+describe("T19 Finder 폴더 만들기와 지우기는 cmd+z 대상이 아니다", () => {
+  it("첫째: X를 옮긴 뒤 폴더를 지우고 cmd+z하면 폴더는 지워진 채이고 X가 돌아간다", async () => {
     const v = await bootBoard("V");
     const x = addMemo(100, 100);
-    const h = ws().createSubcanvas(600, 100);
-    await waitFor(() => !!note(h), "H 문서");
-    useWorkspace.setState({ editingId: null, selectedIds: [] });
+    const folder = await ws().createFolder("폴더");
     await readyCheck(v);
 
     drag(x, 300, 700);
     const n0 = um().undoStack.length;
     expect(n0).toBe(1);
-    expect(note(h)).toBeDefined(); // 지우기 직전 H는 지금 보드 문서에 있다
-    ws().remove(h);
-    expect(note(h)).toBeUndefined();
-    expect(um().undoStack.length).toBe(n0); // 함 삭제는 단계 수를 늘리지 않는다
+    await ws().removeFolderWithUndo(folder);
+    expect(ws().folders.some((f) => f.id === folder)).toBe(false);
+    expect(um().undoStack.length).toBe(n0); // 폴더 삭제는 단계 수를 늘리지 않는다
 
     expect(pressUndo()).toBe(true);
     expect(pos(x)).toEqual({ x: 100, y: 100 });
-    expect(note(h)).toBeUndefined();
-    expect(has(h)).toBe(false);
+    expect(ws().folders.some((f) => f.id === folder)).toBe(false);
+    ws().clearFolderUndo();
   });
 
-  it.each([
-    ["Dock 끌어 놓기 createSubcanvas(Dock.tsx:395)", () => ws().createSubcanvas(600, 100)],
-    ["Dock 버튼 createSubcanvasAtViewportCenter(Dock.tsx:448)", () => ws().createSubcanvasAtViewportCenter()],
-  ])("둘째: X를 옮긴 뒤 %s로 H2를 만들고 cmd+z하면 H2는 남고 X가 돌아간다", async (_label, make) => {
+  it("둘째: X를 옮긴 뒤 폴더를 만들고 cmd+z하면 폴더는 남고 X가 돌아간다", async () => {
     const v = await bootBoard("V");
     const x = addMemo(100, 100);
     await readyCheck(v);
@@ -642,14 +634,12 @@ describe("T19 함 카드 삭제와 만들기는 cmd+z 대상이 아니다", () =
     drag(x, 300, 700);
     const n0 = um().undoStack.length;
     expect(n0).toBe(1);
-    const h2 = make();
-    await waitFor(() => !!note(h2), "H2 문서"); // 쓰기는 saveBoard 뒤에 나간다
+    const folder = await ws().createFolder("새 폴더");
     await sleep(100);
-    expect(um().undoStack.length).toBe(n0); // 함 만들기는 단계 수를 늘리지 않는다
+    expect(um().undoStack.length).toBe(n0); // 폴더 만들기는 단계 수를 늘리지 않는다
 
     expect(pressUndo()).toBe(true);
-    expect(note(h2)).toBeDefined();
-    expect(has(h2)).toBe(true);
+    expect(ws().folders.some((f) => f.id === folder)).toBe(true);
     expect(pos(x)).toEqual({ x: 100, y: 100 });
   });
 });

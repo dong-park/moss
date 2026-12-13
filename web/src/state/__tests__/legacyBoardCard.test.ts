@@ -23,7 +23,7 @@ import {
 beforeEach(() => setupNavigatorStorage());
 afterEach(() => teardown());
 
-const note = (id: string, kind: Note["kind"], boardId = SYSTEM_BOARD_ID): Note => ({
+const note = (id: string, kind: Note["kind"], boardId: string = SYSTEM_BOARD_ID): Note => ({
   id,
   boardId,
   kind,

@@ -170,17 +170,16 @@ describe("resolveMembership — 중심점 기준 소속 판정", () => {
     expect(bAfter?.x).toBe(beforeX);
   });
 
-  it("파일함(board kind) 카드도 판에 속할 수 있다", async () => {
+  it("글상자(textbox) 카드도 판에 속할 수 있다", async () => {
     await init();
     const frameId = useWorkspace.getState().addFrameAt(0, 0);
     const funnel = pushMemo({
-      id: "funnel-1",
-      kind: "board",
+      id: "textbox-1",
+      kind: "textbox",
       x: 100,
       y: 100,
       width: 100,
       height: 100,
-      boardRef: "sub-1",
     });
     useWorkspace.getState().resolveMembership([funnel.id]);
     expect(

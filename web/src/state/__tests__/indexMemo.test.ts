@@ -174,7 +174,7 @@ describe("인덱스 메모지 끌기·지우기·되돌리기", () => {
     await flushAll();
     await readyCheck();
 
-    ws().removeSelected([id], { deleteConfirmed: true });
+    ws().removeSelected([id]);
     expect(readNote(doc(), id)).toBeUndefined();
     press();
     expect(readNote(doc(), id)).toMatchObject({ content: INDEX_CONTENT, title: "나중", color: "lime", width: INDEX_WIDTH });
