@@ -78,7 +78,10 @@ const SYSTEM_EMPTY_THRESHOLD = 10;
 /** FEAT-canvas AC-3: 가상화·성능 안내 토스트 임계치 (PRD §26-1, REQ-16). */
 const VIRTUALIZATION_TOAST_THRESHOLD = 200;
 
-const WHEEL_ZOOM_INTENSITY = 0.0015;
+/** 크롬은 핀치 배율 s를 deltaY = -100·ln(s)로 보낸다. 100으로 나눠야 손가락만큼 따라온다. */
+const WHEEL_ZOOM_DIVISOR = 100;
+/** 마우스 휠 한 칸(100px 넘게)이 한 번에 튀지 않게 자른다. tldraw·Excalidraw와 같다. */
+const WHEEL_ZOOM_MAX_STEP = 10;
 /** 줄 단위(deltaMode=1, Firefox 마우스 휠) 한 줄의 픽셀 — 브라우저 기본 줄 높이 근사. */
 const WHEEL_LINE_PX = 16;
 
@@ -578,7 +581,9 @@ export function Canvas() {
         const rect = el.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
-        const factor = Math.exp(-wheelPixels(e.deltaY, e.deltaMode) * WHEEL_ZOOM_INTENSITY);
+        const dy = wheelPixels(e.deltaY, e.deltaMode);
+        const step = Math.sign(dy) * Math.min(Math.abs(dy), WHEEL_ZOOM_MAX_STEP);
+        const factor = Math.exp(-step / WHEEL_ZOOM_DIVISOR);
         zoomAt(factor, sx, sy);
         return;
       }

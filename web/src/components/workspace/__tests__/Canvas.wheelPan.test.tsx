@@ -79,9 +79,10 @@ describe("캔버스 휠 · 이동과 확대", () => {
 
   it("오므리기·벌리기(ctrlKey 휠)는 커서 자리를 중심으로 확대·축소한다", async () => {
     const root = await renderRoot();
-    wheel(root, { deltaY: -50, ctrlKey: true });
+    wheel(root, { deltaY: -5, ctrlKey: true });
     const zoomedIn = useWorkspace.getState().viewport;
-    expect(zoomedIn.scale).toBeCloseTo(0.5 * Math.exp(50 * 0.0015));
+    // 크롬은 핀치 배율 s를 deltaY = -100·ln(s)로 보낸다. 손가락만큼 따라와야 한다.
+    expect(zoomedIn.scale).toBeCloseTo(0.5 * Math.exp(5 / 100));
     // 커서(400,300) 아래 월드 점이 그대로 있다.
     expect((400 - zoomedIn.x) / zoomedIn.scale).toBeCloseTo((400 - 100) / 0.5);
     wheel(root, { deltaY: 80, ctrlKey: true });
@@ -93,7 +94,8 @@ describe("캔버스 휠 · 이동과 확대", () => {
     const evt = wheel(root, { deltaY: -120, metaKey: true });
     expect(evt.defaultPrevented).toBe(true);
     const v = useWorkspace.getState().viewport;
-    expect(v.scale).toBeGreaterThan(0.5);
+    // 마우스 휠 한 칸(120px)은 10px로 잘라 한 번에 튀지 않는다.
+    expect(v.scale).toBeCloseTo(0.5 * Math.exp(10 / 100));
     expect((400 - v.x) / v.scale).toBeCloseTo((400 - 100) / 0.5);
   });
 });
