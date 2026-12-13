@@ -8,6 +8,7 @@ import { startMossBridge } from "@/state/bridge/mossBridge";
 import { getDB } from "@/state/db/schema";
 import { migrateDexieBoards, withMigrationLock } from "@/state/db/dexieMigration";
 import { migrateSystemBoard } from "@/state/db/systemBoardMigration";
+import { cleanupBoardCardDocs } from "@/state/db/folderDocCleanup";
 
 /**
  * n23 작업 4: 부팅 예산. 이전이 이 시간 안에 끝나면 그대로 진행하고, 넘기면 로딩
@@ -31,6 +32,9 @@ async function runMigrationLocked(): Promise<void> {
       // n1: 시스템 보드를 UUID id의 평범한 보드 행으로 이전한다. Dexie→Yjs 이전
       // 뒤에 이어 돈다(둘 다 끝나야 시스템 보드 문서가 최종 위치에 놓인다).
       await migrateSystemBoard(getDB());
+      // finder-folders N2: Dexie v9 가 미러에서 지운 파일함 카드를 문서에서도 지운다. 시스템 보드
+      // 문서가 최종 자리에 놓인 뒤에 돈다.
+      await cleanupBoardCardDocs(getDB());
     });
   } catch (err) {
     console.warn("[moss] Dexie → Yjs 이전을 건너뜁니다", err);

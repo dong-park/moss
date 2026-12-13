@@ -5,6 +5,7 @@ import {
   type Board,
   type Connection,
   type EmbeddingCacheEntry,
+  type Folder,
   type Note,
   type Settings,
 } from "../db/schema";
@@ -23,6 +24,7 @@ import {
   writeToBoardDoc,
 } from "@/state/ydoc";
 import { partitionImportNotes } from "./partitionImportNotes";
+import { planFolderMigration } from "../folderMigration";
 import { validateManifest } from "./validateManifest";
 import type { ImportReport, MossBundleManifest } from "./types";
 
@@ -132,10 +134,32 @@ interface ParsedBundle {
   manifest: MossBundleManifest;
   notes: unknown[];
   boards: Board[];
+  /** finder-folders N2: 폴더 목록. N2 전 번들에는 없다. */
+  folders: Folder[];
   connections: Connection[];
   embeddings: EmbeddingCacheEntry[];
   settings: Settings;
   attachmentFiles: Map<string, Blob>;
+}
+
+/** 신뢰 경계 — folders.json 은 id·이름이 문자열인 행만 받는다. */
+function sanitizeImportedFolders(raw: unknown): Folder[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: Folder[] = [];
+  for (const r of raw as Partial<Folder>[]) {
+    if (!r || typeof r.id !== "string" || r.id === "" || seen.has(r.id)) continue;
+    seen.add(r.id);
+    const now = Date.now();
+    out.push({
+      id: r.id,
+      name: typeof r.name === "string" ? r.name : "",
+      parentFolderId: typeof r.parentFolderId === "string" ? r.parentFolderId : null,
+      createdAt: typeof r.createdAt === "number" ? r.createdAt : now,
+      updatedAt: typeof r.updatedAt === "number" ? r.updatedAt : now,
+    });
+  }
+  return out;
 }
 
 function parseEmbedding(raw: {
@@ -189,6 +213,7 @@ async function parseMossZip(file: Blob): Promise<ParsedBundle> {
   const boards = await readJson<Board[]>("boards.json", []);
   if (!Array.isArray(boards)) throw new ImportRejectedError("invalid_structure");
   validateImportedBoards(boards);
+  const folders = sanitizeImportedFolders(await readJson<unknown>("folders.json", []));
   const connections = await readJson<Connection[]>("connections.json", []);
   const embeddingsRaw = await readJson<
     { noteId: string; contentHash: string; vector: number[]; updatedAt: number }[]
@@ -209,6 +234,7 @@ async function parseMossZip(file: Blob): Promise<ParsedBundle> {
     manifest: validated.manifest,
     notes,
     boards,
+    folders,
     connections,
     embeddings,
     settings,
@@ -301,6 +327,41 @@ export async function importMossBundle(
     embeddingsToPut = embeddingsToPut.filter((e) => !existingEmbIds.has(e.noteId));
   }
 
+  // finder-folders N2: 불러오기도 같은 변환을 거친다. 파일함 카드와 그 연결선을 빼고,
+  // 캔버스 밑 캔버스는 폴더로 감싼다. merge 는 이 기기의 보드·폴더까지 한 트리로 본다 —
+  // 번들 보드의 부모가 이 기기에 있으면 그 부모도 폴더로 감싸인다.
+  const existingBoards = mode === "merge" ? await db.boards.toArray() : [];
+  const existingFolders = mode === "merge" ? await db.folders.toArray() : [];
+  const existingFolderIds = new Set(existingFolders.map((f) => f.id));
+  const foldersFromBundle = parsed.folders.filter((f) => !existingFolderIds.has(f.id));
+  const bundleBoardIds = new Set(boardsToPut.map((b) => b.id));
+  const plan = planFolderMigration({
+    boards: [...existingBoards.filter((b) => !bundleBoardIds.has(b.id)), ...boardsToPut],
+    folders: [...existingFolders, ...foldersFromBundle],
+    notes: notesToPut,
+    connections: connectionsToPut,
+  });
+  const removedNoteIds = new Set(plan.removedNoteIds);
+  const removedConnIds = new Set(plan.removedConnectionIds);
+  const changedBoards = new Map(plan.changedBoards.map((b) => [b.id, b]));
+  const foldersToPut = [...foldersFromBundle, ...plan.newFolders];
+  const knownFolderIds = new Set([...existingFolderIds, ...foldersToPut.map((f) => f.id)]);
+  // 번들에 폴더가 빠진 폴더 자리는 root 로 둔다.
+  for (const f of foldersToPut) {
+    if (f.parentFolderId && !knownFolderIds.has(f.parentFolderId)) f.parentFolderId = null;
+  }
+  const fixFolder = (b: Board): Board =>
+    b.folderId && !knownFolderIds.has(b.folderId) ? { ...b, folderId: null } : b;
+  boardsToPut = boardsToPut.map((b) => fixFolder(changedBoards.get(b.id) ?? b));
+  // merge 에서 감싸인 이 기기의 보드(번들 보드의 부모)는 폴더 자리만 바뀐다.
+  const existingBoardPatches = existingBoards
+    .filter((b) => !bundleBoardIds.has(b.id) && changedBoards.has(b.id))
+    .map((b) => fixFolder(changedBoards.get(b.id) as Board));
+  const removedBoardCards = notesToPut.filter((n) => removedNoteIds.has(n.id)).length;
+  notesToPut.splice(0, notesToPut.length, ...notesToPut.filter((n) => !removedNoteIds.has(n.id)));
+  connectionsToPut = connectionsToPut.filter((c) => !removedConnIds.has(c.id));
+  embeddingsToPut = embeddingsToPut.filter((e) => !removedNoteIds.has(e.noteId));
+
   // overwrite는 기존 보드 문서의 공유 내용도 비운다(작업 3) — Dexie clear와 정합.
   const boardIdsBeforeOverwrite =
     mode === "overwrite"
@@ -310,7 +371,7 @@ export async function importMossBundle(
   // 단일 Dexie tx — 실패 시 롤백 (§3-1)
   await db.transaction(
     "rw",
-    [db.notes, db.boards, db.connections, db.embeddings, db.settings],
+    [db.notes, db.boards, db.connections, db.embeddings, db.settings, db.folders],
     async () => {
       if (mode === "overwrite") {
         await Promise.all([
@@ -318,10 +379,13 @@ export async function importMossBundle(
           db.boards.clear(),
           db.connections.clear(),
           db.embeddings.clear(),
+          db.folders.clear(),
         ]);
       }
       if (notesToPut.length > 0) await db.notes.bulkPut(notesToPut);
       if (boardsToPut.length > 0) await db.boards.bulkPut(boardsToPut);
+      if (existingBoardPatches.length > 0) await db.boards.bulkPut(existingBoardPatches);
+      if (foldersToPut.length > 0) await db.folders.bulkPut(foldersToPut);
       // 번들에는 시스템 보드 행이 없다. 덮어쓰기로 지웠으면 이 기기의 행을 되살린다.
       if (mode === "overwrite") await db.boards.put(ensureSystemBoardRow(undefined));
       if (connectionsToPut.length > 0) await db.connections.bulkPut(connectionsToPut);
@@ -447,6 +511,7 @@ export async function importMossBundle(
       connections: connectionsToPut.length,
     },
     skippedLegacyKind: countSkippedByKind(skipped),
+    removedBoardCards,
     skippedDuplicateId,
     missingAttachments,
     unlinkedFrameRefs,

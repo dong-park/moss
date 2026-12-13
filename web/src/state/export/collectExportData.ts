@@ -4,6 +4,7 @@ import {
   type Board,
   type Connection,
   type EmbeddingCacheEntry,
+  type Folder,
   type Note,
   type Settings,
 } from "../db/schema";
@@ -13,6 +14,8 @@ import { SYSTEM_BOARD_ID, isSystemBoardNote, normalizeBoardId } from "../boardId
 export interface CollectedExportData {
   notes: Note[];
   boards: Board[];
+  /** finder-folders N2: 전체 내보내기만 폴더 목록을 싣는다. 공유받은 원격 사본은 뺀다. */
+  folders?: Folder[];
   connections: Connection[];
   embeddings: EmbeddingCacheEntry[];
   settings: Settings;
@@ -74,5 +77,9 @@ export async function collectExportData(opts: {
 
   const settings = (await db.settings.get("singleton")) ?? { ...DEFAULT_SETTINGS };
 
+  if (opts.scope === "all") {
+    const folders = (await db.folders.toArray()).filter((f) => !f.remote);
+    return { notes, boards, folders, connections, embeddings, settings };
+  }
   return { notes, boards, connections, embeddings, settings };
 }

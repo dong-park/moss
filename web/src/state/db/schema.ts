@@ -4,6 +4,8 @@ import { blocksToMarkdown } from "../cardContent";
 import { markOpfsPurgePending } from "./opfs";
 import { encodeFrameContent } from "../frameContent";
 import type { MarkerColor, MarkerWidth } from "../marker/tokens";
+import { planFolderMigration, trashBoardCardIds } from "../folderMigration";
+import { SYSTEM_BOARD_ID, normalizeBoardId } from "../boardIds";
 
 /**
  * 카드 종류. spec FEAT-storage §5 정의.
@@ -290,6 +292,11 @@ export interface Settings {
    * 복원으로 보드가 돌아오면 목록에서 뺀다. optional — 없으면 판정에 영향 없다.
    */
   deletedBoardIds?: string[];
+  /**
+   * finder-folders N2: 파일함 카드를 Y.Doc 에서도 지워야 하는 보드 id. Dexie v9 업그레이드가
+   * 미러에서 카드를 지우며 채우고, 부팅 이전(`cleanupBoardCardDocs`)이 문서를 고친 뒤 뺀다.
+   */
+  folderDocCleanup?: string[];
 }
 
 /**
@@ -423,6 +430,71 @@ export class MossDB extends Dexie {
       boards: "id, isSystem, lastOpenedAt, parentBoardId, folderId",
       folders: "id, parentFolderId, updatedAt",
     });
+    // v9 (finder-folders N2): 캔버스 밑 캔버스(parentBoardId)를 폴더로 바꾸고 파일함 카드와 그 카드에
+    // 붙은 연결선을 지운다(state/folderMigration). 인덱스는 v8 그대로다. 미러 밖 원본(Y.Doc)의
+    // 파일함 카드는 upgrade 안에서 못 지우므로 settings.folderDocCleanup 에 보드 id 를 남긴다.
+    this.version(9)
+      .stores({
+        ...storesV7,
+        boards: "id, isSystem, lastOpenedAt, parentBoardId, folderId",
+        folders: "id, parentFolderId, updatedAt",
+      })
+      .upgrade(async (tx) => {
+        const boardsT = tx.table<Board, string>("boards");
+        const foldersT = tx.table<Folder, string>("folders");
+        const notesT = tx.table<Note, string>("notes");
+        const connsT = tx.table<Connection, string>("connections");
+        const trashT = tx.table<TrashEntry, string>("trash");
+        const trashConnsT = tx.table<Connection, string>("trashConnections");
+        const settingsT = tx.table<Settings, "singleton">("settings");
+
+        const boards = await boardsT.toArray();
+        const boardNotes = await notesT.where("kind").equals("board").toArray();
+        const removedIds = boardNotes.map((n) => n.id);
+        const touching =
+          removedIds.length > 0
+            ? [
+                ...(await connsT.where("sourceNoteId").anyOf(removedIds).toArray()),
+                ...(await connsT.where("targetNoteId").anyOf(removedIds).toArray()),
+              ]
+            : [];
+        const plan = planFolderMigration({
+          boards,
+          folders: await foldersT.toArray(),
+          notes: boardNotes,
+          connections: touching,
+        });
+        if (plan.newFolders.length > 0) await foldersT.bulkPut(plan.newFolders);
+        if (plan.changedBoards.length > 0) await boardsT.bulkPut(plan.changedBoards);
+        if (plan.removedNoteIds.length > 0) {
+          await notesT.bulkDelete(plan.removedNoteIds);
+          await tx.table("embeddings").bulkDelete(plan.removedNoteIds);
+        }
+        if (plan.removedConnectionIds.length > 0) await connsT.bulkDelete(plan.removedConnectionIds);
+
+        const trashed = trashBoardCardIds(await trashT.toArray(), await trashConnsT.toArray());
+        if (trashed.trashIds.length > 0) await trashT.bulkDelete(trashed.trashIds);
+        if (trashed.trashConnectionIds.length > 0) {
+          await trashConnsT.bulkDelete(trashed.trashConnectionIds);
+        }
+
+        // 파일함 카드가 살던 문서: 미러에 카드가 있던 보드 + 하위 캔버스를 품었던 보드 + 기본 캔버스.
+        const docs = new Set<string>([SYSTEM_BOARD_ID]);
+        for (const n of boardNotes) docs.add(normalizeBoardId(n.boardId));
+        for (const b of boards) {
+          const p = b.parentBoardId;
+          if (p && p !== "system") docs.add(p);
+        }
+        const existing = await settingsT.get("singleton");
+        // 설정 행도 파일함도 없던 빈 DB 면 설정 행을 만들지 않는다(첫 실행 판정을 건드리지 않게).
+        if (!existing && docs.size === 1) return;
+        const current = existing ?? { ...DEFAULT_SETTINGS };
+        await settingsT.put({
+          ...current,
+          id: "singleton",
+          folderDocCleanup: [...new Set([...(current.folderDocCleanup ?? []), ...docs])],
+        });
+      });
   }
 }
 
