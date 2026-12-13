@@ -291,6 +291,20 @@ describe("Finder 창", () => {
     expect(within(items().getByRole("option", { name: "옛 캔버스" })).getByText(/열어 봄$/)).toBeTruthy();
   });
 
+  it("캔버스를 더블클릭하면 Finder 가 닫히고 그 캔버스로 간다", async () => {
+    await useStorage.getState().saveBoard({ id: "c5", name: "가계부", isSystem: false });
+    useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
+    const navigate = vi.spyOn(useWorkspace.getState(), "navigateToBoard").mockResolvedValue(undefined as never);
+    useFinder.getState().openFinder();
+    renderFinder();
+    fireEvent.click(items().getByRole("option", { name: "가계부" }));
+    expect(screen.getByRole("dialog", { name: "Finder" })).toBeTruthy();
+    fireEvent.doubleClick(items().getByRole("option", { name: "가계부" }));
+    expect(navigate).toHaveBeenCalledWith("c5");
+    expect(screen.queryByRole("dialog", { name: "Finder" })).toBeNull();
+    navigate.mockRestore();
+  });
+
   it("격자와 목록을 바꿔 본다", async () => {
     useFinder.getState().openFinder();
     renderFinder();

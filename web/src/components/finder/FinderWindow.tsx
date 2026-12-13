@@ -310,6 +310,7 @@ function FinderWindowBody() {
       goFolder(item.id);
       return;
     }
+    closeFinder();
     void useWorkspace.getState().navigateToBoard(item.id);
   };
 
