@@ -344,9 +344,11 @@ async function applyServerFolders(list: FolderSummary[], userId: string): Promis
     }
     const next: Folder = { ...prev, share };
     if (f.parentId) next.parentFolderId = f.parentId;
-    // N11: 소유자가 아닌 공유 폴더는 원격 사본이다. 옛 원격 사본 보드를 Dexie 마이그레이션이 감싸 만든
-    // 폴더는 remote 표시 없이 생겨 내 root 트리에 뜨므로, 서버가 편집자로 알려 주면 원격 사본으로 바꾼다.
-    if (f.role !== "owner") next.remote = true;
+    // N11: 옛 원격 사본 보드를 Dexie 마이그레이션이 감싸 만든 폴더는 remote 표시 없이 생겨 내 root 트리에
+    // 뜬다. 남이 연 공유 꼭대기(서버 parentId 없음, 내 역할이 소유자 아님)만 원격 사본으로 바꾼다.
+    // 공유 폴더 안에 내가 만든 폴더는 편집자로 내려와도 내 원본이라 그대로 둔다 — 원격 사본이 되면
+    // 공유가 끝날 때 dropGoneRemoteFolders 가 지운다.
+    if (!f.parentId && f.role !== "owner") next.remote = true;
     if (next.remote) next.name = f.name;
     rows.push(next);
   }

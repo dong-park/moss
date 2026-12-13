@@ -10,6 +10,8 @@ interface FinderState {
   position: { x: number; y: number } | null;
   /** N11: 열 때 먼저 보일 폴더(폴더 초대 수락 뒤). 창이 읽고 비운다. */
   startFolder: string | null;
+  /** N11: openFinderAt 이 올린다. 창이 이 값을 key 로 다시 그려 startFolder 를 읽는다. */
+  openSeq: number;
   openFinder: () => void;
   /** N11: 그 폴더를 고른 채로 연다. 아직 이 기기에 없으면 받아 온 뒤 그 폴더로 간다. */
   openFinderAt: (folderId: string) => void;
@@ -22,8 +24,9 @@ export const useFinder = create<FinderState>((set, get) => ({
   open: false,
   position: null,
   startFolder: null,
+  openSeq: 0,
   openFinderAt: (folderId) => {
-    set({ startFolder: folderId });
+    set({ startFolder: folderId, openSeq: get().openSeq + 1 });
     get().openFinder();
   },
   openFinder: () => {

@@ -556,6 +556,30 @@ describe("finder-folders N5 · 공유받은 폴더를 받아 온다", () => {
     expect(receivedTopOf(await getDB().folders.toArray(), "fW")?.id).toBe("fW");
   });
 
+  it("N11 · 공유 폴더 안에 내가 만든 폴더는 편집자로 내려와도 내 원본으로 남고, 공유가 끝나도 지워지지 않는다", async () => {
+    await useStorage.getState().init();
+    const now = Date.now();
+    // A 가 공유한 fW 안에 B(나)가 만든 폴더 mineSub — 서버는 B 의 역할을 편집자로 준다.
+    await getDB().folders.put({ id: "mineSub", name: "내 하위", parentFolderId: "fW", createdAt: now, updatedAt: now });
+    let folders = [folderSummary("fW", null), folderSummary("mineSub", "fW")];
+    configureMembership({
+      folderApi: fakeFolderApi({ myFolders: vi.fn(async () => folders) }),
+    });
+
+    await syncMyBoards();
+
+    const sub = await getDB().folders.get("mineSub");
+    expect(sub?.remote).toBeUndefined();
+    expect(sub?.name).toBe("내 하위");
+    expect(sub?.share).toMatchObject({ role: "editor", top: false });
+
+    // 공유가 끝났다 — 원격 사본 fW 는 지워지지만 내 원본 폴더는 남는다.
+    folders = [];
+    await syncMyBoards();
+    expect(await getDB().folders.get("fW")).toBeUndefined();
+    expect(await getDB().folders.get("mineSub")).toMatchObject({ name: "내 하위" });
+  });
+
   it("내가 소유자인 공유 폴더는 원격 사본이 되지 않고 내 이름을 지킨다", async () => {
     await useStorage.getState().init();
     const now = Date.now();

@@ -61,8 +61,10 @@ export function FinderWindow() {
   const open = useFinder((s) => s.open);
   // finder-folders N10: 좁은 화면은 화면 전체를 덮는 목록(iOS 파일 앱)으로 연다.
   const compact = useCompactControls();
+  // N11: openFinderAt 마다 새로 연다 — 이미 열려 있어도 고른 폴더에서 다시 시작한다.
+  const openSeq = useFinder((s) => s.openSeq);
   if (!open) return null;
-  return compact ? <MobileFinder /> : <FinderWindowBody />;
+  return compact ? <MobileFinder key={openSeq} /> : <FinderWindowBody key={openSeq} />;
 }
 
 function FinderWindowBody() {
@@ -85,15 +87,12 @@ function FinderWindowBody() {
   );
 
   /** 고른 폴더. null 이면 root. 지워졌으면(다른 멤버 정리·삭제) root 로 본다. */
-  const [pickedLocation, setLocation] = useState<string | null>(null);
-  const location = pickedLocation !== null && folders.some((f) => f.id === pickedLocation) ? pickedLocation : null;
-  // N11: 폴더 초대를 받고 열면 그 폴더에서 시작한다. 받아 오기 전이면 root 로 보이다가 생기면 그 폴더다.
-  const startFolder = useFinder((s) => s.startFolder);
+  // N11: 폴더 초대를 받고 열면 그 폴더에서 시작한다(openFinderAt). 받아 오기 전이면 root 로 보이다가 생기면 그 폴더다.
+  const [pickedLocation, setLocation] = useState<string | null>(() => useFinder.getState().startFolder);
   useEffect(() => {
-    if (startFolder === null) return;
-    setLocation(startFolder);
-    useFinder.setState({ startFolder: null });
-  }, [startFolder]);
+    if (useFinder.getState().startFolder !== null) useFinder.setState({ startFolder: null });
+  }, []);
+  const location = pickedLocation !== null && folders.some((f) => f.id === pickedLocation) ? pickedLocation : null;
   const [back, setBack] = useState<(string | null)[]>([]);
   const [forward, setForward] = useState<(string | null)[]>([]);
   const [selected, setSelected] = useState<FinderItem | null>(null);
