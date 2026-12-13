@@ -15,18 +15,30 @@ describe("createPostgresBoardSource (embedded Postgres)", () => {
     pgHandle = await startEmbeddedPg();
     client = pgHandle.pg.getPgClient();
     await client.connect();
-    // Same columns as the Flyway migrations V1, V4 and V6.
+    // Same columns as the Flyway migrations V1, V4 and V13 (finder-folders N3).
+    // 📁 f-wedding (ME editor) ─ 🖼 b-wedding, 📁 f-cards ─ 🖼 b-cards, 📁 f-print ─ 🖼 b-print
+    //   f-print also has its own row: ME owner there, so the nearest row wins for b-print.
+    // 📁 f-theirs (OTHER only) ─ 🖼 b-theirs-in, and 🖼 b-solo shared alone with ME inside it.
     await client.query(`
-      create table boards (id text primary key, name text not null, parent_id text references boards (id));
+      create table folders (id text primary key, name text not null, parent_id text references folders (id));
+      create table folder_members (folder_id text not null references folders (id), user_id uuid not null, role text not null);
+      create table boards (id text primary key, name text not null, folder_id text references folders (id));
       create table members (board_id text not null references boards (id), user_id uuid not null, role text not null);
       create table files (id uuid primary key, board_id text not null references boards (id), name text not null);
-      insert into boards (id, name, parent_id) values
+      insert into folders (id, name, parent_id) values
+        ('f-wedding', '웨딩', null), ('f-cards', '청첩장', 'f-wedding'), ('f-print', '인쇄', 'f-cards'),
+        ('f-theirs', '남의 폴더', null);
+      insert into folder_members (folder_id, user_id, role) values
+        ('f-wedding', '${ME}', 'editor'), ('f-wedding', '${OTHER}', 'owner'), ('f-print', '${ME}', 'owner'),
+        ('f-theirs', '${OTHER}', 'owner');
+      insert into boards (id, name, folder_id) values
         ('b-mine', '내 보드', null), ('b-shared', '공유 보드', null),
-        ('b-child', '내 보드 안 파일함', 'b-mine'), ('b-grand', '파일함 안 파일함', 'b-child'),
-        ('b-theirs', '남의 보드', null), ('b-theirs-child', '남의 파일함', 'b-theirs');
+        ('b-wedding', '웨딩', 'f-wedding'), ('b-cards', '청첩장 시안', 'f-cards'), ('b-print', '인쇄본', 'f-print'),
+        ('b-theirs', '남의 보드', null), ('b-theirs-in', '남의 폴더 캔버스', 'f-theirs'), ('b-solo', '따로 공유', 'f-theirs');
       insert into members (board_id, user_id, role) values
         ('b-mine', '${ME}', 'owner'), ('b-shared', '${ME}', 'editor'),
-        ('b-theirs', '${OTHER}', 'owner'), ('b-shared', '${OTHER}', 'owner');
+        ('b-theirs', '${OTHER}', 'owner'), ('b-shared', '${OTHER}', 'owner'),
+        ('b-solo', '${OTHER}', 'owner'), ('b-solo', '${ME}', 'editor');
       insert into files (id, board_id, name) values
         ('33333333-3333-4333-8333-333333333333', 'b-mine', '표지.png');
     `);
@@ -37,14 +49,49 @@ describe("createPostgresBoardSource (embedded Postgres)", () => {
     await pgHandle.stop();
   });
 
-  test("lists member boards plus the boards nested inside them, and no one else's", async () => {
+  test("lists member canvases plus the canvases inside shared folders, and no one else's", async () => {
     const source = createPostgresBoardSource(client, new MemoryDocumentStore());
     const boards = await source.listBoards(ME);
-    expect(boards.map((board) => board.id).sort()).toEqual(["b-child", "b-grand", "b-mine", "b-shared"]);
-    const grand = boards.find((board) => board.id === "b-grand");
-    expect(grand).toEqual({ id: "b-grand", name: "파일함 안 파일함", parentId: "b-child", role: "owner" });
-    expect(boards.find((board) => board.id === "b-shared")?.role).toBe("editor");
+    expect(boards.map((board) => board.id).sort()).toEqual(
+      ["b-cards", "b-mine", "b-print", "b-shared", "b-solo", "b-wedding"],
+    );
+    const byId = new Map(boards.map((board) => [board.id, board]));
+    expect(byId.get("b-cards")).toEqual({
+      id: "b-cards", name: "청첩장 시안", folderId: "f-cards", folderPath: ["웨딩", "청첩장"], role: "editor",
+    });
+    // The nearest member row on the folder line gives the role; the path still starts at the outermost shared folder.
+    expect(byId.get("b-print")).toEqual({
+      id: "b-print", name: "인쇄본", folderId: "f-print", folderPath: ["웨딩", "청첩장", "인쇄"], role: "owner",
+    });
+    expect(byId.get("b-wedding")?.folderPath).toEqual(["웨딩"]);
+    expect(byId.get("b-shared")).toEqual({ id: "b-shared", name: "공유 보드", folderId: null, folderPath: [], role: "editor" });
+    // A canvas shared alone does not reveal the name of a folder the caller cannot open.
+    expect(byId.get("b-solo")).toEqual({ id: "b-solo", name: "따로 공유", folderId: "f-theirs", folderPath: [], role: "editor" });
     expect(await source.listBoards("99999999-9999-4999-8999-999999999999")).toEqual([]);
+  });
+
+  test("the folder tree stops at depth 32 like the membership check, so a cycle cannot loop", async () => {
+    const deep = "55555555-5555-4555-8555-555555555555";
+    const ids = Array.from({ length: 32 }, (_, i) => `f-deep${String(i).padStart(2, "0")}`);
+    await client.query(`insert into folders (id, name, parent_id) select id, id, null from unnest($1::text[]) id`, [ids]);
+    await client.query(
+      `update folders f set parent_id = p.parent from unnest($1::text[], $2::text[]) p(child, parent) where f.id = p.child`,
+      [ids.slice(1), ids.slice(0, -1)],
+    );
+    await client.query(`insert into boards (id, name, folder_id) values ('b-deep30', '깊은 30', $1), ('b-deep31', '깊은 31', $2)`, [
+      ids[30],
+      ids[31],
+    ]);
+    await client.query(`insert into folders (id, name, parent_id) values ('f-loop-a', 'a', null), ('f-loop-b', 'b', 'f-loop-a')`);
+    await client.query(`update folders set parent_id = 'f-loop-b' where id = 'f-loop-a'`);
+    await client.query(`insert into boards (id, name, folder_id) values ('b-loop', '사이클', 'f-loop-b')`);
+    await client.query(`insert into folder_members (folder_id, user_id, role) values ($1, $2, 'editor'), ('f-loop-a', $2, 'editor')`, [
+      ids[0],
+      deep,
+    ]);
+    const boards = await createPostgresBoardSource(client, new MemoryDocumentStore()).listBoards(deep);
+    expect(boards.map((board) => board.id).sort()).toEqual(["b-deep30", "b-loop"]);
+    expect(boards.find((board) => board.id === "b-deep30")?.folderPath).toHaveLength(31);
   });
 
   test("a member of many boards gets the first ones by name, plus one extra so the cut is visible", async () => {

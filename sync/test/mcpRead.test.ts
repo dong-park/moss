@@ -25,9 +25,9 @@ const NESTED = "b-nested03";
 const FOREIGN = "b-foreign4";
 
 const BOARDS: McpBoardInfo[] = [
-  { id: ALPHA, name: "알파 보드", parentId: null, role: "owner" },
-  { id: BETA, name: "베타 보드", parentId: null, role: "editor" },
-  { id: NESTED, name: "파일함", parentId: ALPHA, role: "owner" },
+  { id: ALPHA, name: "알파 보드", folderId: null, folderPath: [], role: "owner" },
+  { id: BETA, name: "베타 보드", folderId: null, folderPath: [], role: "editor" },
+  { id: NESTED, name: "청첩장", folderId: "f-wedding", folderPath: ["웨딩", "인쇄"], role: "owner" },
 ];
 
 type Fields = Record<string, unknown>;
@@ -133,7 +133,8 @@ describe("mcp read tools", () => {
     expect(text).toContain("보드 3개");
     for (const board of BOARDS) expect(text).toContain(board.id);
     expect(text).not.toContain(FOREIGN);
-    expect(text).toContain("[알파 보드] 안의 보드");
+    expect(text).toContain("- 청첩장 (" + NESTED + ") · 내 역할 owner · 폴더 웨딩 / 인쇄");
+    expect(text).toContain("- 알파 보드 (" + ALPHA + ") · 내 역할 owner\n");
     expect((await call("list_boards", {}, "other")).text).toBe("멤버인 보드가 없어요.");
   });
 

@@ -214,9 +214,8 @@ export function renderBoard(boardId: string, view: BoardView, serverNames: Map<s
   return sections.join("\n\n");
 }
 
-function boardLine(board: McpBoardInfo, byId: Map<string, McpBoardInfo>): string {
-  const parent = board.parentId === null ? undefined : byId.get(board.parentId);
-  const where = parent === undefined ? "" : " · [" + parent.name + "] 안의 보드";
+function boardLine(board: McpBoardInfo): string {
+  const where = board.folderPath.length === 0 ? "" : " · 폴더 " + board.folderPath.join(" / ");
   return "- " + board.name + " (" + board.id + ") · 내 역할 " + board.role + where;
 }
 
@@ -230,11 +229,10 @@ export const listBoardsTool = defineReadTool({
     const all = await context.listBoards();
     if (all.length === 0) return "멤버인 보드가 없어요.";
     const boards = all.slice(0, MAX_LISTED_BOARDS);
-    const byId = new Map(boards.map((board) => [board.id, board]));
     const cut = all.length > boards.length;
     return (
       "보드 " + boards.length + "개" + (cut ? " (이름순 앞쪽만)" : "") + "\n\n" +
-      boards.map((board) => boardLine(board, byId)).join("\n") +
+      boards.map(boardLine).join("\n") +
       (cut ? "\n\n멤버인 보드가 더 있지만 앞 " + MAX_LISTED_BOARDS + "개만 보여요. 다른 보드는 board id를 알면 read_board·search로 열 수 있어요." : "")
     );
   },
