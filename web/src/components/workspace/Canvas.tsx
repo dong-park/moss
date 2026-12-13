@@ -45,6 +45,7 @@ import {
   type WallInput,
 } from "./WallStrokeLayer";
 import { wallStrokesTouching } from "./wallStrokeHit";
+import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
 import { strokeOwnerOf } from "@/state/marker/strokeOwner";
 import { MemoSearchLayer } from "./MemoSearchLayer";
 import { TrashPanel } from "./TrashPanel";
@@ -508,6 +509,18 @@ export function Canvas() {
       }
       if (editingId) return;
       if (isTyping()) return;
+      // 고른 벽 획은 Delete·Backspace로 지운다. 함께 고른 카드도 같이 — ⌘Z 한 번에 둘 다 돌아온다.
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        useWorkspace.getState().selectedWallStrokeIds.length > 0
+      ) {
+        e.preventDefault();
+        const group = beginUndoGroup();
+        useWorkspace.getState().deleteSelectedWallStrokes();
+        if (selectedIds.length > 0) removeSelected();
+        endUndoGroup(group);
+        return;
+      }
       // FEAT-connectors: 선 선택 중엔 Delete로 삭제, Esc로 선택 해제 (AC-5).
       const selectedConnectionId = useWorkspace.getState().selectedConnectionId;
       if (selectedConnectionId) {

@@ -989,6 +989,8 @@ interface WorkspaceState {
   addWallStroke: (input: NewWallStroke) => WallStroke | null;
   /** wall-marker n1: 벽 획을 지운다(모르는 id는 건너뛴다). */
   removeWallStrokes: (ids: string[]) => void;
+  /** 고른 벽 획을 지운다(Backspace·Delete). 그리기와 달리 보드 ⌘Z로 되돌린다. */
+  deleteSelectedWallStrokes: () => void;
   /**
    * wall-marker n1: 지우개 쪼개기 — 원본을 지우고 조각을 더한다. 한 트랜잭션이라 다른 기기에
    * 반만 보이지 않는다. 더해진 획을 돌려준다.
@@ -4653,6 +4655,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return withWriteOrigin(UNTRACKED_ORIGIN, () => commitWallStrokes(set, get, { put: [owned] })) ? owned : null;
   },
 
+  deleteSelectedWallStrokes: () => {
+    const picked = new Set(get().selectedWallStrokeIds);
+    const remove = get().wallStrokes.filter((x) => picked.has(x.id)).map((x) => x.id);
+    set({ selectedWallStrokeIds: [] });
+    if (remove.length > 0) commitWallStrokes(set, get, { remove });
+  },
+
   removeWallStrokes: (ids) => {
     const present = new Set(get().wallStrokes.map((x) => x.id));
     const remove = ids.filter((id) => present.has(id));
@@ -5568,6 +5577,7 @@ const RECORDED_ACTIONS = [
   "removeSelected",
   "restoreFromTrash",
   "moveWallStrokes",
+  "deleteSelectedWallStrokes",
   "commitStrokeMoves",
 ] as const satisfies readonly (keyof WorkspaceState)[];
 /* 기록 안 하는 동작과 그 자기 칸. 자기 칸이 있으면 문서에는 그 칸만 쓴다(웨이브 3). */

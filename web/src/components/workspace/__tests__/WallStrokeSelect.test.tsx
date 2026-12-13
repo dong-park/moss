@@ -304,6 +304,47 @@ describe("빈 손으로 벽 획을 누르면 그 획을 고른다 (N5)", () => {
   });
 });
 
+describe("고른 벽 획을 Backspace·Delete로 지운다", () => {
+  it("고른 획만 화면과 문서에서 지워지고 묶음이 풀린다. ⌘Z로 돌아온다", async () => {
+    const { root } = await mountCanvas();
+    const { title, under, far } = seed();
+    marquee(root, [150, 60], [360, 170]);
+    expect(picked()).toHaveLength(2);
+    await new Promise((r) => setTimeout(r, 600));
+    fireEvent.keyDown(window, { key: "Backspace" });
+    expect(strokes().map((s) => s.id)).toEqual([far.id]);
+    expect(picked()).toEqual([]);
+    const doc = getActiveBoardDoc()!.doc;
+    expect(readStrokes(doc).map((s) => s.id)).toEqual([far.id]);
+    fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true });
+    expect(strokes().map((s) => s.id).sort()).toEqual([title.id, under.id, far.id].sort());
+  });
+
+  it("함께 고른 카드도 같이 지워진다", async () => {
+    const { root } = await mountCanvas();
+    const { far } = seed();
+    const card = useWorkspace.getState().addCardAt("text", 900, 100);
+    act(() => useWorkspace.setState({ editingId: null }));
+    marquee(root, [650, 450], [800, 600]);
+    act(() => useWorkspace.setState({ selectedIds: [card] }));
+    fireEvent.keyDown(window, { key: "Backspace" });
+    expect(strokes().find((s) => s.id === far.id)).toBeUndefined();
+    expect(useWorkspace.getState().cards.find((c) => c.id === card)).toBeUndefined();
+  });
+
+  it("Delete도 같다. 마카를 든 동안은 지우지 않는다", async () => {
+    const { root } = await mountCanvas();
+    const { far } = seed();
+    marquee(root, [650, 450], [800, 600]);
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(strokes().find((s) => s.id === far.id)).toBeUndefined();
+    marquee(root, [150, 60], [360, 170]);
+    act(() => useWorkspace.getState().holdMarker("red"));
+    fireEvent.keyDown(window, { key: "Backspace" });
+    expect(strokes()).toHaveLength(2);
+  });
+});
+
 describe("고른 벽 획을 끌어 옮긴다 (T18)", () => {
   it("끄는 동안 미리보기로 따라오고, 놓으면 모든 점이 같은 dx·dy만큼 옮겨져 한 번 저장된다", async () => {
     const { root } = await mountCanvas();
