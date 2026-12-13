@@ -223,7 +223,7 @@
       "linkSave": "저장",
       "linkEdit": "링크 고치기",
       "line": "선",
-      "board": "파일함",
+      "board": "폴더",
       "column": "컬럼",
       "comment": "코멘트",
       "pen": "펜",
@@ -890,7 +890,7 @@
       "photo": "사진을 골라 캔버스에 놓기",
       "textbox": "캔버스 위 짧은 글",
       "index": "판을 구역으로 나누는 작은 색 메모지",
-      "board": "메모를 넣는 하위 캔버스"
+      "board": "폴더와 캔버스를 Finder 창에서 찾는다"
     },
     "emptyTitle": "첫 생각을 메모로 남겨보세요",
     "emptyBody": "아래 도구를 누르거나 캔버스로 끌어 놓아 시작해요."
@@ -1013,5 +1013,38 @@
         "hint": "핀을 꽂는 코르크판"
       }
     }
+  },
+  "finder": {
+    "title": "Finder",
+    "shared": "공유받은 폴더",
+    "locations": "위치",
+    "root": "root",
+    "sharedEmpty": "공유받은 폴더가 없어요",
+    "empty": "비어 있어요",
+    "close": "닫기",
+    "back": "뒤로",
+    "forward": "앞으로",
+    "newFolder": "새 폴더",
+    "newCanvas": "새 캔버스",
+    "rename": "이름 바꾸기",
+    "delete": "삭제",
+    "share": "폴더 공유",
+    "newFolderName": "새 폴더",
+    "newCanvasName": "새 캔버스",
+    "items": "{count}개 항목",
+    "canvas": "캔버스",
+    "defaultCanvas": "기본 캔버스",
+    "sharedBadge": "공유",
+    "inviteCopied": "초대 링크를 복사했어요. 받은 사람은 이 폴더 안을 함께 써요",
+    "shareNeedsLogin": "로그인하면 폴더를 공유할 수 있어요",
+    "shareFailed": "폴더를 공유하지 못했어요: {reason}",
+    "moveFailed": "옮기지 못했어요: {reason}",
+    "actionFailed": "하지 못했어요: {reason}",
+    "deleteFolderTitle": "폴더를 지울까요?",
+    "deleteFolderBody": "폴더 안의 폴더와 캔버스도 함께 지워요. 5초 안에 되돌릴 수 있어요.",
+    "deleteCancel": "취소",
+    "deleteConfirm": "지우기",
+    "folderDeleted": "폴더를 지웠어요",
+    "undo": "되돌리기"
   }
 }

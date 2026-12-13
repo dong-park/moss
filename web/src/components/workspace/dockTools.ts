@@ -2,13 +2,14 @@
  * 도크 도구 생성 — 도크 버튼 클릭과 글자 키 단축키가 같은 길로 카드를 만든다.
  *
  * moss/110: 수식키 없는 글자 키 하나(Figma·Miro 관례). ⌘1~7은 Chrome 맥이 탭 전환에 써서
- * 페이지에 오지 않는다. M 메모 · D 할 일 · L 링크 · P 사진 · T 텍스트 · F 메모판 · B 파일함.
+ * 페이지에 오지 않는다. M 메모 · D 할 일 · L 링크 · P 사진 · T 텍스트 · F 메모판 · B 폴더(Finder 창).
  * 사진은 도크 사진 버튼처럼 빈 사진 카드를 놓는다.
  * moss/070: I 인덱스 메모지(스펙의 ⌘8은 ⌘1~7과 같은 까닭으로 Chrome 맥에서 페이지에 오지 않아 글자 키로 옮겼다).
  */
 import { PHOTO_DEFAULT_WIDTH, runAsUserAction, useWorkspace, type ToolId } from "@/state/workspace";
 import { EMPTY_LINK_CONTENT } from "./linkMemo";
 import { useMobileCanvas } from "./mobileCanvas";
+import { useFinder } from "@/components/finder/finderStore";
 
 /** 도크 전용 버튼 — 옛 도구 id 대신 쓴다(spec/dock-link-todo-photo.md). */
 export type DockOnlyId = "todo" | "linkMemo" | "photo" | "index";
@@ -130,7 +131,8 @@ export function createToolAtCenter(toolId: DockToolId, opts: CreateOptions = {})
     ws.addFrameAtViewportCenter();
     return;
   }
+  // finder-folders N6: 폴더 도구는 파일함 카드를 만들지 않고 Finder 창을 열고 닫는다.
   if (toolId === "board") {
-    ws.createSubcanvasAtViewportCenter();
+    useFinder.getState().toggleFinder();
   }
 }

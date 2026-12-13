@@ -1,5 +1,7 @@
 "use client";
 
+import { FinderWindow } from "@/components/finder/FinderWindow";
+import { FolderUndoToast } from "@/components/finder/FolderUndoToast";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { SaveFeedback } from "./SaveFeedback";
@@ -311,6 +313,8 @@ export function WorkspaceShell() {
                   />
                 )}
                 <DockDragPreview />
+                {/* finder-folders N6: 도크 폴더 도구·B 키가 여는 Finder 창. */}
+                <FinderWindow />
                 {!desktopMode && <SimpleModeToggle />}
                 <ShortcutsBinder />
               </>
@@ -321,6 +325,7 @@ export function WorkspaceShell() {
             <MemberDeleteConfirmDialog />
             {/* FEAT-subcanvas: 함 삭제 5초 undo 토스트 (position: fixed bottom-center). */}
             <SubcanvasUndoToast />
+            <FolderUndoToast />
             <ExportModal />
             <ImportDialog />
             <DesktopSettingsControl />

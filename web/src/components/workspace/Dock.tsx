@@ -35,6 +35,7 @@ import {
   type DockToolId,
 } from "./dockTools";
 import { MarkerTray } from "./MarkerTray";
+import { useFinder } from "@/components/finder/finderStore";
 
 /** 드래그로 인정하기 위한 최소 이동 거리 — 단순 클릭과 구분. */
 const DRAG_THRESHOLD = 4;
@@ -148,8 +149,8 @@ export function Dock({
   const dropTargetTrash = useWorkspace((s) => s.dropTargetTrash);
   const addCardAt = useWorkspace((s) => s.addCardAt);
   const addFrameAt = useWorkspace((s) => s.addFrameAt);
-  const createSubcanvas = useWorkspace((s) => s.createSubcanvas);
   const setExpandedCard = useWorkspace((s) => s.setExpandedCard);
+  const finderOpen = useFinder((s) => s.open);
   /** 링크 주소 입력칸 — 열렸으면 놓을 자리(없으면 화면 가운데). */
   /** 사진 파일 창을 연 뒤 고른 사진을 놓을 자리(없으면 화면 가운데). */
   // 무소속 토스트와 함께 임시 숨김(2026-09-22).
@@ -365,10 +366,6 @@ export function Dock({
         addFrameAt(wx, wy);
         return;
       }
-      if (toolId === "board") {
-        createSubcanvas(wx, wy);
-        return;
-      }
 
       const id = addCardAt(toolId as ToolId, wx, wy);
       if (compact && toolId === "text") setExpandedCard(id, "edit");
@@ -390,7 +387,7 @@ export function Dock({
       //   });
       // }
     },
-    [addCardAt, addFrameAt, createSubcanvas, touchControls, compact, setExpandedCard],
+    [addCardAt, addFrameAt, touchControls, compact, setExpandedCard],
   );
 
   /**
@@ -478,7 +475,9 @@ export function Dock({
           shortcut={compact ? undefined : shortcutText(item.toolId)}
           description={t(`reviewCanvas.descriptions.${item.toolId}`)}
           reducedMotion={reducedMotion}
-          onDragStart={(screenX, screenY) =>
+          // finder-folders N6: 폴더 도구는 끌어 만들지 않는다 — 누르면 Finder 창이 열린다.
+          pressed={item.toolId === "board" ? finderOpen : undefined}
+          onDragStart={item.toolId === "board" ? undefined : (screenX, screenY) =>
             setDockDrag({ toolId: previewToolOf(item.toolId), face: previewFaceOf(item.toolId), screenX, screenY })
           }
           onDragMove={(screenX, screenY) =>
