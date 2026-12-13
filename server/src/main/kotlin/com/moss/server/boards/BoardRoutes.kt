@@ -208,9 +208,17 @@ fun Route.boardRoutes(server: MossServer) {
             val oldFolder = existing?.folderId
             when {
                 existing == null -> server.repo.shareBoardInFolder(boardId, folderId, name)
+                // 폴더 밖 캔버스: 소유자 혼자 쓰던 것만 넣는다. 다른 멤버·초대가 있으면 따로 공유 중이다.
+                oldFolder == null -> {
+                    when (server.repo.moveSoloBoardIntoFolder(boardId, userId, folderId)) {
+                        SoloMoveResult.MOVED -> if (name != existing.name) server.repo.renameBoard(boardId, name)
+                        SoloMoveResult.NOT_OWNER -> throw ForbiddenException("소유자만 공유 폴더에 넣을 수 있어요")
+                        SoloMoveResult.SEPARATE -> throw ForbiddenException("이미 따로 공유 중인 보드예요")
+                        SoloMoveResult.MISSING -> throw NotFoundException("보드를 찾을 수 없어요")
+                    }
+                }
                 // 따로 공유 중인 캔버스는 다른 공유 폴더에 넣지 못한다.
-                oldFolder == null || server.repo.boardHasOwnMembers(boardId) ->
-                    throw ForbiddenException("이미 따로 공유 중인 보드예요")
+                server.repo.boardHasOwnMembers(boardId) -> throw ForbiddenException("이미 따로 공유 중인 보드예요")
                 oldFolder != folderId -> {
                     // 다른 폴더로 옮긴다 — 요청자가 출발·도착 양쪽 폴더 줄의 멤버여야 한다.
                     if (server.repo.folderRoleOf(oldFolder, userId) == null) {

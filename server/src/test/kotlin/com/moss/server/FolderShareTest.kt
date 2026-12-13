@@ -165,8 +165,9 @@ class FolderShareTest : ApiTest() {
         assertEquals(HttpStatusCode.OK, client.authed("/boards/$canvas/token", f.accessToken).status)
         assertEquals(HttpStatusCode.Forbidden, client.authed("/boards/$canvas/token", g.accessToken).status)
 
-        // 따로 공유 중인 캔버스·폴더는 다른 공유 폴더에 넣지 못한다.
+        // 따로 공유 중인(초대 링크가 살아 있는) 캔버스·폴더는 다른 공유 폴더에 넣지 못한다.
         client.authed("/boards/$alone/share", owner.accessToken, ShareRequest("Alone"))
+        client.authed("/boards/$alone/invites", owner.accessToken)
         assertEquals(
             HttpStatusCode.Forbidden,
             client.authed("/boards/$alone/share", owner.accessToken, ShareRequest("Alone", folderId = top1)).status,
@@ -224,5 +225,82 @@ class FolderShareTest : ApiTest() {
         assertEquals(HttpStatusCode.NoContent, client.authedDelete("/folders/$top/share", owner.accessToken).status)
         assertTrue(transaction { Boards.selectAll().where { Boards.id eq canvas }.empty() })
         assertEquals(emptyList(), client.authedGet("/me/folders", owner.accessToken).body<List<FolderDto>>())
+    }
+
+    /** 소유자 행만 있는 서버 캔버스는 「따로 공유」가 아니다. 공유 폴더 안으로 넣으면 폴더 멤버에게 열린다. */
+    @Test
+    fun ownerOnlyCanvasMovesIntoSharedFolder() = app {
+        google.register("owner", "so-owner", "Owner")
+        google.register("editor", "so-editor", "Editor")
+        val owner = login("owner")
+        val editor = login("editor")
+        val client = client()
+        val top = newFolderId()
+        val solo = newBoardId()
+        val mine = newBoardId()
+        client.authed("/folders/$top/share", owner.accessToken, FolderShareRequest("Top"))
+        val invite = client.authed("/folders/$top/invites", owner.accessToken).body<InviteResponse>()
+        client.authed("/invites/accept", editor.accessToken, AcceptInviteRequest(invite.inviteToken))
+        assertEquals(HttpStatusCode.OK, client.authed("/boards/$solo/share", owner.accessToken, ShareRequest("Solo")).status)
+        val uploaded = client.uploadFile("/boards/$solo/files", owner.accessToken, "a.txt", byteArrayOf(1, 2, 3))
+        assertEquals(HttpStatusCode.Created, uploaded.status)
+        assertEquals(HttpStatusCode.Forbidden, client.authed("/boards/$solo/token", editor.accessToken).status)
+
+        // 소유자가 아닌 폴더 멤버는 남의 단독 캔버스를 폴더로 끌어넣지 못한다.
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.authed("/boards/$solo/share", editor.accessToken, ShareRequest("Solo", folderId = top)).status,
+        )
+        assertEquals(HttpStatusCode.Forbidden, client.authed("/boards/$solo/token", editor.accessToken).status)
+
+        val moved = client.authed("/boards/$solo/share", owner.accessToken, ShareRequest("Solo", folderId = top))
+        assertEquals(HttpStatusCode.OK, moved.status)
+        assertEquals(BoardDto(solo, "Solo", "owner", "Owner", top), moved.body<BoardDto>())
+        // 폴더 멤버가 캔버스 토큰을 받는다. 소유자 행은 지워지고 권한은 폴더 줄에서 온다. 첨부는 그대로다.
+        assertEquals(HttpStatusCode.OK, client.authed("/boards/$solo/token", editor.accessToken).status)
+        assertEquals(HttpStatusCode.OK, client.authed("/boards/$solo/token", owner.accessToken).status)
+        assertTrue(transaction { Members.selectAll().where { Members.boardId eq solo }.empty() })
+        assertEquals(1, transaction { Files.selectAll().where { Files.boardId eq solo }.count() }.toInt())
+        val members = client.authedGet("/boards/$solo/members", editor.accessToken).body<List<MemberDto>>()
+        assertEquals(listOf("owner", "editor"), members.map { it.role })
+        // 다시 보내도 멱등이다.
+        assertEquals(
+            HttpStatusCode.OK,
+            client.authed("/boards/$solo/share", owner.accessToken, ShareRequest("Solo", folderId = top)).status,
+        )
+
+        // 편집자도 자기 단독 캔버스를 남의 공유 폴더에 넣는다. 보드 소유자는 그대로 편집자다.
+        client.authed("/boards/$mine/share", editor.accessToken, ShareRequest("Mine"))
+        val mineMoved = client.authed("/boards/$mine/share", editor.accessToken, ShareRequest("Mine", folderId = top))
+        assertEquals(HttpStatusCode.OK, mineMoved.status)
+        assertEquals(top, mineMoved.body<BoardDto>().folderId)
+        assertEquals(HttpStatusCode.OK, client.authed("/boards/$mine/token", owner.accessToken).status)
+    }
+
+    /** 다른 멤버가 있는 캔버스는 여전히 따로 공유 중이다 — 공유 폴더에 넣지 못한다. */
+    @Test
+    fun canvasWithOtherMembersStaysSeparate() = app {
+        google.register("owner", "sm-owner", "Owner")
+        google.register("friend", "sm-friend", "Friend")
+        val owner = login("owner")
+        val friend = login("friend")
+        val client = client()
+        val top = newFolderId()
+        val shared = newBoardId()
+        client.authed("/folders/$top/share", owner.accessToken, FolderShareRequest("Top"))
+        client.authed("/boards/$shared/share", owner.accessToken, ShareRequest("Shared"))
+        val invite = client.authed("/boards/$shared/invites", owner.accessToken).body<InviteResponse>()
+        assertEquals(
+            HttpStatusCode.OK,
+            client.authed("/invites/accept", friend.accessToken, AcceptInviteRequest(invite.inviteToken)).status,
+        )
+
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.authed("/boards/$shared/share", owner.accessToken, ShareRequest("Shared", folderId = top)).status,
+        )
+        assertEquals(2, transaction { Members.selectAll().where { Members.boardId eq shared }.count() }.toInt())
+        assertEquals(null, transaction { Boards.selectAll().where { Boards.id eq shared }.single()[Boards.folderId] })
+        assertEquals(HttpStatusCode.OK, client.authed("/boards/$shared/token", friend.accessToken).status)
     }
 }
