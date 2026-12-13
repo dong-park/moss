@@ -35,6 +35,7 @@ import {
   type DockToolId,
 } from "./dockTools";
 import { MarkerTray } from "./MarkerTray";
+import { useFinder } from "@/components/finder/finderStore";
 
 /** 드래그로 인정하기 위한 최소 이동 거리 — 단순 클릭과 구분. */
 const DRAG_THRESHOLD = 4;
@@ -126,7 +127,7 @@ type Centers = Partial<Record<DockToolId, number>>;
 /**
  * FEAT-sticky-redesign n8: 화면 아래 가운데 독.
  * 왼쪽 사이드바(Sidebar.tsx)를 대체 — tryDrop 좌표 변환·시스템 보드 토스트를
- * 이식했다. 순서: 메모판·메모·파일함 | 구분선 | 펜·시그널스 (spec §2).
+ * 이식했다. 순서: 메모판·메모·폴더(Finder) | 구분선 | 펜·시그널스 (spec §2).
  *
  * 독 드래그는 Sidebar.tsx와 동일하게 raw mouse event(mousedown/mousemove/mouseup)로
  * 구현한다 — HTML5 draggable/dataTransfer API를 쓰지 않으므로 Canvas.tsx의 OS 파일
@@ -148,8 +149,8 @@ export function Dock({
   const dropTargetTrash = useWorkspace((s) => s.dropTargetTrash);
   const addCardAt = useWorkspace((s) => s.addCardAt);
   const addFrameAt = useWorkspace((s) => s.addFrameAt);
-  const createSubcanvas = useWorkspace((s) => s.createSubcanvas);
   const setExpandedCard = useWorkspace((s) => s.setExpandedCard);
+  const finderOpen = useFinder((s) => s.open);
   /** 링크 주소 입력칸 — 열렸으면 놓을 자리(없으면 화면 가운데). */
   /** 사진 파일 창을 연 뒤 고른 사진을 놓을 자리(없으면 화면 가운데). */
   // 무소속 토스트와 함께 임시 숨김(2026-09-22).
@@ -365,10 +366,6 @@ export function Dock({
         addFrameAt(wx, wy);
         return;
       }
-      if (toolId === "board") {
-        createSubcanvas(wx, wy);
-        return;
-      }
 
       const id = addCardAt(toolId as ToolId, wx, wy);
       if (compact && toolId === "text") setExpandedCard(id, "edit");
@@ -390,14 +387,13 @@ export function Dock({
       //   });
       // }
     },
-    [addCardAt, addFrameAt, createSubcanvas, touchControls, compact, setExpandedCard],
+    [addCardAt, addFrameAt, touchControls, compact, setExpandedCard],
   );
 
   /**
    * 클릭(또는 Enter) — 화면 가운데에 생성. 접근성 §8: 키보드만으로 생성 가능해야 한다.
-   * 2단계 리뷰 P1-4: 중심 좌표 계산을 스토어(addFrameAtViewportCenter·
-   * createSubcanvasAtViewportCenter)로 옮겨 addCardAtViewportCenter와 같은 자리에
-   * 모았다 — Dock은 호출만 한다(좌표 계산 중복 제거).
+   * 2단계 리뷰 P1-4: 중심 좌표 계산을 스토어(addFrameAtViewportCenter)로 옮겨
+   * addCardAtViewportCenter와 같은 자리에 모았다 — Dock은 호출만 한다(좌표 계산 중복 제거).
    */
   const createAtCenter = useCallback(
     (toolId: DockToolId) => createToolAtCenter(toolId, { compact, touchControls }),
@@ -478,7 +474,9 @@ export function Dock({
           shortcut={compact ? undefined : shortcutText(item.toolId)}
           description={t(`reviewCanvas.descriptions.${item.toolId}`)}
           reducedMotion={reducedMotion}
-          onDragStart={(screenX, screenY) =>
+          // finder-folders N6: 폴더 도구는 끌어 만들지 않는다 — 누르면 Finder 창이 열린다.
+          pressed={item.toolId === "board" ? finderOpen : undefined}
+          onDragStart={item.toolId === "board" ? undefined : (screenX, screenY) =>
             setDockDrag({ toolId: previewToolOf(item.toolId), face: previewFaceOf(item.toolId), screenX, screenY })
           }
           onDragMove={(screenX, screenY) =>

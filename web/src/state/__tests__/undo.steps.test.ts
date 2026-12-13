@@ -19,7 +19,7 @@ import { useWorkspace, SYSTEM_BOARD_ID, __resetBoardDocsForTest, type Card } fro
 import { useStorage } from "@/state/storage";
 import { getDB, resetDB } from "@/state/db/schema";
 import { flushAll } from "@/state/cardPersist";
-import { getActiveBoardDoc, getOrOpenBoardDoc } from "@/state/ydoc/activeDoc";
+import { getActiveBoardDoc } from "@/state/ydoc/activeDoc";
 import {
   deleteConnection,
   readBoard,
@@ -672,36 +672,24 @@ describe("진입점 — 정상 입력 한 번에 undoStack이 정확히 1 는다
     });
   }
 
-  it("함 만들기(createSubcanvas)와 함 카드 삭제(remove·removeSelected)는 undoStack을 바꾸지 않는다", async () => {
+  // finder-folders N9: 옛 「함 만들기·함 카드 삭제」 자리. 폴더는 캔버스 문서 밖에 있다.
+  it("폴더 만들기와 폴더 지우기는 undoStack을 바꾸지 않고, 메모 지우기만 1단계다", async () => {
     await bootBoard();
     const m = addMemo(500, 500);
     await flushAll();
     await readyCheck(ws().currentBoardId);
-    const h1 = ws().createSubcanvas(10, 10);
-    const h2 = ws().createSubcanvas(300, 10);
-    await waitFor(() => !!note(h1) && !!note(h2), "함 카드");
+    const f1 = await ws().createFolder("하나");
+    const f2 = await ws().createFolder("둘");
     expect(um().undoStack.length).toBe(0);
-    await flushAll();
-    // n6 T26: 함 삭제의 cascade(void async)가 시험 뒤까지 남아 DB가 닫힌 뒤 거부되면 처리 안 된
-    // 거부가 스위트를 빨갛게 만든다. 두 cascade가 5초 되살리기 기록을 세울 때까지 기다린다.
-    const cascaded = new Set<string>();
-    const off = useWorkspace.subscribe((s, prev) => {
-      const p = s.pendingSubcanvasUndo;
-      if (p && p !== prev.pendingSubcanvasUndo) for (const c of p.funnelCards) cascaded.add(c.id);
-    });
-    ws().remove(h1, { deleteConfirmed: true });
-    expect(note(h1)).toBeUndefined();
+    await ws().removeFolderWithUndo(f1);
     expect(um().undoStack.length).toBe(0);
-    ws().removeSelected([h2, m], { deleteConfirmed: true });
-    expect(note(h2)).toBeUndefined();
+    ws().removeSelected([m]);
     expect(note(m)).toBeUndefined();
-    // 일반 메모 지우기만 1단계다.
     expect(um().undoStack.length).toBe(1);
     press();
     expect(note(m)).toBeDefined();
-    expect(note(h2)).toBeUndefined();
-    await waitFor(() => cascaded.has(h1) && cascaded.has(h2), "함 cascade 끝");
-    off();
+    expect(ws().folders.map((f) => f.id)).toEqual([f2]);
+    ws().clearFolderUndo();
   });
 });
 
@@ -730,10 +718,11 @@ function signIn() {
   });
 }
 
-describe("T20 자동 측정·수정 시각·파일 매핑·보드 이름·보드 사이 옮기기·브리지·멤버십은 기록에 안 들어간다", () => {
-  it("첫째: 측정 6번·수정 시각만 쓰기·files 맵·보드 이름·Q로 옮기기 뒤 단계 0, cmd+z 뒤 그대로", async () => {
+// finder-folders N9: 보드 사이 옮기기(옛 moveCardToBoard)는 없어졌다. 카드를 다른 캔버스로 보내는 새 동작은
+// N8 이 자기 시험으로 다룬다.
+describe("T20 자동 측정·수정 시각·파일 매핑·보드 이름·브리지·멤버십은 기록에 안 들어간다", () => {
+  it("첫째: 측정 6번·수정 시각만 쓰기·files 맵·보드 이름 뒤 단계 0, cmd+z 뒤 그대로", async () => {
     await boot();
-    const q = await ws().createBoard("Q");
     const p = await ws().createBoard("P");
     const f = ws().addFrameAt(0, 400);
     const x = addMemo(40, 100);
@@ -768,22 +757,16 @@ describe("T20 자동 측정·수정 시각·파일 매핑·보드 이름·보드
     expect(readDocFile(doc(), "opfs:a.png")).toBe("f-1");
     await ws().renameBoard(p, "새 이름");
     expect(readBoard(doc()).name).toBe("새 이름");
-    await ws().moveCardToBoard(k, q);
-    expect(note(k)).toBeUndefined();
-    const qDoc = getOrOpenBoardDoc(q);
-    await qDoc.whenLoaded;
-    expect(readNote(qDoc.doc, k)).toBeDefined();
 
     expect(um().undoStack.length).toBe(0);
     press();
     expect(note(x)).toMatchObject({ height: 700, frameId: f });
     expect(note(t)?.width).toBe(170);
-    expect(note(k)).toBeUndefined();
-    expect(readNote(qDoc.doc, k)).toBeDefined();
+    expect(note(k)?.updatedAt).toBe(stamp0);
     expect(um().undoStack.length).toBe(0);
   });
 
-  it("둘째: 시스템 보드 P에 브리지가 메모 1개 쓰고 1개 지우고, 멤버십이 함 카드 1개 쓰고 1개 지워도 단계 0", async () => {
+  it("둘째: 시스템 보드 P에 브리지가 메모 1개 쓰고 1개 지우고, 멤버십이 공유 보드를 받고 지워도 단계 0", async () => {
     await boot();
     const del = addMemo(900, 900);
     await flushAll();
@@ -802,11 +785,13 @@ describe("T20 자동 측정·수정 시각·파일 매핑·보드 이름·보드
     expect(note(made.id)?.content).toBe("브리지 메모");
     await dispatchOp("notes.delete", { id: del });
     expect(note(del)).toBeUndefined();
-    await syncMyBoards();
+    // finder-folders N9: 멤버십은 기본 캔버스에 함 카드를 쓰지 않는다 — Finder 가 공유받은 보드를 보인다.
     const box = () => readNotes(doc()).filter((n) => n.kind === "board");
-    expect(box().length).toBe(1);
-    await purgeLocalBoardCopy("s9");
+    await syncMyBoards();
+    expect(await getDB().boards.get("s9")).toBeDefined();
     expect(box().length).toBe(0);
+    await purgeLocalBoardCopy("s9");
+    expect(await getDB().boards.get("s9")).toBeUndefined();
 
     expect(um().undoStack.length).toBe(0);
     const ids = ws().cards.map((c) => c.id).sort();
@@ -998,10 +983,11 @@ const BRIDGE_CASES: BridgeCase[] = [
     changed: (_c, r) => note(idOf(r))?.kind === "frame",
   },
   {
-    no: "6-10 notes.createBoard",
+    // finder-folders N9: 파일함 카드 도구(notes.createBoard) 자리. 캔버스 이름 바꾸기도 기록에 안 든다.
+    no: "6-10 boards.rename",
     prep: async () => ({}),
-    call: () => dispatchOp("notes.createBoard", { x: 10, y: 10 }),
-    changed: (_c, r) => note(idOf(r))?.kind === "board",
+    call: () => dispatchOp("boards.rename", { id: ws().currentBoardId, name: "브리지 이름" }),
+    changed: () => readBoard(doc()).name === "브리지 이름",
   },
   {
     no: "6-11 connections.create label, 양 끝 P",

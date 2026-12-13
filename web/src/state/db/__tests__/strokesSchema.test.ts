@@ -22,7 +22,7 @@ describe("Dexie v6 — strokes 테이블 없음", () => {
     const db = createDB(nextName());
     dbs.push(db);
     await db.open();
-    expect(db.verno).toBe(7);
+    expect(db.verno).toBe(10);
     expect(db.tables.map((t) => t.name)).not.toContain("strokes");
     expect((db as unknown as { strokes?: unknown }).strokes).toBeUndefined();
   });
@@ -53,7 +53,7 @@ describe("Dexie v6 — strokes 테이블 없음", () => {
     const db = createDB(name);
     dbs.push(db);
     await db.open();
-    expect(db.verno).toBe(7);
+    expect(db.verno).toBe(10);
     expect((await db.boards.get("b1"))?.name).toBe("옛 보드");
   });
 

@@ -103,8 +103,8 @@ describe("카드에서 연결점으로 건너가는 동안 연결점이 남는�
   });
 });
 
-describe("spec 020 · 사진·메모·보드 같은 규칙", () => {
-  it.each(["text", "board", "photo"])("%s 카드에 올리면 연결점 4개", (kind) => {
+describe("spec 020 · 사진·메모·텍스트 같은 규칙", () => {
+  it.each(["text", "textbox", "photo"])("%s 카드에 올리면 연결점 4개", (kind) => {
     const c = { ...memo("k", 100), kind } as Card;
     useWorkspace.setState({ cards: [c], hoveredCardId: "k" });
     const { container } = wrap(<ConnectionHandlesLayer cards={[c]} />);

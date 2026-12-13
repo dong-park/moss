@@ -4,7 +4,8 @@ import type { Translator } from "@/i18n";
 export type TemplateId = "free" | "mindmap" | "project" | "research" | "diary";
 
 export interface TemplateInitialCard {
-  kind: NoteKind;
+  /** 옛 파일함 카드("board")는 만들지 않는다. */
+  kind: Exclude<NoteKind, "board">;
   x: number;
   y: number;
   width: number;

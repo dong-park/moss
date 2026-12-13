@@ -40,10 +40,6 @@ function textCard(over: Partial<Card> = {}): Card {
   return { id: "c1", kind: "text", x: 0, y: 0, width: 300, content: "안녕", ...over };
 }
 
-function boardCard(over: Partial<Card> = {}): Card {
-  return { id: "f", kind: "board", x: 0, y: 0, width: 200, content: "", ...over };
-}
-
 function seed(cards: Card[]) {
   useWorkspace.setState({
     cards,
@@ -53,8 +49,7 @@ function seed(cards: Card[]) {
     heldTool: null,
     draggingId: null,
     draggingMulti: false,
-    dropTargetFunnelId: null,
-    dropTargetCrumbId: null,
+    dropTargetTrash: false,
     viewport: { x: 0, y: 0, scale: 1 },
   });
 }
@@ -241,17 +236,23 @@ describe("FEAT-drag-tilt · 드래그 중 기울기", () => {
   });
 });
 
+/** 독 휴지통 DOM 스텁 — 흡수 모션(flyInto)이 querySelector로 찾는다. */
+function trashTarget(): HTMLElement {
+  const el = document.createElement("div");
+  el.setAttribute("data-dock-id", "trash");
+  document.body.appendChild(el);
+  return el;
+}
+
 describe("FEAT-drag-tilt · 흡수 거부", () => {
-  it("함 이동이 거부돼 카드가 남으면 기울기 상태가 풀린다", async () => {
+  it("휴지통 드롭이 카드를 지우지 않고 끝나면 기울기 상태가 풀린다", async () => {
     vi.useFakeTimers();
-    const funnel = boardCard();
     const c = textCard();
-    seed([c, funnel]);
-    // 사이클 가드 등으로 거부 — 카드를 옮기지 않고 끝난다. WAAPI 없는 즉시 경로를 탄다.
-    useWorkspace.setState({ moveCardToSubcanvas: async () => {} } as never);
-    const funnelEl = document.createElement("div");
-    funnelEl.setAttribute("data-card-id", "f");
-    document.body.appendChild(funnelEl);
+    seed([c]);
+    // 지우기가 아무것도 하지 않는다 — 카드가 남는다. WAAPI 없는 즉시 경로를 탄다.
+    const realRemove = useWorkspace.getState().remove;
+    useWorkspace.setState({ remove: () => {} });
+    const funnelEl = trashTarget();
     (document as unknown as { elementsFromPoint: () => Element[] }).elementsFromPoint =
       () => [funnelEl];
     try {
@@ -270,6 +271,7 @@ describe("FEAT-drag-tilt · 흡수 거부", () => {
       expect(useWorkspace.getState().draggingId).toBeNull();
     } finally {
       funnelEl.remove();
+      useWorkspace.setState({ remove: realRemove });
     }
   });
 });
@@ -277,14 +279,13 @@ describe("FEAT-drag-tilt · 흡수 거부", () => {
 describe("FEAT-drag-tilt · 흡수 첫 프레임", () => {
   it("AC-5: 흡수 모션 첫 프레임 각도가 놓기 직전 각도와 같다", () => {
     vi.useFakeTimers();
-    const funnel = boardCard();
     const c = textCard();
-    seed([c, funnel]);
+    seed([c]);
+    const realRemove = useWorkspace.getState().remove;
+    useWorkspace.setState({ remove: () => {} });
 
-    // 함 DOM 스텁 — runAbsorb가 querySelector로 찾는다.
-    const funnelEl = document.createElement("div");
-    funnelEl.setAttribute("data-card-id", "f");
-    document.body.appendChild(funnelEl);
+    // 휴지통 DOM 스텁 — 흡수 모션(flyInto)이 querySelector로 찾는다.
+    const funnelEl = trashTarget();
     (document as unknown as { elementsFromPoint: () => Element[] }).elementsFromPoint =
       () => [funnelEl];
 
@@ -317,6 +318,7 @@ describe("FEAT-drag-tilt · 흡수 첫 프레임", () => {
         `scale(1.03) rotate(${formatDeg(memoRotationDeg("c1") + before)}deg)`,
       );
     } finally {
+      useWorkspace.setState({ remove: realRemove });
       Element.prototype.animate = original;
       funnelEl.remove();
     }

@@ -7,23 +7,29 @@ import type { BoardExists } from "./guardedStore.ts";
  * implementation note). A board token is a 1h stateless JWT, so a removed
  * editor could otherwise reconnect with a token they kept (AC-14).
  */
+/** Steps the share line may climb, the board itself included. Same as server `BoardRepository.MAX_DEPTH`. */
+export const MAX_SHARE_DEPTH = 32;
+
 export type MembershipChecker = (boardId: string, userId: string) => Promise<boolean>;
 
 export function createPostgresMembership(db: Queryable): MembershipChecker {
   return async (boardId, userId) => {
     if (!isBoardId(boardId) || !isUuid(userId)) return false;
-    // 공유 보드 안 파일함은 부모 체인의 멤버십을 물려받는다 (V6 boards.parent_id).
-    // 깊이 32에서 끊어 사이클이 생겨도 멈춘다 — server roleOf와 같은 상한이다.
+    // server roleOf와 같은 규칙 (spec/finder-folders.md 권한 판정): 그 보드의 멤버 행 → 없으면
+    // folder_id부터 폴더 부모 줄을 올라가며 만나는 폴더 멤버 행. 보드까지 포함해 깊이 32에서 끊는다.
+    // 보드 한 단계 + 폴더 31개(캔버스의 폴더와 조상 30개)라서 사이클이 생겨도 멈춘다.
     const result = await db.query(
-      `WITH RECURSIVE chain(id, parent_id, depth) AS (
-         SELECT id, parent_id, 0 FROM boards WHERE id = $1
+      `WITH RECURSIVE chain(id, depth) AS (
+         SELECT folder_id, 1 FROM boards WHERE id = $1 AND folder_id IS NOT NULL
          UNION ALL
-         SELECT b.id, b.parent_id, c.depth + 1 FROM boards b
-           JOIN chain c ON b.id = c.parent_id WHERE c.depth < 32
+         SELECT f.parent_id, c.depth + 1 FROM folders f
+           JOIN chain c ON f.id = c.id WHERE f.parent_id IS NOT NULL AND c.depth < $3
        )
-       SELECT 1 FROM members m JOIN chain c ON m.board_id = c.id
-       WHERE m.user_id = $2 LIMIT 1`,
-      [boardId, userId],
+       SELECT 1 FROM members WHERE board_id = $1 AND user_id = $2
+       UNION ALL
+       SELECT 1 FROM folder_members fm JOIN chain c ON fm.folder_id = c.id WHERE fm.user_id = $2
+       LIMIT 1`,
+      [boardId, userId, MAX_SHARE_DEPTH - 1],
     );
     return result.rows.length > 0;
   };

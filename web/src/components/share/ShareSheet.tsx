@@ -8,7 +8,6 @@ import { ShareStartError, useShare } from "@/state/share";
 import { shareFirstWall } from "@/state/share/firstWall";
 import { useStorage } from "@/state/storage";
 import { useWorkspace } from "@/state/workspace";
-import type { Board } from "@/state/db/schema";
 
 /** 시트가 보여 주는 실패 이유. `offline`은 서버를 부르지 않고 시트가 직접 정한다. */
 type SheetFailure =
@@ -22,37 +21,6 @@ type SheetFailure =
   | "rejected"
   | "elsewhere"
   | "offline";
-
-/**
- * 이 벽 안에 있고 아직 서버에 없는 파일함 수. 공유가 시작되면 `shareSubBoards`가 함께 올린다.
- * 이미 공유 중인 파일함과 다른 사람의 보드(`remote`)는 세지 않는다 — 올라가는 일이 아니다.
- */
-export function countSubBoards(
-  boards: Board[],
-  rootId: string,
-  isShared: (boardId: string) => boolean,
-): number {
-  const children = new Map<string, Board[]>();
-  for (const b of boards) {
-    if (!b.parentBoardId) continue;
-    const list = children.get(b.parentBoardId) ?? [];
-    list.push(b);
-    children.set(b.parentBoardId, list);
-  }
-  const seen = new Set<string>([rootId]);
-  const queue = [rootId];
-  let count = 0;
-  while (queue.length > 0) {
-    const id = queue.shift() as string;
-    for (const child of children.get(id) ?? []) {
-      if (seen.has(child.id)) continue;
-      seen.add(child.id);
-      queue.push(child.id);
-      if (!child.remote && !isShared(child.id)) count += 1;
-    }
-  }
-  return count;
-}
 
 /**
  * 던져진 오류를 시트가 말할 이유로 바꾼다. 정리하지 못한 것이 있으면 그것이 먼저다 —
@@ -97,8 +65,6 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
   const t = useT();
   const signedIn = useAuth((s) => s.status === "authenticated");
   const storeBusy = useShare((s) => s.busyByBoard[boardId] ?? false);
-  const boards = useWorkspace((s) => s.boards);
-  const byBoard = useShare((s) => s.byBoard);
   // 주인 기록이 없는 기기의 첫 벽 — 로그인 전에 쓴 메모가 모두 올라간다. 한 번 더 확인받는다.
   // 세션이 복원돼 주인이 곧바로 기록된 기기는 기록 시점에 익명 메모가 있었다는 표시로 안다.
   const ownerUnknown = useStorage((s) => s.initialized && !s.settings?.ownerUserId);
@@ -122,7 +88,6 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
   }, []);
 
   const busy = submitting || storeBusy;
-  const folderCount = countSubBoards(boards, boardId, (id) => byBoard[id]?.status === "shared");
 
   // 내용을 되돌리지 못했다 — 다시 시도하면 남은 것으로 또 새 벽을 만든다. 내용이 있는 벽으로 보낸다.
   const goToContentWall = () => {
@@ -255,11 +220,6 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
               {needsAnonymousConfirm ? (
                 <p data-testid="share-sheet-anonymous" className="mt-1.5 font-semibold">
                   {t("collab.share.sheet.anonymousData")}
-                </p>
-              ) : null}
-              {folderCount > 0 ? (
-                <p data-testid="share-sheet-folders" className="mt-1.5">
-                  {t("collab.share.sheet.folders", { count: folderCount })}
                 </p>
               ) : null}
             </div>

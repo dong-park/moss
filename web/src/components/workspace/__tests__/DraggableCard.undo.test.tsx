@@ -11,10 +11,7 @@ import { fireEvent, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace } from "@/state/workspace";
-import { useStorage } from "@/state/storage";
 import { DraggableCard } from "@/components/workspace/DraggableCard";
-import { getOrOpenBoardDoc } from "@/state/ydoc/activeDoc";
-import { readNote } from "@/state/ydoc/model";
 import { getBoardUndoGroupState } from "@/state/ydoc/undo";
 import {
   addMemo,
@@ -196,77 +193,47 @@ describe("DraggableCard 놓기 길 — 묶음 1단계", () => {
     }
   });
 
-  it("내보내기(브레드크럼): 옮기기가 끝난 뒤 묶음 깊이 0·500, 카드는 Q에만 있고 기록은 그대로", async () => {
-    await useStorage.getState().init();
-    await ws().loadFromStorage();
-    const q = await ws().createBoard("Q");
-    const p = await ws().createBoard("P");
-    const a = addMemo(100, 100);
-    await readyCheck(p);
-    const crumb = document.createElement("div");
-    crumb.setAttribute("data-crumb-board-id", q);
-    const { container } = wrap(<DraggableCard card={card(a)} />);
-    under([crumb]);
-    dragBy(root(container, a), 40, 0);
-    await waitFor(() => getBoardUndoGroupState()?.depth === 0 && !note(a), "내보내기 commit");
-    const qDoc = getOrOpenBoardDoc(q);
-    await qDoc.whenLoaded;
-    expect(readNote(qDoc.doc, a)).toBeDefined();
-    expectGroupClosed();
-    expect(um().undoStack.length).toBe(0);
-  });
-
-  it("함 흡수: 옮기기가 끝난 뒤 묶음 깊이 0·500, 카드는 함 보드에만 있고 기록은 그대로", async () => {
+  // finder-folders N9: 옛 함 흡수·브레드크럼 내보내기 자리. 다른 카드 위에 놓아도 다른 캔버스로
+  // 옮기지 않는다 — 보통 드롭 1단계다.
+  it("다른 메모 위에 놓기: 다른 캔버스로 옮기지 않고 보통 드롭 +1, 묶음 깊이 0·500", async () => {
     const p = await bootBoard();
     const a = addMemo(100, 100);
-    const h = ws().createSubcanvas(600, 100);
-    const ref = card(h).boardRef!;
-    await waitFor(async () => (await useStorage.getState().loadBoards()).some((b) => b.id === ref), "함 보드");
+    const b = addMemo(600, 100);
     await readyCheck(p);
-    const funnel = document.createElement("div");
-    funnel.setAttribute("data-card-id", h);
     const { container } = wrap(<DraggableCard card={card(a)} />);
-    under([funnel]);
+    const other = document.createElement("div");
+    other.setAttribute("data-card-id", b);
+    under([other]);
     dragBy(root(container, a), 40, 0);
-    await waitFor(() => getBoardUndoGroupState()?.depth === 0 && !note(a), "흡수 commit");
-    const child = getOrOpenBoardDoc(ref);
-    await child.whenLoaded;
-    expect(readNote(child.doc, a)).toBeDefined();
+    expect(note(a)).toMatchObject({ x: 140, y: 100 });
+    expect(ws().currentBoardId).toBe(p);
     expectGroupClosed();
-    expect(um().undoStack.length).toBe(0);
+    expect(um().undoStack.length).toBe(1);
   });
 
-  it("함 흡수 거부(가짜 animate, 사이클 가드): 카드가 남아도 done을 지나 묶음 깊이 0·500", async () => {
+  it("휴지통 지우기가 아무것도 안 지우면(가짜 animate): 카드가 남아도 done을 지나 묶음 깊이 0·500", async () => {
     const p = await bootBoard();
-    const h1 = ws().createSubcanvas(100, 100);
-    const h2 = ws().createSubcanvas(600, 100);
-    const r1 = card(h1).boardRef!;
-    const r2 = card(h2).boardRef!;
-    await waitFor(async () => {
-      const boards = await useStorage.getState().loadBoards();
-      return boards.some((b) => b.id === r1) && boards.some((b) => b.id === r2);
-    }, "함 보드");
-    // h2의 보드가 h1 보드의 자손이면 h1을 h2에 넣는 것은 사이클이다.
-    await useStorage.getState().saveBoard({ id: r2, parentBoardId: r1 });
-    useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
+    const a = addMemo(100, 100);
     await readyCheck(p);
+    const realRemove = ws().remove;
+    useWorkspace.setState({ remove: () => {} });
     const anim = fakeAnimate();
-    const funnelEl = document.createElement("div");
-    funnelEl.setAttribute("data-card-id", h2);
-    document.body.appendChild(funnelEl);
+    const trash = document.createElement("div");
+    trash.setAttribute("data-dock-id", "trash");
+    document.body.appendChild(trash);
     try {
-      const { container } = wrap(<DraggableCard card={card(h1)} />);
-      under([funnelEl]);
-      dragBy(root(container, h1), 40, 0);
+      const { container } = wrap(<DraggableCard card={card(a)} />);
+      under([trash]);
+      dragBy(root(container, a), 40, 0);
       expect(getBoardUndoGroupState()?.depth).toBe(1);
       anim.anims.at(-1)!.onfinish!();
       await waitFor(() => getBoardUndoGroupState()?.depth === 0, "거부 commit");
-      expect(card(h1)).toBeDefined();
-      expect(note(h1)).toBeDefined();
+      expect(card(a)).toBeDefined();
+      expect(note(a)).toBeDefined();
       expectGroupClosed();
-      expect(um().undoStack.length).toBe(0);
     } finally {
       anim.restore();
+      useWorkspace.setState({ remove: realRemove });
     }
   });
 

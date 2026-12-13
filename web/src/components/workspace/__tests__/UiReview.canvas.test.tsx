@@ -39,11 +39,11 @@ it("content overview excludes frame whitespace without changing cards", () => {
   expect(useWorkspace.getState().viewport.scale).toBe(0.5);
 });
 
-it("content overview still includes folders and falls back for a frame-only board", () => {
+it("content overview still includes non-frame cards and falls back for a frame-only board", () => {
   const frame: Card = { id: "f", kind: "frame", x: 0, y: 0, width: 1200, height: 1200, content: "" };
   const fit = () => useWorkspace.getState().fitAllCards({ width: 600, height: 600, insets: { top: 0, bottom: 0, left: 0, right: 0 }, contentOnly: true });
   useWorkspace.setState({ cards: [frame] }); fit();
   expect(useWorkspace.getState().viewport.scale).toBe(0.5);
-  useWorkspace.setState({ cards: [frame, { ...text, kind: "board", width: 200, height: 200, x: 2000, boardRef: "child" }] }); fit();
+  useWorkspace.setState({ cards: [frame, { ...text, kind: "photo", width: 200, height: 200, x: 2000 }] }); fit();
   expect(useWorkspace.getState().viewport).toEqual({ x: -1800, y: 100, scale: 1 });
 });

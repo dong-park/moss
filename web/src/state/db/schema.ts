@@ -4,6 +4,8 @@ import { blocksToMarkdown } from "../cardContent";
 import { markOpfsPurgePending } from "./opfs";
 import { encodeFrameContent } from "../frameContent";
 import type { MarkerColor, MarkerWidth } from "../marker/tokens";
+import { planFolderMigration, trashBoardCardIds } from "../folderMigration";
+import { SYSTEM_BOARD_ID, normalizeBoardId } from "../boardIds";
 
 /**
  * 카드 종류. spec FEAT-storage §5 정의.
@@ -24,7 +26,8 @@ export type NoteKind =
   | "audio"
   | "file"
   | "code"
-  // FEAT-subcanvas: "함" 카드 — content에 {boardRef}를 담아 서브 보드(캔버스)를 가리킨다.
+  // 옛 파일함 카드. finder-folders N2 마이그레이션이 지운다. 옛 백업·옛 행을 읽을 때만 만난다
+  // — 캔버스에는 싣지 않는다(workspace.isLegacyBoardNote).
   | "board"
   // FEAT-sticky-redesign: 메모판 틀. content = JSON.stringify({name}). width/height 필수, rotation 0.
   | "frame"
@@ -127,17 +130,22 @@ export function makeFrameNote(
   };
 }
 
+/**
+ * finder-folders N9: 옛 보드 행. 캔버스 밑 캔버스의 부모(parentBoardId)가 있던 때의 모양이다.
+ * N2 마이그레이션(Dexie v9)과 옛 백업 불러오기만 읽는다. 지금 Board 에는 이 칸이 없다.
+ */
+export type LegacyBoard = Board & { parentBoardId?: string | null };
+
 export interface Board {
   id: string;
   name: string;
   isSystem: boolean;
   templateId?: string;
   /**
-   * FEAT-subcanvas: 이 보드가 다른 보드 안의 "함"에 연결된 서브 캔버스이면
-   * 부모 보드 id. 루트/시스템 보드는 null|undefined. parentBoardId 체인으로
-   * 브레드크럼·사이클 검사를 수행한다.
+   * finder-folders N1: 이 캔버스가 든 폴더 id. 없거나 null이면 root다.
+   * 기본 캔버스(SYSTEM_BOARD_ID)는 늘 root다 — 옮기기 API가 거부한다.
    */
-  parentBoardId?: string | null;
+  folderId?: string | null;
   /**
    * FEAT-collab-auth n9: `/me/boards`가 이 기기에 열어 준 공유 보드(편집자·다른 기기).
    * true 면 이 기기에 원본이 없고 서버에서 사라지면 로컬 사본을 지운다. 비인덱스 optional.
@@ -148,9 +156,46 @@ export interface Board {
    * 없거나 모르는 값이면 유리로 읽는다(`wallMaterialFor`). 비인덱스 optional이라 Dexie 버전은 그대로.
    */
   wallMaterial?: string;
+  /**
+   * moss/130: 마지막으로 서버와 맞춘 이름. 로컬 이름과 다르면 이 기기에서 바꾼 것이라 서버에 올리고,
+   * 같은데 서버 이름이 다르면 다른 멤버가 바꾼 것이라 따른다. 비인덱스 optional.
+   */
+  serverName?: string;
   createdAt: number;
   updatedAt: number;
   lastOpenedAt: number;
+}
+
+/**
+ * finder-folders N1 (B안): Finder 폴더. 보드와 따로인 목록이다. 폴더는 폴더와 캔버스만 담는다.
+ * parentFolderId가 null이면 root 바로 아래다. 사이클은 workspace 옮기기 API가 막는다.
+ */
+export interface Folder {
+  id: string;
+  name: string;
+  parentFolderId: string | null;
+  /** 공유받은 폴더의 원격 사본(N5). 서버에서 사라지면 로컬 사본을 지운다. */
+  remote?: boolean;
+  /**
+   * finder-folders N5: 서버 공유 폴더 줄에 있는 폴더면 마지막으로 받은 공유 정보. 비인덱스 optional.
+   * 공유 폴더 안에 새로 만들어 아직 서버에 없는 폴더는 없다 — 다음 동기화가 올린다.
+   */
+  share?: FolderShare;
+  /** moss/130: 마지막으로 서버와 맞춘 이름. Board.serverName 과 같은 규칙이다. 비인덱스 optional. */
+  serverName?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** finder-folders N5: 폴더의 서버 공유 정보 (`/me/folders` 한 줄). */
+export interface FolderShare {
+  role: "owner" | "editor";
+  /** 공유 꼭대기를 연 사람. Finder 가 공유받은 항목 옆에 쓴다(N6). */
+  ownerName: string;
+  /** 이 정보를 받은 계정. 다른 계정의 기록은 이 계정의 서버 목록으로 지우지 않는다. */
+  userId: string;
+  /** 공유 꼭대기(서버 parentId 가 null)면 true. 내 root 트리 어디에 있든 서버는 모른다. */
+  top: boolean;
 }
 
 /** FEAT-connectors: 선이 카드의 어느 변에 붙는가. */
@@ -271,6 +316,16 @@ export interface Settings {
    * 복원으로 보드가 돌아오면 목록에서 뺀다. optional — 없으면 판정에 영향 없다.
    */
   deletedBoardIds?: string[];
+  /**
+   * finder-folders N2: 파일함 카드를 Y.Doc 에서도 지워야 하는 보드 id. Dexie v9 업그레이드가
+   * 미러에서 카드를 지우며 채우고, 부팅 이전(`cleanupBoardCardDocs`)이 문서를 고친 뒤 뺀다.
+   */
+  folderDocCleanup?: string[];
+  /**
+   * finder-folders N2: v9 가 미러에서 지운 파일함 카드 id. 다른 캔버스 문서에 사는, 그 카드를 가리키는
+   * 연결선을 지우는 데 쓴다. 문서 정리가 다 끝나면 비운다.
+   */
+  folderRemovedNoteIds?: string[];
 }
 
 /**
@@ -310,6 +365,8 @@ export class MossDB extends Dexie {
   trashConnections!: Table<Connection, string>;
   /** remote-mcp n1: 이 기기에서 계정별로 지운 서버 저장 보드. */
   serverDeletes!: Table<ServerDeleteMark, [string, string]>;
+  /** finder-folders N1: Finder 폴더 목록. */
+  folders!: Table<Folder, string>;
 
   constructor(name = "moss") {
     super(name);
@@ -390,10 +447,107 @@ export class MossDB extends Dexie {
     // 기존 테이블·데이터는 그대로 둔다. settings.pendingServerDeletes는 이 브랜치에서만 있었고
     // 배포되지 않아 옮기지 않는다. v7은 되돌릴 수 없는 마이그레이션이다 — 한 번 올린 브라우저는
     // v6 코드로 DB를 열지 못한다.
-    this.version(7).stores({
+    const storesV7 = {
       ...storesV6,
       serverDeletes: "[userId+boardId], userId, boardId",
+    };
+    this.version(7).stores(storesV7);
+    // v8 (finder-folders N1): folders 테이블과 boards.folderId 인덱스. 기존 보드는 folderId가
+    // 없어 root에 있다. parentBoardId 인덱스는 N2 마이그레이션이 쓰므로 남긴다. 데이터 변환 없음.
+    this.version(8).stores({
+      ...storesV7,
+      boards: "id, isSystem, lastOpenedAt, parentBoardId, folderId",
+      folders: "id, parentFolderId, updatedAt",
     });
+    // v9 (finder-folders N2): 캔버스 밑 캔버스(parentBoardId)를 폴더로 바꾸고 파일함 카드와 그 카드에
+    // 붙은 연결선을 지운다(state/folderMigration). 인덱스는 v8 그대로다. 미러 밖 원본(Y.Doc)의
+    // 파일함 카드는 upgrade 안에서 못 지우므로 settings.folderDocCleanup 에 보드 id 를 남긴다.
+    this.version(9)
+      .stores({
+        ...storesV7,
+        boards: "id, isSystem, lastOpenedAt, parentBoardId, folderId",
+        folders: "id, parentFolderId, updatedAt",
+      })
+      .upgrade(async (tx) => {
+        const boardsT = tx.table<LegacyBoard, string>("boards");
+        const foldersT = tx.table<Folder, string>("folders");
+        const notesT = tx.table<Note, string>("notes");
+        const connsT = tx.table<Connection, string>("connections");
+        const trashT = tx.table<TrashEntry, string>("trash");
+        const trashConnsT = tx.table<Connection, string>("trashConnections");
+        const settingsT = tx.table<Settings, "singleton">("settings");
+
+        const boards = await boardsT.toArray();
+        const boardNotes = await notesT.where("kind").equals("board").toArray();
+        const removedIds = boardNotes.map((n) => n.id);
+        const touching =
+          removedIds.length > 0
+            ? [
+                ...(await connsT.where("sourceNoteId").anyOf(removedIds).toArray()),
+                ...(await connsT.where("targetNoteId").anyOf(removedIds).toArray()),
+              ]
+            : [];
+        const plan = planFolderMigration({
+          boards,
+          folders: await foldersT.toArray(),
+          notes: boardNotes,
+          connections: touching,
+        });
+        if (plan.newFolders.length > 0) await foldersT.bulkPut(plan.newFolders);
+        if (plan.changedBoards.length > 0) await boardsT.bulkPut(plan.changedBoards);
+        if (plan.removedNoteIds.length > 0) {
+          await notesT.bulkDelete(plan.removedNoteIds);
+          await tx.table("embeddings").bulkDelete(plan.removedNoteIds);
+        }
+        if (plan.removedConnectionIds.length > 0) await connsT.bulkDelete(plan.removedConnectionIds);
+
+        const trashed = trashBoardCardIds(await trashT.toArray(), await trashConnsT.toArray());
+        if (trashed.trashIds.length > 0) await trashT.bulkDelete(trashed.trashIds);
+        if (trashed.trashConnectionIds.length > 0) {
+          await trashConnsT.bulkDelete(trashed.trashConnectionIds);
+        }
+
+        // 파일함 카드가 살던 문서: 미러에 카드가 있던 보드 + 하위 캔버스를 품었던 보드 + 기본 캔버스.
+        const docs = new Set<string>([SYSTEM_BOARD_ID]);
+        for (const n of boardNotes) docs.add(normalizeBoardId(n.boardId));
+        // 연결선은 시작 메모의 문서에 산다 — 파일함 카드를 가리키는 선의 문서도 정리한다.
+        const sourceIds = [...new Set(touching.map((c) => c.sourceNoteId))];
+        for (const n of await notesT.bulkGet(sourceIds)) {
+          if (n) docs.add(normalizeBoardId(n.boardId));
+        }
+        for (const b of boards) {
+          const p = b.parentBoardId;
+          if (p && p !== "system") docs.add(p);
+        }
+        const existing = await settingsT.get("singleton");
+        // 설정 행도 파일함도 없던 빈 DB 면 설정 행을 만들지 않는다(첫 실행 판정을 건드리지 않게).
+        if (!existing && docs.size === 1) return;
+        const current = existing ?? { ...DEFAULT_SETTINGS };
+        await settingsT.put({
+          ...current,
+          id: "singleton",
+          folderDocCleanup: [...new Set([...(current.folderDocCleanup ?? []), ...docs])],
+          folderRemovedNoteIds: [
+            ...new Set([...(current.folderRemovedNoteIds ?? []), ...plan.removedNoteIds]),
+          ],
+        });
+      });
+    // v10 (finder-folders N9): 캔버스 밑 캔버스가 없어졌다. boards.parentBoardId 인덱스를 빼고
+    // 행에 남은 빈 parentBoardId 칸(null)도 지운다. 부모가 있던 행은 v9 가 이미 폴더로 바꿨다.
+    this.version(10)
+      .stores({
+        ...storesV7,
+        boards: "id, isSystem, lastOpenedAt, folderId",
+        folders: "id, parentFolderId, updatedAt",
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table<LegacyBoard, string>("boards")
+          .toCollection()
+          .modify((b) => {
+            if ("parentBoardId" in b) delete b.parentBoardId;
+          });
+      });
   }
 }
 

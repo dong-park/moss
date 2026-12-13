@@ -90,12 +90,12 @@ describe("clientToWorld", () => {
 });
 
 describe("CONNECTABLE_KINDS", () => {
-  it("메모·함·텍스트·사진이 연결 대상(spec 020), 판은 아니다", () => {
-    expect(CONNECTABLE_KINDS).toEqual(["text", "board", "textbox", "photo"]);
+  it("메모·텍스트·사진이 연결 대상(spec 020), 판과 옛 파일함은 아니다", () => {
+    expect(CONNECTABLE_KINDS).toEqual(["text", "textbox", "photo"]);
     expect(isConnectableCard({ kind: "photo" } as never)).toBe(true);
     expect(isConnectableCard({ kind: "textbox" } as never)).toBe(true);
     expect(isConnectableCard({ kind: "text" } as never)).toBe(true);
-    expect(isConnectableCard({ kind: "board" } as never)).toBe(true);
+    expect(isConnectableCard({ kind: "board" } as never)).toBe(false);
     expect(isConnectableCard({ kind: "frame" } as never)).toBe(false);
   });
 });

@@ -215,10 +215,7 @@ describe("n23 작업 3 — MCP 브리지가 Y.Doc에 쓴다", () => {
 describe("n23 작업 6(a) — 크로스보드 이동은 원본 Y.Doc에서 읽는다", () => {
   it("Dexie 미러가 낡아도 문서의 최신 값이 대상 보드로 옮겨진다", async () => {
     await boot();
-    // 대상 보드를 먼저 만들고 시스템으로 돌아온다 — 이동 중 원본 문서가 재개방되지 않게.
-    const targetBoard = await useWorkspace.getState().createBoard("대상");
-    await useWorkspace.getState().setCurrentBoard(SYSTEM_BOARD_ID);
-
+    // finder-folders N9: 남은 크로스보드 이동은 「새 캔버스로 올리기」다(옛 moveCardToBoard 자리).
     const id = useWorkspace.getState().addCardAt("text", 1, 1);
     const systemDoc = getActiveBoardDoc()!.doc;
     // 문서에만 최신 값, Dexie 미러에는 낡은 값 — 어느 쪽을 읽는지로 판정한다.
@@ -238,7 +235,7 @@ describe("n23 작업 6(a) — 크로스보드 이동은 원본 Y.Doc에서 읽�
       lastVisitedAt: 1,
     });
 
-    await useWorkspace.getState().moveCardToBoard(id, targetBoard);
+    const targetBoard = await useWorkspace.getState().promoteCardToNewBoard(id, "대상");
 
     const handle = getOrOpenBoardDoc(targetBoard);
     await handle.whenLoaded;
@@ -481,22 +478,32 @@ describe("n23 P1-5 — 브리지는 read-back 없이 정규화된 Note를 문서
 describe("n23 P1-8 — 대상 문서 로드 성공 뒤에야 원본에서 지운다", () => {
   it("대상 문서 열기가 실패하면 원본 메모를 지우지 않는다", async () => {
     await boot();
-    const target = await useWorkspace.getState().createBoard("대상");
-    await useWorkspace.getState().setCurrentBoard(SYSTEM_BOARD_ID);
     const cardId = useWorkspace.getState().addCardAt("text", 1, 1);
     useWorkspace.getState().setContent(cardId, "지켜야 함");
     const { flushAll } = await import("@/state/cardPersist");
     await flushAll();
 
-    const targetHandle = getOrOpenBoardDoc(target);
-    await targetHandle.whenLoaded;
-    const failing = Promise.reject(new Error("대상 열기 실패"));
-    void failing.catch(() => {}); // 즉시 핸들 부착 — await 전 unhandled 방지
-    (targetHandle as { whenLoaded: Promise<void> }).whenLoaded = failing;
-
-    await expect(
-      useWorkspace.getState().moveCardToBoard(cardId, target),
-    ).rejects.toThrow("대상 열기 실패");
+    // 새 캔버스 행이 생기는 순간 그 문서 핸들의 로드를 실패로 바꾼다.
+    const storage = useStorage.getState();
+    const realSave = storage.saveBoard;
+    useStorage.setState({
+      saveBoard: async (patch) => {
+        const saved = await realSave(patch);
+        const handle = getOrOpenBoardDoc(patch.id);
+        await handle.whenLoaded;
+        const failing = Promise.reject(new Error("대상 열기 실패"));
+        void failing.catch(() => {}); // 즉시 핸들 부착 — await 전 unhandled 방지
+        (handle as { whenLoaded: Promise<void> }).whenLoaded = failing;
+        return saved;
+      },
+    });
+    try {
+      await expect(
+        useWorkspace.getState().promoteCardToNewBoard(cardId, "대상"),
+      ).rejects.toThrow("대상 열기 실패");
+    } finally {
+      useStorage.setState({ saveBoard: realSave });
+    }
 
     const systemDoc = getOrOpenBoardDoc(null);
     await systemDoc.whenLoaded;
@@ -568,8 +575,6 @@ describe("n23 재심사 2R-2 — 문서 쓰기 경로가 공유 스냅샷을 갱
 describe("n23 재심사 2R-3 — 소스 문서 로드 실패 핸들을 버린다", () => {
   it("소스 whenLoaded 실패 시 캐시에서 버리고 실패시킨다", async () => {
     await boot();
-    const target = await useWorkspace.getState().createBoard("대상");
-    await useWorkspace.getState().setCurrentBoard(SYSTEM_BOARD_ID);
     const id = useWorkspace.getState().addCardAt("text", 1, 1);
     const { flushAll } = await import("@/state/cardPersist");
     await flushAll();
@@ -581,7 +586,7 @@ describe("n23 재심사 2R-3 — 소스 문서 로드 실패 핸들을 버린다
     (systemHandle as { whenLoaded: Promise<void> }).whenLoaded = failing;
 
     await expect(
-      useWorkspace.getState().moveCardToBoard(id, target),
+      useWorkspace.getState().promoteCardToNewBoard(id, "대상"),
     ).rejects.toThrow("소스 열기 실패");
 
     // 실패한 핸들은 캐시에서 사라져 재시도가 새 핸들을 연다.

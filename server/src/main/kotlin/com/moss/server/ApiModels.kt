@@ -2,6 +2,7 @@ package com.moss.server
 
 import com.moss.server.boards.FileRow
 import com.moss.server.boards.MemberBoard
+import com.moss.server.boards.MemberFolder
 import com.moss.server.boards.MemberUser
 import com.moss.server.boards.UserRow
 import kotlinx.serialization.Serializable
@@ -22,8 +23,20 @@ data class BoardDto(
     val name: String,
     val role: String,
     val ownerName: String,
-    /** 공유 보드 안 파일함이면 부모 보드 id, 공유 루트면 null. */
+    /** 공유 폴더 안 캔버스면 그 폴더 id, 따로 공유한 캔버스면 null. */
+    val folderId: String? = null,
+    val kind: String = "board",
+)
+
+/** GET /me/folders, 폴더 공유·옮기기 응답. 공유 폴더의 꼭대기면 parentId 가 null 이다. */
+@Serializable
+data class FolderDto(
+    val id: String,
+    val name: String,
+    val role: String,
+    val ownerName: String,
     val parentId: String? = null,
+    val kind: String = "folder",
 )
 
 @Serializable
@@ -84,8 +97,16 @@ data class PasswordResetRequestBody(val email: String)
 @Serializable
 data class PasswordResetConfirmRequest(val token: String, val password: String)
 
+/**
+ * 보드 공유. [folderId]가 있으면 그 공유 폴더 안에 넣거나 옮긴다. 멤버 행은 만들지 않는다.
+ * [parentId](옛 파일함 공유)는 받지 않는다. 폴더 공유가 대신한다.
+ */
 @Serializable
-data class ShareRequest(val name: String, val parentId: String? = null)
+data class ShareRequest(val name: String, val folderId: String? = null, val parentId: String? = null)
+
+/** 폴더 공유. [parentId]가 있으면 그 공유 폴더 안에 넣거나 옮긴다. 없으면 공유 꼭대기로 연다. */
+@Serializable
+data class FolderShareRequest(val name: String, val parentId: String? = null)
 
 @Serializable
 data class AcceptInviteRequest(val token: String)
@@ -94,11 +115,13 @@ data class AcceptInviteRequest(val token: String)
 data class InvitePreviewRequest(val token: String)
 
 @Serializable
-data class InvitePreviewResponse(val boardName: String, val ownerName: String)
+data class InvitePreviewResponse(val boardName: String, val ownerName: String, val kind: String = "board")
 
 fun UserRow.toDto() = UserDto(id.toString(), name, avatar)
 
-fun MemberBoard.toDto() = BoardDto(id, name, role, ownerName, parentId)
+fun MemberBoard.toDto() = BoardDto(id, name, role, ownerName, folderId)
+
+fun MemberFolder.toDto() = FolderDto(id, name, role, ownerName, parentId)
 
 fun MemberUser.toDto() = MemberDto(id.toString(), name, avatar, role)
 

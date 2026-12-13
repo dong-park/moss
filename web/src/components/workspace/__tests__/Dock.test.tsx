@@ -6,6 +6,7 @@ import { __resetBoardDocsForTest, useWorkspace } from "@/state/workspace";
 import { useStorage } from "@/state/storage";
 import { MobileCardActions } from "../MobileCardActions";
 import { useMobileCanvas } from "../mobileCanvas";
+import { useFinder } from "@/components/finder/finderStore";
 import { getDB, resetDB } from "@/state/db/schema";
 import { connectionMirrorSettled, flushAll, isPersistInFlight, persistSettled } from "@/state/cardPersist";
 
@@ -120,6 +121,7 @@ async function resetDockDatabase() {
 
 afterEach(async () => {
   cleanup();
+  useFinder.setState({ open: false, position: null });
   useMobileCanvas.getState().close();
   vi.restoreAllMocks();
   await resetDockDatabase();
@@ -194,7 +196,7 @@ describe("AC-1: 독 버튼 (펜·시그널스 임시 숨김 + 휴지통)", () =>
       "사진",
       "텍스트",
       "인덱스",
-      "파일함",
+      "폴더",
       "휴지통",
     ]);
     expect(toolbar.querySelectorAll(":scope > [aria-hidden]")).toHaveLength(0);
@@ -370,7 +372,7 @@ describe("moss/110: 도크 이름표에 글자 키가 보인다", () => {
       ["텍스트", "T"],
       ["메모판", "F"],
       ["인덱스", "I"],
-      ["파일함", "B"],
+      ["폴더", "B"],
       ["휴지통", null],
     ];
     for (const [name, key] of expected) {
@@ -473,7 +475,7 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     expect(JSON.parse(frame!.content).name).toBe("새 메모판");
   });
 
-  it("파일함 아이콘을 끌어 놓으면 함 카드와 빈 하위 캔버스가 생긴다", async () => {
+  it("finder-folders N6: 폴더 아이콘은 끌어도 카드를 만들지 않고, 누르면 Finder 창을 열고 닫는다", async () => {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
     mountCanvasStub();
@@ -481,18 +483,36 @@ describe("AC-3: 독에서 끌어 만들기", () => {
       document.querySelector("[data-canvas-root]"),
     );
     renderDock();
-    const boardBtn = screen.getByLabelText("파일함");
+    const folderBtn = screen.getByLabelText("폴더");
+    const cardsBefore = useWorkspace.getState().cards.length;
 
-    fireEvent.mouseDown(boardBtn, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.mouseDown(folderBtn, { clientX: 100, clientY: 700, button: 0 });
     fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
+    expect(useWorkspace.getState().dockDrag).toBeNull();
     fireEvent.mouseUp(document, { clientX: 300, clientY: 400 });
     await new Promise((r) => setTimeout(r, 10));
+    expect(useWorkspace.getState().cards).toHaveLength(cardsBefore);
 
-    const board = useWorkspace
-      .getState()
-      .cards.find((c) => c.kind === "board");
-    expect(board).toBeDefined();
-    expect(board!.boardRef).toBeTruthy();
+    fireEvent.click(folderBtn);
+    expect(useFinder.getState().open).toBe(true);
+    await waitFor(() => expect(folderBtn.getAttribute("aria-pressed")).toBe("true"));
+    fireEvent.click(folderBtn);
+    expect(useFinder.getState().open).toBe(false);
+  });
+
+  it("finder-folders N6: 모바일 더보기의 폴더도 Finder 창을 연다", async () => {
+    const originalWidth = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      renderDock();
+      const cardsBefore = useWorkspace.getState().cards.length;
+      fireEvent.keyDown(screen.getByRole("button", { name: "더 보기" }), { key: "ArrowDown" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "폴더" }));
+      expect(useFinder.getState().open).toBe(true);
+      expect(useWorkspace.getState().cards).toHaveLength(cardsBefore);
+    } finally {
+      window.innerWidth = originalWidth;
+    }
   });
 
   it("독 위에서 놓으면 아무것도 생기지 않는다", async () => {
@@ -634,7 +654,7 @@ describe("compact dock", () => {
     const more = screen.getByRole("button", { name: "더 보기" });
     fireEvent.keyDown(more, { key: "ArrowDown" });
     const link = await screen.findByRole("menuitem", { name: "링크" });
-    expect(screen.getAllByRole("menuitem").map(b => b.getAttribute("aria-label"))).toEqual(["메모판", "링크", "텍스트", "파일함"]);
+    expect(screen.getAllByRole("menuitem").map(b => b.getAttribute("aria-label"))).toEqual(["메모판", "링크", "텍스트", "폴더"]);
     expect(link.textContent).toContain("주소와 페이지 미리보기");
     fireEvent.click(link);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -651,7 +671,7 @@ describe("compact dock", () => {
     expect(useWorkspace.getState().cards).toHaveLength(1);
   });
 
-  it.each([["메모판", "frame"], ["텍스트", "textbox"], ["파일함", "board"]])("More creates %s", async (label, kind) => {
+  it.each([["메모판", "frame"], ["텍스트", "textbox"]])("More creates %s", async (label, kind) => {
     window.innerWidth = 390;
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();

@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import styles from "./memoTable.module.css";
 import { useT } from "@/i18n/Provider";
-import { systemBoardName } from "@/state/systemBoardName";
+import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import {
   useMemoTable,
   frameNameMap,
@@ -25,13 +25,12 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
   const setSort = useMemoTable((s) => s.setSort);
   const notes = useMemoTable((s) => s.notes);
   const boards = useMemoTable((s) => s.boards);
+  const accountName = useAccountName();
   const boardFilter = useMemoTable((s) => s.boardFilter);
-  const includeSubboards = useMemoTable((s) => s.includeSubboards);
   const frameFilter = useMemoTable((s) => s.frameFilter);
   const hasAttachment = useMemoTable((s) => s.hasAttachment);
   const query = useMemoTable((s) => s.query);
   const setBoardFilter = useMemoTable((s) => s.setBoardFilter);
-  const setIncludeSubboards = useMemoTable((s) => s.setIncludeSubboards);
   const setFrameFilter = useMemoTable((s) => s.setFrameFilter);
   const setHasAttachment = useMemoTable((s) => s.setHasAttachment);
   const setQuery = useMemoTable((s) => s.setQuery);
@@ -46,7 +45,7 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
   }, [notes]);
 
   const boardOptions = [
-    { key: SYSTEM_BOARD_KEY, label: systemBoardName(boards, t) },
+    { key: SYSTEM_BOARD_KEY, label: systemBoardName(boards, t, accountName) },
     // 시스템 보드는 UUID 행으로 boards에도 있다 — 위 고정 항목과 겹치지 않게 뺀다.
     ...boards.filter((b) => b.id !== SYSTEM_BOARD_KEY).map((b) => ({
       key: b.id,
@@ -64,7 +63,6 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
       setBoardFilter(next.length ? next : "all");
     } });
   }
-  if (!includeSubboards && selectedBoards) chips.push({ key: "subboards", label: t("reviewTable.subboardsOff"), remove: () => setIncludeSubboards(true) });
   for (const id of frameFilter ?? []) chips.push({ key: `frame-${id}`, label: t("reviewTable.frameChip", { name: frames.find(f => f.id === id)?.name ?? t("workspace.table.filter.frame") }), remove: () => {
     const next = (frameFilter ?? []).filter(key => key !== id);
     setFrameFilter(next.length ? next : null);
@@ -134,15 +132,6 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
               </label>
             ))}
           </div>
-          <div className="my-1 h-px bg-border" />
-          <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs text-text hover:bg-panel">
-            <input
-              type="checkbox"
-              checked={includeSubboards}
-              onChange={(e) => setIncludeSubboards(e.target.checked)}
-            />
-            {t("workspace.table.filter.includeSubboards")}
-          </label>
         </div>
       </details>
 

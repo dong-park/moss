@@ -47,8 +47,8 @@ beforeEach(() => {
 function textCard(over: Partial<Card> = {}): Card {
   return { id: "t1", kind: "text", x: 10, y: 20, width: 300, content: "안녕", ...over };
 }
-function boardCard(over: Partial<Card> = {}): Card {
-  return { id: "n1", kind: "board", x: 0, y: 0, width: 300, content: "", ...over };
+function textboxCard(over: Partial<Card> = {}): Card {
+  return { id: "n1", kind: "textbox", x: 0, y: 0, width: 300, content: "글", ...over };
 }
 
 describe("DraggableCard · 손에 든 도구", () => {
@@ -125,7 +125,7 @@ describe("DraggableCard · 손에 든 도구", () => {
 
   it("옛 펜 affordance가 없다 — 그릴 수 있음 하이라이트도 not-allowed 커서도 없다", () => {
     const m = textCard();
-    const b = boardCard();
+    const b = textboxCard();
     useWorkspace.setState({ cards: [m, b], heldTool: { kind: "marker", color: "red" } });
     const { container } = wrap(
       <>

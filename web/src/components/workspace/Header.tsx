@@ -3,7 +3,7 @@
 import { useT } from "@/i18n/Provider";
 import { useWorkspace } from "@/state/workspace";
 import { ShareControl } from "@/components/share/ShareControl";
-import { BoardPicker } from "./BoardPicker";
+import { CanvasTabs } from "./CanvasTabs";
 
 export function Header() {
   const t = useT();
@@ -13,13 +13,13 @@ export function Header() {
 
   return (
     <header className="flex items-center justify-between border-b border-border bg-bg px-5">
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         <span className="text-base font-semibold tracking-tight text-text">
           moss<span className="text-accent-lime">.</span>
         </span>
         <span className="text-text-soft">·</span>
 
-        <BoardPicker />
+        <CanvasTabs />
       </div>
 
       <div className="flex items-center gap-2 text-base text-text-muted">

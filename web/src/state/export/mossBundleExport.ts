@@ -53,6 +53,7 @@ export async function serializeMossBundle(
   zip.file("manifest.json", JSON.stringify(payload.manifest, null, 2));
   zip.file("notes.json", JSON.stringify(payload.notes));
   zip.file("boards.json", JSON.stringify(payload.boards));
+  if (payload.folders) zip.file("folders.json", JSON.stringify(payload.folders));
   zip.file("connections.json", JSON.stringify(payload.connections));
   zip.file(
     "embeddings.json",

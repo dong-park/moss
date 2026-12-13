@@ -8,6 +8,7 @@ import com.moss.server.auth.installAuthRateLimits
 import com.moss.server.boards.BoardRepository
 import com.moss.server.boards.SignupPolicy
 import com.moss.server.boards.boardRoutes
+import com.moss.server.boards.folderRoutes
 import com.moss.server.boards.mcpFileRoutes
 import com.moss.server.oauth.oauthRoutes
 import io.ktor.http.HttpStatusCode
@@ -120,6 +121,7 @@ fun Application.mossModule(
         deploymentRoutes(dataSource, config.syncInternalSecret)
         authRoutes(server)
         boardRoutes(server)
+        folderRoutes(server)
         mcpFileRoutes(server)
         oauthRoutes(server)
     }

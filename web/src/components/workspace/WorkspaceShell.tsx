@@ -1,13 +1,18 @@
 "use client";
 
+import { FinderWindow } from "@/components/finder/FinderWindow";
+import { takeFinderOpenRequest, useFinder } from "@/components/finder/finderStore";
+import { FolderUndoToast } from "@/components/finder/FolderUndoToast";
+import { MobileFinderButton } from "@/components/finder/MobileFinderButton";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { SaveFeedback } from "./SaveFeedback";
+import { useCompactControls } from "./useCompactControls";
 import { Canvas } from "@/components/workspace/Canvas";
 import { MemoTable } from "@/components/workspace/table/MemoTable";
 import { ViewToggle } from "@/components/workspace/table/ViewToggle";
-import { Breadcrumb } from "@/components/workspace/Breadcrumb";
-import { SubcanvasUndoToast } from "@/components/workspace/SubcanvasUndoToast";
+import { CanvasTabs } from "@/components/workspace/CanvasTabs";
+import { loadTabs } from "@/state/canvasTabs";
 import { MemoExpandDialog } from "@/components/workspace/cards/MemoExpandDialog";
 import { MemberDeleteConfirmDialog } from "@/components/workspace/MemberDeleteConfirmDialog";
 import { Dock } from "@/components/workspace/Dock";
@@ -140,7 +145,9 @@ export function RootBoardRedirect() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (!bootstrapComplete || migrationPending) return;
-    const last = boards[0];
+    // finder-folders N7: 이 기기에서 마지막으로 고른 탭이 있으면 그 캔버스, 없으면 마지막으로 연 보드.
+    const savedTab = loadTabs().active;
+    const last = boards.find((b) => b.id === savedTab) ?? boards[0];
     if (!last) return;
     const target = buildBoardUrl(
       last.id,
@@ -198,6 +205,8 @@ export function WorkspaceShell() {
   const bootstrapFailed = useWorkspace((s) => s.bootstrapFailed);
   // spec/simple-mode: 간편모드면 화면 고정 UI(도구 줄·경로·독)를 그리지 않는다.
   const simpleMode = useWorkspace((s) => s.simpleMode);
+  // moss/140: 탭 줄(데스크톱·모바일)과 Finder(창·화면 전체)가 같은 좁은 화면 판정을 쓴다.
+  const compactControls = useCompactControls();
   // macOS 데스크톱 오버레이 모드(?desktop=1): 캔버스 투명 + 간편모드 유지 + 구석 버튼 숨김.
   const desktopMode = useWorkspace((s) => s.desktopMode);
   const currentBoardId = useWorkspace((s) => s.currentBoardId);
@@ -217,6 +226,12 @@ export function WorkspaceShell() {
     }
     const params = new URLSearchParams(window.location.search);
     if (params.get("simple") === "1") useWorkspace.getState().setSimpleMode(true);
+  }, []);
+
+  // N11: 폴더 초대를 수락하고 왔으면 Finder 를 그 폴더에서 연다.
+  useEffect(() => {
+    const folderId = takeFinderOpenRequest();
+    if (folderId) useFinder.getState().openFinderAt(folderId);
   }, []);
 
   // `desktopMode` 상태를 `html[data-desktop="1"]` 속성과 동기화한다.
@@ -298,10 +313,28 @@ export function WorkspaceShell() {
             <UploadChoiceDialog />
             {isCanvas && (
               <>
-                {/* FEAT-subcanvas: 서브 캔버스 경로 — 캔버스 좌상단 고정 오버레이(중첩 시에만 렌더). */}
-                {!simpleMode && (
-                  <div data-workspace-editor-header className="fixed top-16 left-3 max-w-[calc(100vw-24px)] sm:top-3 sm:max-w-[calc(100vw-300px)] z-[var(--z-panel)]">
-                    <Breadcrumb />
+                {/* finder-folders N7: 캔버스 탭 줄 — 좌상단 고정. 좁은 화면 탭 줄은 아래(N10).
+                    moss/140: 좁은 화면 판정은 Finder 와 같은 useCompactControls 하나다(640~767px 겹침). */}
+                {!simpleMode && !compactControls && (
+                  <div
+                    data-workspace-editor-header
+                    data-testid="canvas-tabs"
+                    className="fixed top-3 left-3 z-[var(--z-panel)] flex max-w-[calc(100vw-360px)]"
+                  >
+                    <CanvasTabs activeBoardId={boardId} />
+                  </div>
+                )}
+                {/* finder-folders N10: 좁은 화면의 탭 줄 — 위 막대 아래 한 줄, 가로로 밀어 넘긴다. 앞의 폴더 단추가 Finder 를 연다. */}
+                {!simpleMode && compactControls && (
+                  <div
+                    data-workspace-editor-header
+                    data-testid="canvas-tabs-mobile"
+                    className="fixed top-[60px] right-3 left-3 z-[var(--z-panel)] flex items-center gap-1"
+                  >
+                    <MobileFinderButton />
+                    <div className="min-w-0 flex-1 touch-pan-x">
+                      <CanvasTabs activeBoardId={boardId} touch />
+                    </div>
                   </div>
                 )}
                 {!simpleMode && (
@@ -311,6 +344,8 @@ export function WorkspaceShell() {
                   />
                 )}
                 <DockDragPreview />
+                {/* finder-folders N6: 도크 폴더 도구·B 키가 여는 Finder 창. */}
+                <FinderWindow />
                 {!desktopMode && <SimpleModeToggle />}
                 <ShortcutsBinder />
               </>
@@ -319,8 +354,7 @@ export function WorkspaceShell() {
             <SignalsPanel open={signalsOpen} onClose={() => setSignalsOpen(false)} />
             <MemoExpandDialog />
             <MemberDeleteConfirmDialog />
-            {/* FEAT-subcanvas: 함 삭제 5초 undo 토스트 (position: fixed bottom-center). */}
-            <SubcanvasUndoToast />
+            <FolderUndoToast />
             <ExportModal />
             <ImportDialog />
             <DesktopSettingsControl />

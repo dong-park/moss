@@ -9,13 +9,10 @@ import { animate } from "motion/react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import {
   useWorkspace,
-  computeBreadcrumb,
-  SYSTEM_BOARD_ID,
   cardCenter,
   findOwningFrame,
   type Card,
 } from "@/state/workspace";
-import { systemBoardName } from "@/state/systemBoardName";
 import { CardContent } from "./cards/CardContent";
 import { StickyStrokeLayer, type StickyStrokeHandle } from "./StickyStrokeLayer";
 import { memoFace } from "./cards/text/face";
@@ -40,6 +37,7 @@ import { useT } from "@/i18n/Provider";
 import { nextTiltAngle } from "./dragTilt";
 import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { beginUndoGroup, endUndoGroup, type UndoGroupToken } from "@/state/ydoc/undo";
+import { canEditCanvas, notifyCanvasViewOnly } from "@/state/canvasEdit";
 
 const DRAG_THRESHOLD = 3; // px — 이 거리 넘으면 드래그로 인식
 
@@ -128,15 +126,11 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const toggleSelect = useWorkspace((s) => s.toggleSelect);
   const setEditing = useWorkspace((s) => s.setEditing);
   const setExpandedCard = useWorkspace((s) => s.setExpandedCard);
-  // FEAT-subcanvas: 함 카드 더블클릭 진입 + 드래그로 카드 넣기.
-  const enterSubcanvas = useWorkspace((s) => s.enterSubcanvas);
-  const moveCardToSubcanvas = useWorkspace((s) => s.moveCardToSubcanvas);
-  const setDropTargetFunnel = useWorkspace((s) => s.setDropTargetFunnel);
-  // FEAT-eject: 함 밖(상위/조상 보드)으로 카드를 꺼내는 역방향 — 브레드크럼 드롭 + 우클릭.
-  const moveCardToBoard = useWorkspace((s) => s.moveCardToBoard);
-  const setDropTargetCrumb = useWorkspace((s) => s.setDropTargetCrumb);
   // FEAT-trash-drag: 독의 휴지통 위로 카드를 끌어 버리기 — 드롭 하이라이트 플래그.
   const setDropTargetTrash = useWorkspace((s) => s.setDropTargetTrash);
+  // finder-folders N8: 탭이나 Finder 안 캔버스 위로 카드를 끌어 그 캔버스로 옮기기.
+  const moveCardsToCanvas = useWorkspace((s) => s.moveCardsToCanvas);
+  const setDropTargetCanvas = useWorkspace((s) => s.setDropTargetCanvas);
   // FEAT-frame-feel T2/T4: 넣기 강조 대상 판과, 흔들리는 판 — 휘발 상태.
   const setDropTargetFrame = useWorkspace((s) => s.setDropTargetFrame);
   const setWobbleFrame = useWorkspace((s) => s.setWobbleFrame);
@@ -145,8 +139,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const clearFrameBackground = useWorkspace((s) => s.clearFrameBackground);
   const frameBgInputRef = useRef<HTMLInputElement>(null);
   const setMemoColor = useWorkspace((s) => s.setMemoColor);
-  const boards = useWorkspace((s) => s.boards);
-  const currentBoardId = useWorkspace((s) => s.currentBoardId);
   // 드래그 grab/drop 손맛: 들어올린 카드에 lift 시각효과(scale/shadow/z).
   const setDragging = useWorkspace((s) => s.setDragging);
   // wall-marker n2: 마카·천을 들고 있으면 포스트잇을 끌거나 고칠 수 없다(T7).
@@ -285,16 +277,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   };
 
   /**
-   * FEAT-eject: 서브캔버스(함) 안일 때만 노출할 "상위로 내보내기" 조상 목록.
-   * computeBreadcrumb는 루트→현재 순 — 현재 보드를 뺀 조상들이 내보낼 수 있는 후보.
-   * 비어 있으면(루트/시스템 보드) 우클릭 메뉴 자체를 렌더하지 않는다.
-   */
-  const ancestors = useMemo(
-    () => computeBreadcrumb(boards, currentBoardId).slice(0, -1),
-    [boards, currentBoardId],
-  );
-
-  /**
    * card.height가 없을 때 ResizeHandles에 넘길 실측 높이.
    * useLayoutEffect로 paint 전에 동기 측정해 mount 직후 핸들 클릭 race를 방지.
    * 측정 실패(0) 대비 default 100을 두지만, 정상 흐름에선 첫 paint 전 실제 값으로 덮인다.
@@ -401,43 +383,11 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       multi: wasInMulti,
     };
 
-    // FEAT-subcanvas: 단일 카드 드래그 중 커서 아래의 함 카드(자기 제외)를 추적.
-    // elementsFromPoint는 위→아래 순서라, 끌고 있는 카드를 건너뛰고 그 아래 카드를 본다.
-    let hoveredFunnelId: string | null = null;
     // FEAT-frame-feel T2: 메모 한 장 드래그 중 놓으면 속하게 될 판 id(휘발). store 상태를
     // 매 이동 읽지 않도록 여기 로컬에 최신값을 들고 강조 함수로만 내보낸다.
     let hoveredFrameId: string | null = null;
-    const findFunnelUnder = (clientX: number, clientY: number): string | null => {
-      const els = document.elementsFromPoint(clientX, clientY);
-      for (const el of els) {
-        const host = (el as HTMLElement).closest?.(
-          "[data-card-id]",
-        ) as HTMLElement | null;
-        if (!host) continue;
-        const id = host.dataset.cardId;
-        if (!id || id === card.id) continue;
-        const target = useWorkspace.getState().cards.find((c) => c.id === id);
-        return target?.kind === "board" ? id : null;
-      }
-      return null;
-    };
-
-    // FEAT-eject: 흡수(findFunnelUnder)의 대칭 — 커서 아래 브레드크럼 조상 조각을 탐지.
-    // crumb는 world layer 밖 fixed지만 elementsFromPoint는 화면좌표라 그대로 잡힌다.
-    let hoveredCrumbId: string | null = null;
-    const findCrumbUnder = (clientX: number, clientY: number): string | null => {
-      const els = document.elementsFromPoint(clientX, clientY);
-      for (const el of els) {
-        const host = (el as HTMLElement).closest?.(
-          "[data-crumb-board-id]",
-        ) as HTMLElement | null;
-        if (host) return host.dataset.crumbBoardId ?? null;
-      }
-      return null;
-    };
-
-    // FEAT-trash-drag: 커서 아래 독 휴지통 버튼이 있는지. findCrumbUnder와 같은 모양이며
-    // 단일·다중·판 단독 세 드래그 모드 전부에서 돈다.
+    // FEAT-trash-drag: 커서 아래 독 휴지통 버튼이 있는지. 단일·다중·판 단독 세 드래그
+    // 모드 전부에서 돈다.
     let hoveredTrash = false;
     const findTrashUnder = (clientX: number, clientY: number): boolean => {
       const els = document.elementsFromPoint(clientX, clientY);
@@ -445,6 +395,25 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         if ((el as HTMLElement).closest?.('[data-dock-id="trash"]')) return true;
       }
       return false;
+    };
+
+    // finder-folders N8: 커서 아래 탭·Finder 안 캔버스(data-canvas-drop-board-id). 지금 캔버스는 뺀다.
+    // moss/140: 출발이나 도착이 보기 전용이면 강조하지 않고(hoveredCanvasId 없음) 놓을 때 안내만 한다.
+    let hoveredCanvasId: string | null = null;
+    let hoveredBlockedCanvas = false;
+    const findCanvasUnder = (clientX: number, clientY: number): { id: string; editable: boolean } | null => {
+      const els = document.elementsFromPoint(clientX, clientY);
+      for (const el of els) {
+        const host = (el as HTMLElement).closest?.(
+          "[data-canvas-drop-board-id]",
+        ) as HTMLElement | null;
+        if (!host) continue;
+        const id = host.dataset.canvasDropBoardId ?? null;
+        const from = useWorkspace.getState().currentBoardId;
+        if (!id || id === from) return null;
+        return { id, editable: canEditCanvas(from) && canEditCanvas(id) };
+      }
+      return null;
     };
 
     // FEAT-drag-tilt: 안착 중 다시 잡으면 옛 스프링을 멈추고 기울기 상태를 비운다.
@@ -700,21 +669,21 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       latestX = ev.clientX;
       const s = getScale();
       // FEAT-trash-drag: 휴지통 탐지는 세 드래그 모드 공통으로 분기 앞에서 돈다.
-      // 휴지통 위면 함·크럼 강조를 끄고 휴지통 강조만 켠다(AC-6).
+      // 휴지통 위면 판 강조를 끄고 휴지통 강조만 켠다(AC-6).
       const trash = findTrashUnder(ev.clientX, ev.clientY);
       if (trash !== hoveredTrash) {
         hoveredTrash = trash;
         setDropTargetTrash(trash);
       }
-      if (trash) {
-        if (hoveredCrumbId !== null) {
-          hoveredCrumbId = null;
-          setDropTargetCrumb(null);
-        }
-        if (hoveredFunnelId !== null) {
-          hoveredFunnelId = null;
-          setDropTargetFunnel(null);
-        }
+      // finder-folders N8: 탭·Finder 캔버스 탐지도 세 드래그 모드 공통. 휴지통이 먼저다.
+      const canvasHit = trash ? null : findCanvasUnder(ev.clientX, ev.clientY);
+      const canvasId = canvasHit?.editable ? canvasHit.id : null;
+      hoveredBlockedCanvas = canvasHit !== null && !canvasHit.editable;
+      if (canvasId !== hoveredCanvasId) {
+        hoveredCanvasId = canvasId;
+        setDropTargetCanvas(canvasId);
+      }
+      if (trash || canvasId) {
         if (hoveredFrameId !== null) {
           hoveredFrameId = null;
           setDropTargetFrame(null);
@@ -728,7 +697,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         d.lastWY = targetY;
       } else if (card.kind === "frame") {
         // FEAT-sticky-redesign: 판 단독 드래그 — 속한 메모도 같은 델타로 따라온다.
-        // 펀넬/크럼 흡수-이젝트 대상이 아니므로 그 탐지는 건너뛴다.
         const targetX = d.originX + dx / s;
         const targetY = d.originY + dy / s;
         moveFrame(card.id, targetX - d.lastWX, targetY - d.lastWY);
@@ -736,23 +704,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         d.lastWY = targetY;
       } else {
         moveCard(card.id, d.originX + dx / s, d.originY + dy / s);
-        // crumb(밖으로)와 funnel(안으로)을 동시에 추적하되, 둘 다 hover면 crumb 우선
-        // — 조각 위에서는 함 하이라이트를 끈다. 휴지통 위일 땐 둘 다 추적하지 않는다.
-        if (!trash) {
-          const crumb = findCrumbUnder(ev.clientX, ev.clientY);
-          if (crumb !== hoveredCrumbId) {
-            hoveredCrumbId = crumb;
-            setDropTargetCrumb(crumb);
-          }
-          const funnel = crumb ? null : findFunnelUnder(ev.clientX, ev.clientY);
-          if (funnel !== hoveredFunnelId) {
-            hoveredFunnelId = funnel;
-            setDropTargetFunnel(funnel);
-          }
-        }
         // FEAT-frame-feel T2(AC-3·4): 놓으면 속하게 될 판을 매 이동 계산한다(소속 판정과
-        // 같은 함수). 휴지통·브레드크럼·함 위면 강조를 끈다. D2: 메모 한 장만.
-        const overOther = trash || hoveredCrumbId !== null || hoveredFunnelId !== null;
+        // 같은 함수). 휴지통·탭·Finder 캔버스 위면 강조를 끈다. D2: 메모 한 장만.
+        const overOther = trash || canvasId !== null;
         const nextFrameId = overOther ? null : computeDropTargetFrameId(card.id);
         if (nextFrameId !== hoveredFrameId) {
           hoveredFrameId = nextFrameId;
@@ -762,8 +716,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     };
 
     /**
-     * 카드를 대상 요소 중심으로 빨아들인 뒤 commit을 실행한다 — 함 흡수·크럼 꺼내기·
-     * 휴지통 드롭이 공유하는 모션. WAAPI 미지원(jsdom 등)·요소 없음이면 모션 없이 즉시.
+     * 카드를 대상 요소 중심으로 빨아들인 뒤 commit을 실행한다 — 휴지통 드롭·캔버스 옮기기가 공유하는 모션. WAAPI 미지원(jsdom 등)·요소 없음이면 모션 없이 즉시.
      * lift 상태는 모션이 그대로 이어받고, 카드는 commit으로 언마운트되므로 여기서
      * setDragging(null)을 미리 부르지 않는다. 240ms 동안 같은 카드를 다시 잡는 경우는
      * 지원하지 않는다 — 옛 완료 콜백이 새 드래그의 lift·기울기를 푼다(FEAT-drag-tilt 이전부터).
@@ -822,26 +775,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       };
     };
 
-    // 함 위에서 놓았을 때 — 흡수 후 그 서브 캔버스로 이동.
-    const runAbsorb = (funnelId: string, group: UndoGroupToken | null) =>
-      flyInto(
-        document.querySelector<HTMLElement>(`[data-card-id="${funnelId}"]`),
-        1.08,
-        () => moveCardToSubcanvas(card.id, funnelId),
-        undefined,
-        group,
-      );
-
-    // FEAT-eject: 브레드크럼 조각 위에서 놓았을 때 — 흡수의 역모션 후 상위 보드로.
-    const runEject = (crumbBoardId: string, group: UndoGroupToken | null) =>
-      flyInto(
-        document.querySelector<HTMLElement>(`[data-crumb-board-id="${crumbBoardId}"]`),
-        1.12,
-        () => moveCardToBoard(card.id, crumbBoardId),
-        () => setDropTargetCrumb(null),
-        group,
-      );
-
     /**
      * FEAT-trash-drag: 휴지통 버튼 위에서 놓았을 때 — 흡수 후 Delete와 같은 삭제.
      * 다중이면 놓은 순간의 선택을 고정해 둔다. 240ms 모션 사이에 다른 카드를 누르면
@@ -862,6 +795,38 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       );
     };
 
+    /**
+     * finder-folders N8: 탭·Finder 안 캔버스 위에서 놓았을 때 — 흡수 모션 후 그 캔버스로 옮긴다.
+     * 다중이면 놓은 순간의 선택을 고정한다(runTrash와 같다). 옮기지 못하면(거부·실패) 끈 자리를
+     * 일반 드롭처럼 문서에 쓴다 — 드래그 중엔 좌표를 문서에 안 쓰기 때문이다.
+     */
+    const runCanvasMove = (targetBoardId: string, multi: boolean, group: UndoGroupToken | null) => {
+      const ids = multi ? [...useWorkspace.getState().selectedIds] : [card.id];
+      flyInto(
+        document.querySelector<HTMLElement>(`[data-canvas-drop-board-id="${targetBoardId}"]`),
+        1.08,
+        async () => {
+          let ok = false;
+          try {
+            ok = await moveCardsToCanvas(ids, targetBoardId);
+          } finally {
+            if (!ok) {
+              // 판을 끌었으면 따라온 멤버도 함께 쓴다.
+              const picked = new Set(ids);
+              commitMove(
+                useWorkspace
+                  .getState()
+                  .cards.filter((c) => picked.has(c.id) || (c.frameId && picked.has(c.frameId)))
+                  .map((c) => c.id),
+              );
+            }
+          }
+        },
+        () => setDropTargetCanvas(null),
+        group,
+      );
+    };
+
     /** FEAT-frame-feel T3: 소속이 새로 이 판으로 바뀐 메모에 "착" 모션. reduced-motion 제외. */
     const snapMemo = (id: string) => {
       const target = useWorkspace.getState().cards.find((c) => c.id === id);
@@ -878,11 +843,11 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     const onUp = (cancelled = false) => {
       touchDragRef.current = undefined;
       // Interruption retains the current position as one undoable move, but never
-      // executes a destructive trash/subcanvas/breadcrumb drop.
+      // executes a destructive trash or canvas-move drop.
       if (cancelled) {
+        hoveredCanvasId = null;
+        hoveredBlockedCanvas = false;
         hoveredTrash = false;
-        hoveredCrumbId = null;
-        hoveredFunnelId = null;
       }
       const d = dragRef.current;
       dragRef.current = null;
@@ -909,8 +874,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       }
       // 드래그하지 않은 단순 클릭 — 정리할 lift 없음.
       if (!d || !d.moved) {
-        setDropTargetFunnel(null);
-        setDropTargetCrumb(null);
+        setDropTargetCanvas(null);
         setDropTargetTrash(false);
         setDropTargetFrame(null);
         // 한 번 누르기는 선택까지다(2026-09-22 사용자 결정). 선택한 채로 글자를
@@ -922,33 +886,26 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       // 잡은 카드가 다중 선택의 일부면 removeSelected, 아니면 remove(단일).
       if (hoveredTrash) {
         hoveredTrash = false;
-        hoveredCrumbId = null;
-        hoveredFunnelId = null;
-        setDropTargetFunnel(null);
-        setDropTargetCrumb(null);
         setDropTargetTrash(false);
         setDropTargetFrame(null);
         if (willWobble) endWobble();
         runTrash(d.multi, group);
         return;
       }
-      // FEAT-eject: 브레드크럼 조각 위에서 놓았으면 역모션 후 상위 보드로 내보낸다(crumb 우선).
-      if (!d.multi && hoveredCrumbId) {
-        runEject(hoveredCrumbId, group);
-        hoveredCrumbId = null;
-        hoveredFunnelId = null;
-        setDropTargetFunnel(null);
+      // finder-folders N8: 탭·Finder 안 캔버스 위에서 놓았으면 그 캔버스로 옮긴다(다중 선택 포함).
+      if (hoveredCanvasId) {
+        const target = hoveredCanvasId;
+        hoveredCanvasId = null;
         setDropTargetTrash(false);
         setDropTargetFrame(null);
+        if (willWobble) endWobble();
+        runCanvasMove(target, d.multi, group);
         return;
       }
-      // FEAT-subcanvas: 함 위에서 놓았으면 흡수 모션 후 그 서브 캔버스로 이동.
-      if (!d.multi && hoveredFunnelId) {
-        runAbsorb(hoveredFunnelId, group);
-        hoveredFunnelId = null;
-        setDropTargetTrash(false);
-        setDropTargetFrame(null);
-        return;
+      // moss/140: 보기 전용 캔버스 위에서 놓았다 — 옮기지 않고 안내한 뒤 제자리 드롭이다.
+      if (hoveredBlockedCanvas) {
+        hoveredBlockedCanvas = false;
+        notifyCanvasViewOnly();
       }
       // 일반 드롭 — lift 해제(스프링 안착).
       // FEAT-drag-tilt T3: 동적 기울기 중이었으면 현재 각도에서 스프링으로 0도 안착.
@@ -956,12 +913,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       setDragging(null);
       if (willTilt) settleTilt();
       if (willWobble) settleWobble();
-      setDropTargetFunnel(null);
-      setDropTargetCrumb(null);
       setDropTargetTrash(false);
       setDropTargetFrame(null);
-      hoveredFunnelId = null;
-      hoveredCrumbId = null;
+      setDropTargetCanvas(null);
       hoveredFrameId = null;
 
       // n3 D4: 드래그가 끝난 지금 좌표를 Y.Doc에 한 번 쓴다(드래그 중엔 안 씀).
@@ -1044,11 +998,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const onDoubleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (toolHeld) return; // 마카·천을 든 동안엔 편집 진입 안 함
-    // FEAT-subcanvas: 함 카드 더블클릭 → 서브 캔버스 진입.
-    if (card.kind === "board") {
-      void enterSubcanvas(card.id);
-      return;
-    }
     if (card.kind === "photo" && !card.attachmentRef) return; // 빈 사진 카드 — 버튼으로 고른다.
     // spec/card-faces.md: 할 일 앞면은 카드에서 편집, 링크 앞면은 링크로 이동 — 메모 창을 열지 않는다.
     if (card.kind === "text") {
@@ -1258,25 +1207,15 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     </div>
   );
 
-  // FEAT-eject: 서브캔버스 밖(루트/시스템)이면 우클릭 메뉴 없이 카드만 렌더.
-  // 판은 서브캔버스 밖에서도 배경 이미지 메뉴가 필요하다.
+  // 우클릭 메뉴가 있는 카드만 메뉴로 감싼다. 판은 배경 이미지 메뉴가 필요하다.
   // 편집/펜 모드에선 트리거를 비활성화해 브라우저 기본 메뉴(복사·붙여넣기 등)를 살린다.
   const isFrame = card.kind === "frame";
-  // 파일함은 어디서든 우클릭으로 이름을 바꾼다.
-  const isBoardCard = card.kind === "board" && !!card.boardRef;
   // FEAT-photo-card: 사진은 어디서든 우클릭으로 캡션을 단다(시스템 보드 포함).
   const isPhoto = card.kind === "photo";
   // 메모는 어디서든 우클릭으로 색을 고른다 (spec/memo-color.md).
   const isMemo = card.kind === "text";
-  if (ancestors.length === 0 && !isFrame && !isBoardCard && !isPhoto && !isMemo) return cardNode;
+  if (!isFrame && !isPhoto && !isMemo) return cardNode;
 
-  const parent = ancestors[ancestors.length - 1];
-  const crumbLabel = (id: string, name: string) =>
-    id === SYSTEM_BOARD_ID
-      ? systemBoardName(boards, t)
-      : name.trim() === ""
-        ? t("cards.board.unnamed")
-        : name;
   const hasFrameBg = isFrame && !!card.attachmentRef;
   const onFrameBgPicked = async (file: File | undefined) => {
     if (!file) return;
@@ -1299,19 +1238,10 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       <ContextMenu.Portal>
         <ContextMenu.Content
           className="z-[var(--z-panel)] min-w-44 rounded-lg border border-border bg-bg p-1 shadow-card-lift"
-          // "캡션 달기"·"이름 바꾸기" 입력칸 포커스를 지킨다. 열린 메뉴는 포커스를 가둬서 입력칸이 곧바로
+          // "캡션 달기" 입력칸 포커스를 지킨다. 열린 메뉴는 포커스를 가둬서 입력칸이 곧바로
           // blur·저장되므로 편집 진입은 다음 프레임으로 미루고, 닫힐 때 카드로 되돌리는 포커스도 끈다.
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
-          {isBoardCard && (
-            <ContextMenu.Item
-              data-board-rename
-              className="cursor-pointer rounded-md px-3 py-1.5 text-sm text-text outline-none transition-colors data-[highlighted]:bg-panel"
-              onSelect={() => requestAnimationFrame(() => setEditing(card.id))}
-            >
-              {t("cards.board.rename")}
-            </ContextMenu.Item>
-          )}
           {isPhoto && (
             <ContextMenu.Item
               data-photo-caption-menu
@@ -1322,38 +1252,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
                 ? t("cards.photo.caption.edit")
                 : t("cards.photo.caption.add")}
             </ContextMenu.Item>
-          )}
-          {ancestors.length > 0 && (
-            <>
-              <ContextMenu.Item
-                className="cursor-pointer rounded-md px-3 py-1.5 text-sm text-text outline-none transition-colors data-[highlighted]:bg-panel"
-                onSelect={() => void moveCardToBoard(card.id, parent.id)}
-              >
-                {t("workspace.subcanvas.eject.toParent")}
-              </ContextMenu.Item>
-              {/* 조상이 여러 단계면 각 조상으로 보내는 하위 항목 — 즉시 부모가 위 기본 항목. */}
-              {ancestors.length > 1 && (
-                <ContextMenu.Sub>
-                  <ContextMenu.SubTrigger className="flex cursor-pointer items-center justify-between rounded-md px-3 py-1.5 text-sm text-text outline-none transition-colors data-[highlighted]:bg-panel data-[state=open]:bg-panel">
-                    <span>{t("workspace.subcanvas.eject.toAncestor")}</span>
-                    <span className="text-text-soft">›</span>
-                  </ContextMenu.SubTrigger>
-                  <ContextMenu.Portal>
-                    <ContextMenu.SubContent className="z-[var(--z-panel)] min-w-44 rounded-lg border border-border bg-bg p-1 shadow-card-lift">
-                      {ancestors.map((a) => (
-                        <ContextMenu.Item
-                          key={a.id}
-                          className="cursor-pointer rounded-md px-3 py-1.5 text-sm text-text outline-none transition-colors data-[highlighted]:bg-panel"
-                          onSelect={() => void moveCardToBoard(card.id, a.id)}
-                        >
-                          {crumbLabel(a.id, a.name)}
-                        </ContextMenu.Item>
-                      ))}
-                    </ContextMenu.SubContent>
-                  </ContextMenu.Portal>
-                </ContextMenu.Sub>
-              )}
-            </>
           )}
           {/* FEAT-frame-image-template: 배경 이미지 — 있으면 바꾸기·지우기. */}
           {isFrame && (

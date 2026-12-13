@@ -8,8 +8,6 @@ vi.mock("@/components/auth/WorkspaceGate", () => ({ WorkspaceGate: ({children}: 
 vi.mock("@/components/workspace/Canvas", () => ({ Canvas: () => <div /> }));
 vi.mock("@/components/workspace/table/MemoTable", () => ({ MemoTable: () => <div data-testid="table-content" /> }));
 vi.mock("@/components/workspace/table/ViewToggle", () => ({ ViewToggle: () => <div data-testid="view-toggle" /> }));
-vi.mock("@/components/workspace/Breadcrumb", () => ({ Breadcrumb: () => <div /> }));
-vi.mock("@/components/workspace/SubcanvasUndoToast", () => ({ SubcanvasUndoToast: () => <div /> }));
 vi.mock("@/components/workspace/cards/MemoExpandDialog", () => ({ MemoExpandDialog: () => <div /> }));
 vi.mock("@/components/workspace/MemberDeleteConfirmDialog", () => ({ MemberDeleteConfirmDialog: () => <div /> }));
 vi.mock("@/components/workspace/Dock", () => ({ Dock: () => <div /> }));

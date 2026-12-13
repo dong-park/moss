@@ -475,8 +475,8 @@ describe("dispatchOp", () => {
         current: string;
       };
       expect(r.boards).toEqual([
-        { id: "b1", name: "아이디어" },
-        { id: "b2", name: "초안" },
+        { id: "b1", name: "아이디어", folderId: null },
+        { id: "b2", name: "초안", folderId: null },
       ]);
       expect(r.current).toBe("b1");
     });
@@ -490,6 +490,42 @@ describe("dispatchOp", () => {
       const r = (await dispatchOp("boards.create", { name: "새 보드" })) as { id: string };
       expect(createBoard).toHaveBeenCalledWith("새 보드");
       expect(r.id).toBe("b-new");
+    });
+
+    it("boards.create folderId → 만든 캔버스를 그 폴더로 옮긴다", async () => {
+      const createBoard = vi.fn(async () => {
+        useWorkspace.setState({ currentBoardId: "b-in" });
+        return "b-in";
+      });
+      const moveBoardToFolder = vi.fn(async () => {});
+      const real = useWorkspace.getState().moveBoardToFolder;
+      useWorkspace.setState({ createBoard, moveBoardToFolder });
+      try {
+        const r = (await dispatchOp("boards.create", { name: "안", folderId: "f-1" })) as {
+          id: string;
+          folderId: string | null;
+        };
+        expect(moveBoardToFolder).toHaveBeenCalledWith("b-in", "f-1");
+        expect(r).toEqual({ id: "b-in", folderId: "f-1" });
+      } finally {
+        useWorkspace.setState({ moveBoardToFolder: real });
+      }
+    });
+
+    it("boards.create folderId — 만들기가 거절돼 지금 보드 id 가 오면 그 보드를 옮기지 않는다", async () => {
+      useWorkspace.setState({ boards: [{ id: "b-cur", name: "지금" }] as never, currentBoardId: "b-cur" });
+      const createBoard = vi.fn(async () => "b-cur"); // 이전 중·한도 — 지금 보드 id 를 돌려준다
+      const moveBoardToFolder = vi.fn(async () => {});
+      const real = useWorkspace.getState().moveBoardToFolder;
+      useWorkspace.setState({ createBoard, moveBoardToFolder });
+      try {
+        await expect(dispatchOp("boards.create", { name: "안", folderId: "f-1" })).rejects.toThrow(
+          "만들지 못해",
+        );
+        expect(moveBoardToFolder).not.toHaveBeenCalled();
+      } finally {
+        useWorkspace.setState({ moveBoardToFolder: real });
+      }
     });
 
     it("boards.create → 라우터 전환(보드 로딩)이 끝난 뒤에야 돌려준다", async () => {
@@ -729,31 +765,60 @@ describe("dispatchOp", () => {
       expect(await useStorage.getState().loadCards(null)).toHaveLength(0);
     });
 
-    it("notes.createBoard (현재 보드) → funnel 카드 + 서브 보드 생성", async () => {
-      const r = (await dispatchOp("notes.createBoard", {})) as {
-        id: string;
-        kind: string;
-        boardRef: string;
-      };
-      expect(r.kind).toBe("board");
-      expect(r.boardRef).toBeTruthy();
-      const card = useWorkspace.getState().cards.find((c) => c.id === r.id)!;
-      expect(card.kind).toBe("board");
-      expect(card.boardRef).toBe(r.boardRef);
-      await new Promise((res) => setTimeout(res, 40)); // createSubcanvas 비동기 보드 저장 대기
-      const boards = await useStorage.getState().loadBoards();
-      expect(boards.some((b) => b.id === r.boardRef)).toBe(true);
+    // finder-folders N9: 파일함 카드 도구(notes.createBoard)는 없어졌다. 폴더·캔버스 도구가 대신한다.
+    it("notes.createBoard 는 없는 op 다 — 파일함 카드를 만들지 않는다", async () => {
+      await expect(dispatchOp("notes.createBoard", {})).rejects.toThrow("알 수 없는 op");
+      expect(useWorkspace.getState().cards).toHaveLength(0);
     });
 
-    it("notes.createBoard boardId(타 보드) → funnel + 서브 보드 parentBoardId", async () => {
-      const r = (await dispatchOp("notes.createBoard", { boardId: "b-host" })) as {
-        boardRef: string;
+    it("folders.create·list·rename·move — 폴더 트리를 만들고 고친다", async () => {
+      const a = (await dispatchOp("folders.create", { name: "웨딩" })) as { id: string };
+      const b = (await dispatchOp("folders.create", { name: "청첩장", parentFolderId: a.id })) as {
+        id: string;
+        parentFolderId: string | null;
       };
-      const list = (await dispatchOp("notes.list", { boardId: "b-host" })) as BridgeNote[];
-      expect(list[0]!.kind).toBe("board");
-      expect(list[0]!.boardRef).toBe(r.boardRef);
-      const boards = await useStorage.getState().loadBoards();
-      expect(boards.find((b) => b.id === r.boardRef)?.parentBoardId).toBe("b-host");
+      expect(b.parentFolderId).toBe(a.id);
+      await dispatchOp("folders.rename", { id: b.id, name: "초대장" });
+      await dispatchOp("folders.move", { id: b.id });
+      const list = (await dispatchOp("folders.list")) as {
+        folders: { id: string; name: string; parentFolderId: string | null }[];
+      };
+      expect(list.folders).toEqual(
+        expect.arrayContaining([
+          { id: a.id, name: "웨딩", parentFolderId: null },
+          { id: b.id, name: "초대장", parentFolderId: null },
+        ]),
+      );
+      // 폴더를 자기 아래로 옮기면 거부한다.
+      await dispatchOp("folders.move", { id: b.id, parentFolderId: a.id });
+      await expect(dispatchOp("folders.move", { id: a.id, parentFolderId: b.id })).rejects.toThrow();
+    });
+
+    it("boards.move — 캔버스를 폴더에 넣고 root 로 뺀다. boards.list 가 folderId 를 싣는다", async () => {
+      await useStorage.getState().saveBoard({ id: "c-1", name: "식전영상", isSystem: false });
+      useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
+      const f = (await dispatchOp("folders.create", { name: "웨딩" })) as { id: string };
+
+      await dispatchOp("boards.move", { id: "c-1", folderId: f.id });
+      let list = (await dispatchOp("boards.list")) as { boards: { id: string; folderId: string | null }[] };
+      expect(list.boards.find((b) => b.id === "c-1")?.folderId).toBe(f.id);
+
+      await dispatchOp("boards.move", { id: "c-1" });
+      list = (await dispatchOp("boards.list")) as { boards: { id: string; folderId: string | null }[] };
+      expect(list.boards.find((b) => b.id === "c-1")?.folderId).toBeNull();
+      // 기본 캔버스는 옮기지 못한다.
+      await expect(dispatchOp("boards.move", { id: SYSTEM_BOARD_ID, folderId: f.id })).rejects.toThrow();
+    });
+
+    it("folders.delete — 폴더와 안의 캔버스를 함께 지운다", async () => {
+      const f = (await dispatchOp("folders.create", { name: "지울 폴더" })) as { id: string };
+      await useStorage.getState().saveBoard({ id: "c-in", name: "안", isSystem: false, folderId: f.id });
+
+      await dispatchOp("folders.delete", { id: f.id });
+
+      expect((await dispatchOp("folders.list")) as { folders: unknown[] }).toEqual({ folders: [] });
+      expect((await useStorage.getState().loadBoards()).some((b) => b.id === "c-in")).toBe(false);
+      useWorkspace.getState().clearFolderUndo();
     });
 
     it("boardId SYSTEM_BOARD_ID는 현재가 사용자 보드여도 시스템 보드를 타겟", async () => {

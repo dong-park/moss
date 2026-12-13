@@ -5,7 +5,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/Provider";
 import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
-import { systemBoardName } from "@/state/systemBoardName";
+import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import type { Board } from "@/state/db/schema";
 import { TemplatePicker } from "./TemplatePicker";
 import { BoardDeleteDialog } from "./BoardDeleteDialog";
@@ -19,13 +19,21 @@ import { isCommitEnter, useImeSafeBlur } from "./ime";
 /**
  * FEAT-boards · 상단 헤더 보드 선택 드롭다운.
  * - 첫 벽(시스템 보드) 첫 항목 고정 (체크 마크, 삭제 불가·이름 변경 가능). 저장된
- *   이름이 없으면 "내 벽"
+ *   이름이 없으면 계정 이름, 로그인 안 했으면 "기본 캔버스"
  * - 사용자 보드 최근 수정 순
  * - 빈 이름 → "(이름 없는 보드)" placeholder
  * - 트리거 더블클릭 = 인플레이스 이름 편집
  * - "+ 새 보드" — TemplatePicker(FEAT-templates) 모달 진입 → 5종 중 선택 시 새 보드 생성
  */
-export function BoardPicker() {
+export function BoardPicker({
+  variant = "label",
+}: {
+  /**
+   * "label": 지금 보드 이름을 트리거로 쓴다(예전 헤더).
+   * "add": 탭 줄(CanvasTabs) 끝의 작은 "+" 트리거. 이름 편집은 탭이 맡는다.
+   */
+  variant?: "label" | "add";
+} = {}) {
   const t = useT();
   const boards = useWorkspace((s) => s.boards);
   const currentBoardId = useWorkspace((s) => s.currentBoardId);
@@ -48,7 +56,8 @@ export function BoardPicker() {
       ? t("workspace.boardPicker.unnamed")
       : board.name;
 
-  const systemName = systemBoardName(boards, t);
+  const accountName = useAccountName();
+  const systemName = systemBoardName(boards, t, accountName);
   const triggerLabel = isSystem
     ? systemName
     : currentBoard
@@ -76,6 +85,8 @@ export function BoardPicker() {
   // 컨텍스트 메뉴 "이름 변경" 클릭 → store가 setCurrentBoard 후 신호. boardPicker는 진입 처리.
   // 외부 store 신호 → 내부 폼 상태 초기화. useEffect 안 setState가 정당한 use case.
   useEffect(() => {
+    // 탭 줄에서는 탭(CanvasTabs)이 이름 편집 신호를 받는다.
+    if (variant === "add") return;
     if (
       pendingRenameBoardId &&
       currentBoard &&
@@ -86,7 +97,7 @@ export function BoardPicker() {
       setEditing(true);
       clearRenameRequest();
     }
-  }, [pendingRenameBoardId, currentBoard, clearRenameRequest]);
+  }, [variant, pendingRenameBoardId, currentBoard, clearRenameRequest]);
 
   const commitEdit = async () => {
     if (!editing || !currentBoard) return;
@@ -105,7 +116,18 @@ export function BoardPicker() {
   return (
     <DropdownMenu.Root>
       <div className="flex items-center gap-1.5">
-        {editing && currentBoard ? (
+        {variant === "add" ? (
+          <DropdownMenu.Trigger asChild>
+            <button
+              ref={triggerRef}
+              data-board-picker-trigger
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-base text-text-muted transition-colors hover:bg-panel hover:text-text data-[state=open]:bg-panel"
+              aria-label={t("workspace.canvasTabs.openMenu")}
+            >
+              +
+            </button>
+          </DropdownMenu.Trigger>
+        ) : editing && currentBoard ? (
           <input
             ref={inputRef}
             value={draft}

@@ -23,16 +23,15 @@ import {
   useWorkspace,
   type Card,
   cardCenter,
-  encodeSubcanvas,
+  isLegacyBoardNote,
   __internal,
 } from "@/state/workspace";
-import { newBoardId, SYSTEM_BOARD_ID } from "@/state/boardIds";
+import { SYSTEM_BOARD_ID } from "@/state/boardIds";
 import { useStorage } from "@/state/storage";
 import { getDB, type ConnectionSide } from "@/state/db/schema";
 import { nearestSide } from "@/components/workspace/connectors/geometry";
 import {
   deleteNoteRecord,
-  writeBoardRecord,
   writeNoteRecord,
 } from "@/state/ydoc";
 import { serializeBlock } from "@/state/blocks";
@@ -60,7 +59,6 @@ export interface BridgeNote {
   height?: number;
   attachmentRef?: string;
   mediaType?: string;
-  boardRef?: string;
   title?: string;
 }
 
@@ -101,6 +99,11 @@ function waitForCurrentBoard(id: string, timeoutMs = 10_000): Promise<void> {
       reject(new Error(`보드 전환이 끝나지 않았습니다: ${id}`));
     }, timeoutMs);
   });
+}
+
+/** 폴더 id 파라미터. 없거나 빈 값이면 root(null)다. */
+function optionalFolderId(raw: unknown): string | null {
+  return typeof raw === "string" && raw ? raw : null;
 }
 
 function newNoteId(): string {
@@ -283,7 +286,6 @@ function toBridgeNote(card: Card): BridgeNote {
     height: card.height,
     attachmentRef: card.attachmentRef,
     mediaType: card.mediaType,
-    boardRef: card.boardRef,
     title: card.title,
   };
 }
@@ -335,7 +337,9 @@ export async function dispatchOp(
       const { storageId, isCurrent } = resolveBoard(params.boardId);
       if (isCurrent) return ws.cards.map(toBridgeNote);
       const notes = await useStorage.getState().loadCards(storageId);
-      return notes.map((n) => toBridgeNote(__internal.decodeNoteToCard(n)));
+      return notes
+        .filter((n) => !isLegacyBoardNote(n))
+        .map((n) => toBridgeNote(__internal.decodeNoteToCard(n)));
     }
 
     // get/update/delete는 id로 보드 무관하게 동작한다(현재 보드면 store 경유로 렌더).
@@ -345,7 +349,7 @@ export async function dispatchOp(
       const inStore = ws.cards.find((c) => c.id === id);
       if (inStore) return toBridgeNote(inStore);
       const note = await getDB().notes.get(id);
-      if (!note) throw new Error(`카드를 찾을 수 없습니다: ${id}`);
+      if (!note || isLegacyBoardNote(note)) throw new Error(`카드를 찾을 수 없습니다: ${id}`);
       return toBridgeNote(__internal.decodeNoteToCard(note));
     }
 
@@ -543,45 +547,6 @@ export async function dispatchOp(
       return { id, kind: "frame" };
     }
 
-    // 함(board) 카드: 서브 캔버스를 가리키는 funnel + 빈 서브 보드 생성.
-    // 현재 보드면 createSubcanvas(즉시 렌더), 타 보드면 saveBoard+saveNote.
-    // 서브 보드 이름은 비움 — 필요하면 boards_rename(boardRef, name)으로.
-    case "notes.createBoard": {
-      const x = typeof params.x === "number" ? params.x : 40;
-      const y = typeof params.y === "number" ? params.y : 40;
-      const { storageId, isCurrent, target } = resolveBoard(params.boardId);
-      if (isCurrent) {
-        const id = ws.createSubcanvas(x, y);
-        const card = useWorkspace.getState().cards.find((c) => c.id === id);
-        ws.clearSelection();
-        return { id, kind: "board", boardRef: card?.boardRef };
-      }
-      const childBoardId = newBoardId();
-      const storage = useStorage.getState();
-      await storage.saveBoard({
-        id: childBoardId,
-        name: "",
-        isSystem: false,
-        parentBoardId: target,
-      });
-      const id = newNoteId();
-      const note = {
-        id,
-        boardId: storageId,
-        kind: "board" as const,
-        content: encodeSubcanvas(childBoardId),
-        x,
-        y,
-        aiOptOut: false,
-        rotation: 0,
-      };
-      // n23 P1-5: saveNote가 정규화된 Note를 돌려준다.
-      const savedNote = await storage.saveNote(note);
-      const savedBoard = await getDB().boards.get(childBoardId);
-      if (savedBoard) await writeBoardRecord(savedBoard, BRIDGE_ORIGIN);
-      await writeNoteRecord(savedNote, BRIDGE_ORIGIN);
-      return { id, kind: "board", boardRef: childBoardId, boardId: storageId };    }
-
     case "ai.preview": {
       // /api/preview는 same-origin만 허용한다(SSRF 가드). in-page fetch는 정당하게 통과.
       const url = String(params.url ?? "");
@@ -626,17 +591,74 @@ export async function dispatchOp(
       return callAIConnectionLabel(params.textA, params.textB);
     }
 
-    /* ── boards: useWorkspace 액션 경유(보드 목록·UI 라이브 반영) ── */
+    /* ── boards(캔버스): useWorkspace 액션 경유(보드 목록·UI 라이브 반영) ── */
     case "boards.list":
       return {
-        boards: ws.boards.map((b) => ({ id: b.id, name: b.name })),
+        boards: ws.boards.map((b) => ({ id: b.id, name: b.name, folderId: b.folderId ?? null })),
         current: ws.currentBoardId,
       };
 
     case "boards.create": {
       const name = typeof params.name === "string" ? params.name : "";
+      const folderId = optionalFolderId(params.folderId);
+      const existing = new Set(useWorkspace.getState().boards.map((b) => b.id));
       const id = await ws.createBoard(name); // 새 보드로 전환됨
       await waitForCurrentBoard(id);
+      if (folderId) {
+        // 이전 중·저장 한도로 만들기가 거절되면 지금 보드 id 가 돌아온다 — 그 보드를 옮기지 않는다.
+        if (existing.has(id)) throw new Error("캔버스를 만들지 못해 폴더에 넣지 않았습니다");
+        await ws.moveBoardToFolder(id, folderId);
+      }
+      return { id, folderId };
+    }
+
+    // finder-folders N9: 캔버스를 폴더로 옮긴다. folderId가 없으면 root다.
+    case "boards.move": {
+      const id = String(params.id ?? "");
+      if (!id) throw new Error("id가 필요합니다");
+      const folderId = optionalFolderId(params.folderId);
+      await ws.moveBoardToFolder(id, folderId);
+      return { id, folderId };
+    }
+
+    /* ── folders: Finder 폴더. 폴더 안에는 폴더와 캔버스만 든다 ── */
+    case "folders.list":
+      return {
+        folders: ws.folders.map((f) => ({
+          id: f.id,
+          name: f.name,
+          parentFolderId: f.parentFolderId ?? null,
+        })),
+      };
+
+    case "folders.create": {
+      const name = typeof params.name === "string" ? params.name : "";
+      const parentFolderId = optionalFolderId(params.parentFolderId);
+      const id = await ws.createFolder(name, parentFolderId);
+      return { id, parentFolderId };
+    }
+
+    case "folders.rename": {
+      const id = String(params.id ?? "");
+      const name = String(params.name ?? "");
+      if (!id || !name) throw new Error("id와 name이 필요합니다");
+      await ws.renameFolder(id, name);
+      return { id, name };
+    }
+
+    case "folders.move": {
+      const id = String(params.id ?? "");
+      if (!id) throw new Error("id가 필요합니다");
+      const parentFolderId = optionalFolderId(params.parentFolderId);
+      await ws.moveFolder(id, parentFolderId);
+      return { id, parentFolderId };
+    }
+
+    // 폴더와 안의 폴더·캔버스를 함께 지운다. 화면에는 5초 되돌리기가 뜬다.
+    case "folders.delete": {
+      const id = String(params.id ?? "");
+      if (!id) throw new Error("id가 필요합니다");
+      await ws.removeFolderWithUndo(id);
       return { id };
     }
 

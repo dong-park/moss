@@ -186,8 +186,6 @@ export function Canvas() {
   const heldTool = useWorkspace((s) => s.heldTool);
   const toolHeld = heldTool !== null;
   const releaseTool = useWorkspace((s) => s.releaseTool);
-  // FEAT-subcanvas: 선택이 없을 때 Esc → 부모 캔버스로 한 단계 위.
-  const goToParent = useWorkspace((s) => s.goToParent);
   const pushToast = useToasts((s) => s.push);
   const t = useT();
 
@@ -522,19 +520,7 @@ export function Canvas() {
         }
         return;
       }
-      if (selectedIds.length === 0) {
-        // FEAT-subcanvas: 선택이 없으면 Esc로 부모 캔버스로 올라간다(루트면 no-op).
-        // 단, 모달(펼치기·템플릿·삭제 다이얼로그)이 열려 있으면 그쪽 Esc에 양보한다.
-        if (e.key === "Escape") {
-          const ws = useWorkspace.getState();
-          const modalOpen =
-            ws.expandedCardId !== null ||
-            ws.templatePickerOpen ||
-            ws.deleteDialogBoardId !== null;
-          if (!modalOpen) void goToParent();
-        }
-        return;
-      }
+      if (selectedIds.length === 0) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         removeSelected();
@@ -559,7 +545,6 @@ export function Canvas() {
     removeSelected,
     clearSelection,
     releaseTool,
-    goToParent,
     contextMenuOpen,
     desktopMode,
   ]);

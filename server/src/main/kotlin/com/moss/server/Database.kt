@@ -69,9 +69,35 @@ object Boards : Table("boards") {
     val ownerId = uuid("owner_id")
     val name = text("name")
     val createdAt = long("created_at")
-    /** 공유 보드 안 파일함이면 부모 보드 id. 권한은 부모 체인에서 물려받는다 (V6). */
-    val parentId = text("parent_id").nullable()
+    /** 공유 폴더 안 캔버스면 그 폴더 id. 멤버 행이 없으면 권한은 폴더 줄에서 물려받는다 (V13). */
+    val folderId = text("folder_id").nullable()
     override val primaryKey = PrimaryKey(id)
+}
+
+/** 공유 폴더 (V13). 폴더는 담기만 하는 그릇이다. 안에는 폴더와 캔버스(보드)만 든다. */
+object Folders : Table("folders") {
+    val id = text("id")
+    val ownerId = uuid("owner_id")
+    val name = text("name")
+    val parentId = text("parent_id").nullable()
+    val createdAt = long("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object FolderMembers : Table("folder_members") {
+    val folderId = text("folder_id")
+    val userId = uuid("user_id")
+    val role = text("role")
+    val createdAt = long("created_at")
+    override val primaryKey = PrimaryKey(folderId, userId)
+}
+
+object FolderInvites : Table("folder_invites") {
+    val token = text("token")
+    val folderId = text("folder_id")
+    val createdAt = long("created_at")
+    val revokedAt = long("revoked_at").nullable()
+    override val primaryKey = PrimaryKey(token)
 }
 
 object Members : Table("members") {

@@ -1,17 +1,16 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { fireEvent, render } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
 import { Canvas } from "@/components/workspace/Canvas";
 import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
 
-/* FEAT-connectors 회귀: 연결 드래그 중 Esc는 드래프트 취소만 해야 하고,
- * 서브 보드에서 부모 보드로 튕기면 안 된다(Canvas window keydown 선점 버그). */
+/* FEAT-connectors 회귀: 연결 드래그 중 Esc는 드래프트 취소만 한다. 보드를 바꾸지 않는다.
+ * finder-folders N9: 캔버스 밑 캔버스가 없어져 선택 없는 Esc도 보드를 바꾸지 않는다. */
 
 const CANVAS_W = 800;
 const CANVAS_H = 600;
 
 let originalGBCR: typeof Element.prototype.getBoundingClientRect;
-let originalGoToParent: ReturnType<typeof useWorkspace.getState>["goToParent"];
 
 beforeAll(() => {
   originalGBCR = Element.prototype.getBoundingClientRect;
@@ -36,10 +35,6 @@ afterAll(() => {
   Element.prototype.getBoundingClientRect = originalGBCR;
 });
 
-beforeEach(() => {
-  originalGoToParent = useWorkspace.getState().goToParent;
-});
-
 afterEach(() => {
   useWorkspace.setState({
     cards: [],
@@ -47,13 +42,11 @@ afterEach(() => {
     editingId: null,
     connectionDraft: null,
     currentBoardId: SYSTEM_BOARD_ID,
-    goToParent: originalGoToParent,
   });
 });
 
 describe("FEAT-connectors · Canvas Esc 우선순위", () => {
-  it("연결 드래프트가 있으면 Esc가 부모 보드로 올라가지 않는다", () => {
-    const goToParent = vi.fn(async () => {});
+  it("연결 드래프트가 있으면 Esc가 보드를 바꾸지 않는다", () => {
     useWorkspace.setState({
       currentBoardId: "child",
       connectionDraft: {
@@ -63,7 +56,6 @@ describe("FEAT-connectors · Canvas Esc 우선순위", () => {
         targetId: null,
         targetSide: null,
       },
-      goToParent,
     });
 
     render(
@@ -74,7 +66,20 @@ describe("FEAT-connectors · Canvas Esc 우선순위", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
 
-    expect(goToParent).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().currentBoardId).toBe("child");
+  });
+
+  it("선택이 없을 때 Esc는 보드를 바꾸지 않는다(위 캔버스로 올라가기가 없다)", () => {
+    useWorkspace.setState({ currentBoardId: "child", connectionDraft: null, selectedIds: [] });
+
+    render(
+      <I18nProvider locale="ko">
+        <Canvas />
+      </I18nProvider>,
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
     expect(useWorkspace.getState().currentBoardId).toBe("child");
   });
 });

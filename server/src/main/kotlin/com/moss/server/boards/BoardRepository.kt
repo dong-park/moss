@@ -11,6 +11,9 @@ import com.moss.server.UnauthorizedException
 import com.moss.server.SignupClosedException
 import com.moss.server.SignupPolicyLock
 import com.moss.server.Files
+import com.moss.server.FolderInvites
+import com.moss.server.FolderMembers
+import com.moss.server.Folders
 import com.moss.server.GoogleUser
 import com.moss.server.Invites
 import com.moss.server.Members
@@ -23,6 +26,7 @@ import org.jetbrains.exposed.sql.JoinType
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.neq
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.lessEq
@@ -42,9 +46,17 @@ data class UserRow(val id: UUID, val googleSub: String?, val name: String, val a
 
 /** D5: 메일 로그인에 필요한 정보 — 응답에 쓸 [UserRow]와 저장된 bcrypt 해시. */
 data class EmailCredential(val user: UserRow, val passwordHash: String)
-data class BoardRow(val id: String, val ownerId: UUID, val name: String, val parentId: String? = null)
+data class BoardRow(val id: String, val ownerId: UUID, val name: String, val folderId: String? = null)
+data class FolderRow(val id: String, val ownerId: UUID, val name: String, val parentId: String? = null)
 data class FileRow(val id: UUID, val boardId: String, val name: String, val size: Long, val contentType: String?)
 data class MemberBoard(
+    val id: String,
+    val name: String,
+    val role: String,
+    val ownerName: String,
+    val folderId: String? = null,
+)
+data class MemberFolder(
     val id: String,
     val name: String,
     val role: String,
@@ -52,9 +64,18 @@ data class MemberBoard(
     val parentId: String? = null,
 )
 data class MemberUser(val id: UUID, val name: String, val avatar: String?, val role: String)
-data class InvitePreview(val boardName: String, val ownerName: String)
+data class InvitePreview(val boardName: String, val ownerName: String, val kind: String = "board")
+
+/** 멤버 행과 초대가 붙는 곳. 보드를 따로 공유했으면 보드, 아니면 멤버 행이 있는 가장 가까운 폴더다. */
+data class ShareRoot(val isFolder: Boolean, val id: String, val ownerId: UUID)
+
+/** 초대 토큰이 가리키는 보드나 폴더. */
+data class InviteTarget(val isFolder: Boolean, val id: String)
 
 enum class JoinResult { JOINED, ALREADY_MEMBER, FULL, MISSING }
+
+/** [BoardRepository.moveSoloBoardIntoFolder] 결과. SEPARATE 는 다른 멤버·초대가 있거나 이미 폴더 안이다. */
+enum class SoloMoveResult { MOVED, NOT_OWNER, SEPARATE, MISSING }
 
 /** Outcome of [BoardRepository.saveFile]; each carries its own compensation. */
 enum class SaveFileResult { ACCEPTED, QUOTA_EXCEEDED, USER_QUOTA_EXCEEDED, BOARD_MISSING }
@@ -281,38 +302,160 @@ class BoardRepository(
 
     suspend fun board(boardId: String): BoardRow? = dbQuery {
         Boards.selectAll().where { Boards.id eq boardId }.singleOrNull()
-            ?.let { BoardRow(it[Boards.id], it[Boards.ownerId], it[Boards.name], it[Boards.parentId]) }
+            ?.let { BoardRow(it[Boards.id], it[Boards.ownerId], it[Boards.name], it[Boards.folderId]) }
     }
 
-    /** 부모 체인의 꼭대기(공유 루트) id. 멤버·초대 행은 루트에만 있다. */
-    suspend fun rootOf(boardId: String): String = dbQuery { rootIn(boardId) }
+    suspend fun folder(folderId: String): FolderRow? = dbQuery { folderIn(folderId) }
 
-    /** [boardId] 아래 모든 하위 보드 id(자기 제외). 해제·내보내기가 sync 연결을 끊을 때 쓴다. */
-    suspend fun descendants(boardId: String): List<String> = dbQuery {
-        val out = mutableListOf<String>()
-        var frontier = listOf(boardId)
-        while (frontier.isNotEmpty()) {
-            frontier = Boards.selectAll().where { Boards.parentId inList frontier }.map { it[Boards.id] }
-            out += frontier
+    private fun folderIn(folderId: String): FolderRow? =
+        Folders.selectAll().where { Folders.id eq folderId }.singleOrNull()
+            ?.let { FolderRow(it[Folders.id], it[Folders.ownerId], it[Folders.name], it[Folders.parentId]) }
+
+    /** 보드에 자기 멤버 행이 있으면 따로 공유 중이다. */
+    suspend fun boardHasOwnMembers(boardId: String): Boolean = dbQuery {
+        Members.selectAll().where { Members.boardId eq boardId }.count() > 0
+    }
+
+    suspend fun folderHasOwnMembers(folderId: String): Boolean = dbQuery { folderHasMembersIn(folderId) }
+
+    private fun folderHasMembersIn(folderId: String): Boolean =
+        FolderMembers.selectAll().where { FolderMembers.folderId eq folderId }.count() > 0
+
+    /**
+     * 멤버 행과 초대가 붙는 곳. 보드에 멤버 행이 있으면 그 보드, 아니면 폴더 줄에서 멤버 행이 있는
+     * 가장 가까운 폴더다. 보드가 서버에 없으면 null.
+     */
+    suspend fun shareRootOfBoard(boardId: String): ShareRoot? = dbQuery {
+        val board = Boards.selectAll().where { Boards.id eq boardId }.singleOrNull() ?: return@dbQuery null
+        val folderId = board[Boards.folderId]
+        if (folderId == null || Members.selectAll().where { Members.boardId eq boardId }.count() > 0) {
+            return@dbQuery ShareRoot(false, boardId, board[Boards.ownerId])
         }
-        out
+        folderShareRootIn(folderId, MAX_DEPTH - 1)
+    }
+
+    suspend fun shareRootOfFolder(folderId: String): ShareRoot? = dbQuery { folderShareRootIn(folderId, MAX_DEPTH) }
+
+    private fun folderShareRootIn(start: String, steps: Int): ShareRoot? {
+        var id: String? = start
+        var top: FolderRow? = null
+        repeat(steps) {
+            val current = folderIn(id ?: return top?.let { ShareRoot(true, it.id, it.ownerId) }) ?: return null
+            if (folderHasMembersIn(current.id)) return ShareRoot(true, current.id, current.ownerId)
+            top = current
+            id = current.parentId
+        }
+        return null
+    }
+
+    /** [folderId] 아래 모든 폴더 id(자기 제외). 깊이 상한까지만 내려간다. */
+    suspend fun folderDescendants(folderId: String): List<String> = dbQuery { folderDescendantsIn(folderId) }
+
+    private fun folderDescendantsIn(folderId: String): List<String> {
+        val seen = linkedSetOf(folderId)
+        var frontier = listOf(folderId)
+        repeat(MAX_DEPTH) {
+            if (frontier.isEmpty()) return@repeat
+            frontier = Folders.selectAll().where { Folders.parentId inList frontier }
+                .map { it[Folders.id] }.filter { seen.add(it) }
+        }
+        return seen.drop(1)
+    }
+
+    /** 폴더와 그 아래 폴더들에 든 캔버스 id. 해제가 파일과 sync 연결을 정리할 때 쓴다. */
+    suspend fun boardsInFolderTree(folderId: String): List<String> = dbQuery {
+        val folders = listOf(folderId) + folderDescendantsIn(folderId)
+        Boards.selectAll().where { Boards.folderId inList folders }.map { it[Boards.id] }
     }
 
     /**
-     * 공유 보드 안 파일함을 등록한다. 소유자는 루트 소유자, 멤버 행은 만들지 않는다 —
-     * 권한은 [roleOf]가 부모 체인에서 찾는다. 이미 있으면 그대로 둔다(멱등).
+     * 공유 폴더 안 캔버스를 등록한다. 소유자는 공유 꼭대기 폴더의 소유자, 멤버 행은 만들지 않는다.
+     * 권한은 [roleOf]가 폴더 줄에서 찾는다. 이미 있으면 그대로 둔다(멱등).
      */
-    suspend fun shareSubBoard(boardId: String, parentId: String, name: String) = dbQuery {
-        val root = rootIn(parentId)
-        val ownerId = Boards.selectAll().where { Boards.id eq root }.single()[Boards.ownerId]
+    suspend fun shareBoardInFolder(boardId: String, folderId: String, name: String) = dbQuery {
+        val ownerId = rootOwnerIn(folderId)
         ensureRoomForNewBoard(boardId, ownerId)
         Boards.insertIgnore {
             it[id] = boardId
             it[Boards.ownerId] = ownerId
             it[Boards.name] = name
-            it[Boards.parentId] = parentId
+            it[Boards.folderId] = folderId
             it[createdAt] = System.currentTimeMillis()
         }
+    }
+
+    private fun rootOwnerIn(folderId: String): UUID =
+        folderShareRootIn(folderId, MAX_DEPTH)?.ownerId
+            ?: Folders.selectAll().where { Folders.id eq folderId }.single()[Folders.ownerId]
+
+    /**
+     * 소유자 혼자 쓰던 캔버스(멤버 행이 소유자 하나, 살아 있는 초대 없음)를 공유 폴더 안으로 넣는다.
+     * 보드 행을 잠가 동시 초대 수락([joinBoard])과 엇갈리지 않게 하고, 소유자 행 삭제와 folder_id 쓰기를
+     * 한 트랜잭션에 한다. 보드 소유자(owner_id)는 그대로 둔다. 조건이 안 맞으면 아무것도 바꾸지 않는다.
+     */
+    suspend fun moveSoloBoardIntoFolder(boardId: String, ownerId: UUID, folderId: String): SoloMoveResult = dbQuery {
+        val board = Boards.selectAll().where { Boards.id eq boardId }.forUpdate().singleOrNull()
+            ?: return@dbQuery SoloMoveResult.MISSING
+        if (board[Boards.ownerId] != ownerId) return@dbQuery SoloMoveResult.NOT_OWNER
+        if (board[Boards.folderId] != null) return@dbQuery SoloMoveResult.SEPARATE
+        val others = Members.selectAll()
+            .where { (Members.boardId eq boardId) and (Members.userId neq ownerId) }.count()
+        val invites = Invites.selectAll()
+            .where { (Invites.boardId eq boardId) and Invites.revokedAt.isNull() }.count()
+        if (others > 0 || invites > 0) return@dbQuery SoloMoveResult.SEPARATE
+        Members.deleteWhere { Members.boardId eq boardId }
+        Boards.update({ Boards.id eq boardId }) { it[Boards.folderId] = folderId }
+        SoloMoveResult.MOVED
+    }
+
+    /** 캔버스를 다른 폴더로 옮긴다. folder_id만 바꾼다. */
+    suspend fun moveBoardToFolder(boardId: String, folderId: String) {
+        dbQuery { Boards.update({ Boards.id eq boardId }) { it[Boards.folderId] = folderId } }
+    }
+
+    /** 폴더를 공유 꼭대기로 연다. 폴더 행과 소유자 멤버 행을 한 트랜잭션에 만든다(멱등). */
+    suspend fun shareFolder(folderId: String, ownerId: UUID, name: String) = dbQuery {
+        val now = System.currentTimeMillis()
+        Folders.insertIgnore {
+            it[id] = folderId
+            it[Folders.ownerId] = ownerId
+            it[Folders.name] = name
+            it[createdAt] = now
+        }
+        val row = folderIn(folderId)!!
+        if (row.ownerId == ownerId && row.parentId == null) {
+            FolderMembers.insertIgnore {
+                it[FolderMembers.folderId] = folderId
+                it[FolderMembers.userId] = ownerId
+                it[role] = "owner"
+                it[createdAt] = now
+            }
+        }
+    }
+
+    /** 공유 폴더 안에 폴더를 등록한다. 소유자는 공유 꼭대기 소유자, 멤버 행은 없다(멱등). */
+    suspend fun shareFolderIn(folderId: String, parentId: String, name: String) = dbQuery {
+        val ownerId = rootOwnerIn(parentId)
+        Folders.insertIgnore {
+            it[id] = folderId
+            it[Folders.ownerId] = ownerId
+            it[Folders.name] = name
+            it[Folders.parentId] = parentId
+            it[createdAt] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun moveFolder(folderId: String, parentId: String) {
+        dbQuery { Folders.update({ Folders.id eq folderId }) { it[Folders.parentId] = parentId } }
+    }
+
+    suspend fun renameFolder(folderId: String, name: String) {
+        dbQuery { Folders.update({ Folders.id eq folderId }) { it[Folders.name] = name } }
+    }
+
+    /** 폴더 행을 지운다. 아래 폴더, 안의 캔버스, 그 멤버·초대·파일 메타는 FK cascade로 같이 지워진다. */
+    suspend fun deleteFolder(folderId: String): Boolean = dbQuery {
+        Folders.deleteWhere { Folders.id eq folderId } > 0
     }
 
     /**
@@ -348,21 +491,33 @@ class BoardRepository(
         dbQuery { Boards.update({ Boards.id eq boardId }) { it[Boards.name] = name } }
     }
 
-    /** 파일함을 다른 부모 아래로 옮긴다. parent_id만 바꾼다. */
-    suspend fun reparentBoard(boardId: String, parentId: String) {
-        dbQuery { Boards.update({ Boards.id eq boardId }) { it[Boards.parentId] = parentId } }
+    /**
+     * 캔버스의 역할: 그 보드의 멤버 행 → 없으면 folder_id부터 폴더 부모 줄을 올라가며 처음 만나는 멤버 행.
+     * 보드까지 포함해 깊이 상한 [MAX_DEPTH] 단계까지만 본다. sync 멤버 검사(N4)도 같은 규칙을 쓴다.
+     */
+    suspend fun roleOf(boardId: String, userId: UUID): String? = dbQuery {
+        Members.selectAll().where { (Members.boardId eq boardId) and (Members.userId eq userId) }
+            .singleOrNull()?.let { return@dbQuery it[Members.role] }
+        val folderId = Boards.selectAll().where { Boards.id eq boardId }.singleOrNull()?.get(Boards.folderId)
+            ?: return@dbQuery null
+        folderRoleIn(folderId, userId, MAX_DEPTH - 1)
     }
 
-    /** 이 보드나 부모 체인에서 처음 만나는 멤버 역할. 파일함은 공유 루트의 멤버십을 물려받는다. */
-    suspend fun roleOf(boardId: String, userId: UUID): String? = dbQuery {
-        var id: String? = boardId
-        repeat(MAX_DEPTH) {
-            val current = id ?: return@dbQuery null
-            Members.selectAll().where { (Members.boardId eq current) and (Members.userId eq userId) }
-                .singleOrNull()?.let { return@dbQuery it[Members.role] }
-            id = Boards.selectAll().where { Boards.id eq current }.singleOrNull()?.get(Boards.parentId)
+    /** 폴더의 역할: 자기 멤버 행 → 없으면 부모 폴더 줄. */
+    suspend fun folderRoleOf(folderId: String, userId: UUID): String? = dbQuery {
+        folderRoleIn(folderId, userId, MAX_DEPTH)
+    }
+
+    private fun folderRoleIn(start: String, userId: UUID, steps: Int): String? {
+        var id: String? = start
+        repeat(steps) {
+            val current = id ?: return null
+            FolderMembers.selectAll()
+                .where { (FolderMembers.folderId eq current) and (FolderMembers.userId eq userId) }
+                .singleOrNull()?.let { return it[FolderMembers.role] }
+            id = Folders.selectAll().where { Folders.id eq current }.singleOrNull()?.get(Folders.parentId)
         }
-        null
+        return null
     }
 
     suspend fun memberCount(boardId: String): Int = dbQuery {
@@ -377,37 +532,92 @@ class BoardRepository(
             .map { MemberUser(it[Users.id], it[Users.name], it[Users.avatar], it[Members.role]) }
     }
 
-    /** 멤버인 공유 루트와 그 아래 파일함 전부. 파일함은 루트의 역할을 물려받고 부모 id를 싣는다. */
+    suspend fun membersOfFolder(folderId: String): List<MemberUser> = dbQuery {
+        FolderMembers.join(Users, JoinType.INNER, FolderMembers.userId, Users.id)
+            .selectAll().where { FolderMembers.folderId eq folderId }
+            .orderBy(FolderMembers.createdAt to SortOrder.ASC)
+            .map { MemberUser(it[Users.id], it[Users.name], it[Users.avatar], it[FolderMembers.role]) }
+    }
+
+    /**
+     * 이 계정이 볼 수 있는 공유 폴더 전부. 멤버 행이 있는 폴더와 그 아래 폴더들이다.
+     * 아래 폴더는 가장 가까운 멤버 행의 역할과 공유 꼭대기 소유자 이름을 물려받는다.
+     */
+    suspend fun foldersForUser(userId: UUID): List<MemberFolder> = dbQuery { foldersForUserIn(userId).values.toList() }
+
+    private fun foldersForUserIn(userId: UUID): Map<String, MemberFolder> {
+        val out = linkedMapOf<String, MemberFolder>()
+        FolderMembers.join(Folders, JoinType.INNER, FolderMembers.folderId, Folders.id)
+            .join(Users, JoinType.INNER, Folders.ownerId, Users.id)
+            .selectAll().where { FolderMembers.userId eq userId }
+            .forEach {
+                val f = MemberFolder(it[Folders.id], it[Folders.name], it[FolderMembers.role], it[Users.name], it[Folders.parentId])
+                out[f.id] = f
+            }
+        var frontier = out.values.toList()
+        repeat(MAX_DEPTH) {
+            if (frontier.isEmpty()) return@repeat
+            val byId = frontier.associateBy { it.id }
+            frontier = Folders.selectAll().where { Folders.parentId inList byId.keys }.mapNotNull {
+                if (it[Folders.id] in out) return@mapNotNull null
+                val parent = byId.getValue(it[Folders.parentId]!!)
+                MemberFolder(it[Folders.id], it[Folders.name], parent.role, parent.ownerName, parent.id)
+            }
+            frontier.forEach { out[it.id] = it }
+        }
+        return out
+    }
+
+    /** 따로 공유받은 캔버스와, 볼 수 있는 공유 폴더 안 캔버스 전부. 폴더 안 캔버스는 폴더의 역할을 물려받는다. */
     suspend fun boardsForUser(userId: UUID): List<MemberBoard> = dbQuery {
-        val roots = Boards.join(Members, JoinType.INNER, Boards.id, Members.boardId)
+        val out = linkedMapOf<String, MemberBoard>()
+        Boards.join(Members, JoinType.INNER, Boards.id, Members.boardId)
             .join(Users, JoinType.INNER, Boards.ownerId, Users.id)
             .selectAll().where { Members.userId eq userId }
-            .map { MemberBoard(it[Boards.id], it[Boards.name], it[Members.role], it[Users.name], it[Boards.parentId]) }
-        val out = roots.toMutableList()
-        var frontier = roots
-        while (frontier.isNotEmpty()) {
-            val byId = frontier.associateBy { it.id }
-            frontier = Boards.selectAll().where { Boards.parentId inList byId.keys }.map {
-                val parent = byId.getValue(it[Boards.parentId]!!)
-                MemberBoard(it[Boards.id], it[Boards.name], parent.role, parent.ownerName, parent.id)
-            }.filter { child -> out.none { it.id == child.id } }
-            out += frontier
+            .forEach {
+                out[it[Boards.id]] =
+                    MemberBoard(it[Boards.id], it[Boards.name], it[Members.role], it[Users.name], it[Boards.folderId])
+            }
+        val folders = foldersForUserIn(userId)
+        if (folders.isNotEmpty()) {
+            Boards.selectAll().where { Boards.folderId inList folders.keys }.forEach {
+                if (it[Boards.id] in out) return@forEach
+                val folder = folders.getValue(it[Boards.folderId]!!)
+                out[it[Boards.id]] = MemberBoard(it[Boards.id], it[Boards.name], folder.role, folder.ownerName, folder.id)
+            }
         }
-        out
+        out.values.toList()
     }
 
     suspend fun boardForUser(boardId: String, userId: UUID): MemberBoard? {
         val role = roleOf(boardId, userId) ?: return null
+        val root = shareRootOfBoard(boardId)
         return dbQuery {
-            Boards.join(Users, JoinType.INNER, Boards.ownerId, Users.id)
-                .selectAll().where { Boards.id eq boardId }
-                .singleOrNull()
-                ?.let { MemberBoard(it[Boards.id], it[Boards.name], role, it[Users.name], it[Boards.parentId]) }
+            val board = Boards.selectAll().where { Boards.id eq boardId }.singleOrNull() ?: return@dbQuery null
+            MemberBoard(boardId, board[Boards.name], role, userName(root?.ownerId ?: board[Boards.ownerId]), board[Boards.folderId])
         }
     }
 
+    suspend fun folderForUser(folderId: String, userId: UUID): MemberFolder? {
+        val role = folderRoleOf(folderId, userId) ?: return null
+        val root = shareRootOfFolder(folderId)
+        return dbQuery {
+            val folder = folderIn(folderId) ?: return@dbQuery null
+            MemberFolder(folderId, folder.name, role, userName(root?.ownerId ?: folder.ownerId), folder.parentId)
+        }
+    }
+
+    private fun userName(id: UUID): String = Users.selectAll().where { Users.id eq id }.single()[Users.name]
+
     /** Revokes any active invite for the board and returns a fresh raw token. */
     suspend fun reissueInvite(boardId: String): String = dbQuery {
+        // 보드 행을 잠가 [moveSoloBoardIntoFolder]와 엇갈리지 않는다. 그사이 폴더로 들어갔으면 보드 초대를 만들지 않는다.
+        val board = Boards.selectAll().where { Boards.id eq boardId }.forUpdate().singleOrNull()
+        if (board?.get(Boards.folderId) != null &&
+            Members.selectAll().where { Members.boardId eq boardId }.empty()
+        ) {
+            throw ConflictException("보드가 공유 폴더로 옮겨졌어요. 다시 시도해 주세요")
+        }
         val now = System.currentTimeMillis()
         Invites.update({ (Invites.boardId eq boardId) and Invites.revokedAt.isNull() }) {
             it[revokedAt] = now
@@ -421,21 +631,70 @@ class BoardRepository(
         raw
     }
 
-    /** Board name and owner name for a non-revoked token, or null when missing/revoked. No auth. */
+    /** 폴더 초대 링크를 새로 만든다. 옛 링크는 멈춘다. */
+    suspend fun reissueFolderInvite(folderId: String): String = dbQuery {
+        val now = System.currentTimeMillis()
+        FolderInvites.update({ (FolderInvites.folderId eq folderId) and FolderInvites.revokedAt.isNull() }) {
+            it[revokedAt] = now
+        }
+        val raw = InviteTokens.generate()
+        FolderInvites.insert {
+            it[token] = InviteTokens.hash(raw)
+            it[FolderInvites.folderId] = folderId
+            it[createdAt] = now
+        }
+        raw
+    }
+
+    /** Board (or folder) name and owner name for a non-revoked token, or null when missing/revoked. No auth. */
     suspend fun previewInvite(rawToken: String): InvitePreview? = dbQuery {
+        val hash = InviteTokens.hash(rawToken)
         Invites.join(Boards, JoinType.INNER, Invites.boardId, Boards.id)
             .join(Users, JoinType.INNER, Boards.ownerId, Users.id)
             .selectAll()
-            .where { (Invites.token eq InviteTokens.hash(rawToken)) and Invites.revokedAt.isNull() }
+            .where { (Invites.token eq hash) and Invites.revokedAt.isNull() }
             .singleOrNull()
-            ?.let { InvitePreview(it[Boards.name], it[Users.name]) }
+            ?.let { return@dbQuery InvitePreview(it[Boards.name], it[Users.name]) }
+        FolderInvites.join(Folders, JoinType.INNER, FolderInvites.folderId, Folders.id)
+            .join(Users, JoinType.INNER, Folders.ownerId, Users.id)
+            .selectAll()
+            .where { (FolderInvites.token eq hash) and FolderInvites.revokedAt.isNull() }
+            .singleOrNull()
+            ?.let { InvitePreview(it[Folders.name], it[Users.name], "folder") }
     }
 
-    /** Returns the board id for a non-revoked token, or null when missing/revoked. */
-    suspend fun activeInviteBoard(rawToken: String): String? = dbQuery {
+    /** The board or folder for a non-revoked token, or null when missing/revoked. */
+    suspend fun activeInvite(rawToken: String): InviteTarget? = dbQuery {
+        val hash = InviteTokens.hash(rawToken)
         Invites.selectAll()
-            .where { (Invites.token eq InviteTokens.hash(rawToken)) and Invites.revokedAt.isNull() }
-            .singleOrNull()?.get(Invites.boardId)
+            .where { (Invites.token eq hash) and Invites.revokedAt.isNull() }
+            .singleOrNull()?.let { return@dbQuery InviteTarget(false, it[Invites.boardId]) }
+        FolderInvites.selectAll()
+            .where { (FolderInvites.token eq hash) and FolderInvites.revokedAt.isNull() }
+            .singleOrNull()?.let { InviteTarget(true, it[FolderInvites.folderId]) }
+    }
+
+    /** 폴더에 편집자로 들어간다. 폴더 행을 잠가 동시 수락이 인원 상한을 같이 넘지 못한다. */
+    suspend fun joinFolder(folderId: String, userId: UUID): JoinResult = dbQuery {
+        Folders.selectAll().where { Folders.id eq folderId }.forUpdate().singleOrNull()
+            ?: return@dbQuery JoinResult.MISSING
+        val existing = FolderMembers.selectAll()
+            .where { (FolderMembers.folderId eq folderId) and (FolderMembers.userId eq userId) }
+            .singleOrNull()
+        if (existing != null) return@dbQuery JoinResult.ALREADY_MEMBER
+        val count = FolderMembers.selectAll().where { FolderMembers.folderId eq folderId }.count()
+        if (count >= maxMembersPerBoard.toLong()) return@dbQuery JoinResult.FULL
+        FolderMembers.insert {
+            it[FolderMembers.folderId] = folderId
+            it[FolderMembers.userId] = userId
+            it[role] = "editor"
+            it[createdAt] = System.currentTimeMillis()
+        }
+        JoinResult.JOINED
+    }
+
+    suspend fun removeFolderMember(folderId: String, userId: UUID): Boolean = dbQuery {
+        FolderMembers.deleteWhere { (FolderMembers.folderId eq folderId) and (FolderMembers.userId eq userId) } > 0
     }
 
     suspend fun inviteCount(boardId: String): Int = dbQuery {
@@ -545,17 +804,9 @@ class BoardRepository(
         }
     }
 
-    private fun rootIn(boardId: String): String {
-        var id = boardId
-        repeat(MAX_DEPTH) {
-            id = Boards.selectAll().where { Boards.id eq id }.singleOrNull()?.get(Boards.parentId) ?: return id
-        }
-        return id
-    }
-
     companion object {
-        /** 부모 체인 상한. 사이클이 생겨도 무한 루프가 되지 않는다. */
-        private const val MAX_DEPTH = 32
+        /** 폴더 줄 깊이 상한. 사이클이 생겨도 무한 루프가 되지 않는다. */
+        const val MAX_DEPTH = 32
 
         /** D12: 500 MB per board. */
         const val DEFAULT_MAX_BOARD_FILE_BYTES: Long = 500L * 1024 * 1024

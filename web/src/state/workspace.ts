@@ -8,12 +8,20 @@ import type { AINoteRef } from "./aiGate";
 import { useStorage } from "./storage";
 import { SYSTEM_BOARD_ID, isSystemBoardNote, newBoardId } from "./boardIds";
 import {
+  FolderOpError,
+  canMoveBoardTo,
+  canMoveFolderTo,
+  folderSubtreeIds,
+  wouldCreateFolderCycle,
+} from "./folders";
+import {
   getDB,
   makeFrameNote,
   type Board,
   type Connection,
   type ConnectionSide,
   type EmbeddingCacheEntry,
+  type Folder,
   type Note,
   type NoteKind,
   type TextSize,
@@ -48,6 +56,7 @@ import {
   isActiveBoard,
   docKeyForBoard,
   destroyBoardDocs,
+  scheduleInactiveClose,
 } from "./ydoc/activeDoc";
 import {
   putNote as putNoteDoc,
@@ -55,6 +64,7 @@ import {
   updateNoteFields,
   deleteNote as deleteNoteDoc,
   deleteConnection as deleteConnectionDoc,
+  putConnection as putConnectionDoc,
   putBoard as putBoardDoc,
   notesMap,
   connectionsMap,
@@ -167,11 +177,11 @@ import { searchMemos as searchMemosImpl } from "./memoSearch";
 import { normalizeTitle, normalizeTitleTyping } from "./memoTitle";
 import { getTemplate } from "@/templates";
 import type { Translator } from "@/i18n";
+import { canEditCanvas, notifyCanvasMoveFailed, notifyCanvasViewOnly } from "./canvasEdit";
 import {
   anchorPoint,
   nearestSide,
 } from "@/components/workspace/connectors/geometry";
-import { useShare } from "./share/store";
 import { useAuth } from "./auth";
 
 /**
@@ -195,10 +205,15 @@ export type WorkspaceView = "canvas" | "table";
 export type SimpleMode = boolean;
 
 /**
- * 캔버스 카드 종류.
- * 10종은 [[NoteKind]]와 동일 (FEAT-capture). storage 저장 시 그대로 매핑.
+ * 캔버스 카드 종류. [[NoteKind]]에서 옛 파일함 카드("board")만 뺐다 — 그 행은 마이그레이션이
+ * 지우고, 남은 것이 있어도 캔버스에 싣지 않는다([[isLegacyBoardNote]]).
  */
-export type CardKind = NoteKind;
+export type CardKind = Exclude<NoteKind, "board">;
+
+/** finder-folders N9: 옛 파일함 카드 행. 폴더는 Finder 안에만 있어 캔버스에 싣지 않는다. */
+export function isLegacyBoardNote(note: { kind: NoteKind }): boolean {
+  return note.kind === "board";
+}
 
 /**
  * 사이드바 도구 식별자.
@@ -272,11 +287,6 @@ export interface Card {
   fixedHeight?: boolean;
   attachmentRef?: string;
   mediaType?: string;
-  /**
-   * FEAT-subcanvas: kind="board" 함 카드가 가리키는 서브 보드(캔버스) id.
-   * 영속 시 content JSON(`__moss_subcanvas_v1__`)에 인코딩된다.
-   */
-  boardRef?: string;
   /**
    * FEAT-markdown-memo-pen: 펜 모드로 이 카드 위에 덧그린 손글씨 레이어(JSON `{paths}`).
    * content와 독립 — 마크다운 본문 위에 겹쳐 그린다. 없으면 그림 없음.
@@ -358,17 +368,11 @@ export interface PendingBoardUndo {
 export const BOARD_UNDO_MS = 5000;
 
 /**
- * FEAT-subcanvas: 함 카드(서브 보드 트리) 삭제를 5초간 되돌릴 수 있도록 보관하는 스냅샷.
- * cascade로 지운 board/note/connection/embedding row 전부와, 화면에서 제거된 함 카드,
- * 삭제 시점의 보드를 담는다. 만료 시 OPFS blob까지 영구 삭제한다.
+ * finder-folders N1: 폴더 지우기를 5초간 되돌릴 스냅샷. 지운 폴더·캔버스·메모·연결선·임베딩
+ * 행 전부다. 만료되면 사진 파일을 파일 규칙으로 치우고 공유 사본을 정리한다.
  */
-export interface PendingSubcanvasUndo {
-  /** 화면에서 제거된 함 카드들 (같은 보드면 복원 시 다시 cards에 추가). */
-  funnelCards: Card[];
-  /** 삭제 시점 currentBoardId — 복원 시 같은 보드일 때만 함 카드를 뷰에 되살린다. */
-  boardAtDeletion: string;
-  /** 함 카드 자체의 note row (re-put 대상). */
-  funnelNotes: Note[];
+export interface PendingFolderUndo {
+  folders: Folder[];
   boards: Board[];
   notes: Note[];
   connections: Connection[];
@@ -440,21 +444,16 @@ function sweepFiles(refs: readonly (string | undefined)[]): void {
 }
 
 /**
- * 웨이브 5 리뷰(W5-1): 함 삭제는 미러 행을 지우고 카드를 5초 되돌리기 스냅샷에만 둔다. 그 스냅샷과,
+ * 웨이브 5 리뷰(W5-1): 폴더 삭제는 미러 행을 지우고 메모를 5초 되돌리기 스냅샷에만 둔다. 그 스냅샷과,
  * 지우기·되살리기가 도는 동안의 틈이 가리키는 사진 파일을 파일 규칙 5번으로 건다. 스냅샷을 버릴
- * 때는 subcanvasFileRefs를 sweepFiles로 넘겨 파일 규칙으로 다시 판정한다 — 남은 기록 단계가
- * 쥔 파일은 남는다.
+ * 때는 그 파일을 sweepFiles로 넘겨 파일 규칙으로 다시 판정한다 — 남은 기록 단계가 쥔 파일은 남는다.
  */
-const funnelFilesInFlight = new Set<readonly (string | undefined)[]>();
-
-function subcanvasFileRefs(p: PendingSubcanvasUndo): (string | undefined)[] {
-  return [...p.funnelNotes, ...p.notes].map((n) => n.attachmentRef);
-}
+const filesInFlight = new Set<readonly (string | undefined)[]>();
 
 setPendingFileRefs(function* () {
-  const pending = useWorkspace.getState().pendingSubcanvasUndo;
-  if (pending) yield* subcanvasFileRefs(pending);
-  for (const refs of funnelFilesInFlight) yield* refs;
+  const folderPending = useWorkspace.getState().pendingFolderUndo;
+  if (folderPending) yield* folderPending.notes.map((n) => n.attachmentRef);
+  for (const refs of filesInFlight) yield* refs;
 });
 
 /**
@@ -550,8 +549,6 @@ const CARD_ASPECT_BY_KIND: Record<CardKind, number> = {
   mindmap: 1150 / 1147,
   image: 941 / 1081,
   link: 806 / 1151,
-  // FEAT-subcanvas: 함 카드는 PNG 없이 폴더 스타일로 렌더 — 정사각 비율.
-  board: 1,
   // FEAT-sticky-redesign: 메모판 틀 — PNG 없음, 정사각 비율로 폴백.
   frame: 1,
   // FEAT-text-tool: 텍스트는 종이가 없다 — 비율 강제하지 않음(정사각 폴백은 미사용).
@@ -617,6 +614,8 @@ interface WorkspaceState {
 
   /** 사용자 보드 목록 (시스템 보드는 포함하지 않음). 최근 수정 순. */
   boards: Board[];
+  /** finder-folders N1: Finder 폴더 목록(B안). 이름 순. */
+  folders: Folder[];
   /** 현재 표시 중인 보드 id — 시스템 보드도 예외 없는 UUID id다(n1, "system" 센티널 없음). */
   currentBoardId: CurrentBoardId;
   /** Cmd+B 토글용 — 가장 최근에 머물렀던 사용자 보드 id. */
@@ -695,7 +694,11 @@ interface WorkspaceState {
    * sink가 없으면(라우터 없는 테스트 환경) setCurrentBoard로 폴백한다.
    */
   navigateToBoard: (id: CurrentBoardId) => Promise<void>;
-  createBoard: (name?: string) => Promise<string>;
+  /**
+   * 새 캔버스를 만들고 연다. finder-folders N6: opts.folderId 면 그 폴더 안에 만들고(공유 폴더면
+   * 그 멤버에게 열린다), opts.navigate=false 면 지금 캔버스에 머문다. 만들지 못하면 지금 보드 id 다.
+   */
+  createBoard: (name?: string, opts?: { folderId?: string | null; navigate?: boolean }) => Promise<string>;
   /**
    * FEAT-templates: 새 보드 생성 + 템플릿의 초기 카드 자동 배치 + 그 보드로 전환.
    * 빈 이름은 i18n 기본명("이름 없는 보드")으로 폴백.
@@ -765,7 +768,7 @@ interface WorkspaceState {
   ) => string;
   /**
    * 카드 복제(⌘C → ⌘V). source 카드마다 새 id로 (dx, dy)만큼 비켜 만들고 복제본을 고른다.
-   * 함 카드(kind "board")는 서브 보드를 둘이 가리키게 되므로 건너뛴다. 연결선은 복제하지 않는다.
+   * 연결선은 복제하지 않는다.
    * 소속 판은 복제본 자리로 다시 정한다. 만든 id 목록을 돌려준다.
    */
   duplicateCards: (source: readonly Card[], dx: number, dy: number) => string[];
@@ -988,10 +991,9 @@ interface WorkspaceState {
   /** wall-marker n6: 벽 획 묶음을 바꾼다. 빈 배열이면 푼다. 중복·없는 id는 거른다. */
   selectWallStrokes: (ids: string[]) => void;
 
-  /** `deleteConfirmed`: D9 확인을 이미 받았다(내부 재호출용). */
-  remove: (id: string, opts?: { deleteConfirmed?: boolean }) => void;
+  remove: (id: string) => void;
   /** ids를 주면 그 카드들을, 생략하면 지금 선택을 지운다. */
-  removeSelected: (ids?: string[], opts?: { deleteConfirmed?: boolean }) => void;
+  removeSelected: (ids?: string[]) => void;
 
   /* ─────────── FEAT-trash: 휴지통 ─────────── */
   /** 휴지통 패널 열림 상태. */
@@ -1051,21 +1053,10 @@ interface WorkspaceState {
   draggingMulti: boolean;
   setDragging: (id: string | null, multi?: boolean) => void;
 
-  /* ─────────── FEAT-subcanvas: 캔버스 안의 "함" ─────────── */
-  /** 함 카드(boardRef)별 서브 보드의 카드 수 — "카드 N개" 표시용. 보드 로드 시 갱신. */
-  subcanvasCounts: Record<string, number>;
-  /** 카드 드래그 중 위에 올라온 함 카드 id — 드롭 하이라이트용. transient. */
-  dropTargetFunnelId: string | null;
-  setDropTargetFunnel: (id: string | null) => void;
-  /**
-   * 카드 드래그 중 위에 올라온 브레드크럼 조상 조각의 boardId — 밖으로 내보내기
-   * 드롭 하이라이트용. transient. dropTargetFunnelId(안으로)와 대칭.
-   */
-  dropTargetCrumbId: string | null;
-  setDropTargetCrumb: (id: string | null) => void;
+  /* ─────────── 드롭 하이라이트 ─────────── */
   /**
    * FEAT-trash-drag: 카드 드래그 중 커서가 독의 휴지통 버튼 위에 있는가 — 드롭
-   * 하이라이트용. transient. dropTargetFunnelId·dropTargetCrumbId와 같은 성격이다.
+   * 하이라이트용. transient.
    */
   dropTargetTrash: boolean;
   setDropTargetTrash: (v: boolean) => void;
@@ -1083,42 +1074,33 @@ interface WorkspaceState {
    */
   wobbleFrameId: string | null;
   setWobbleFrame: (id: string | null) => void;
-  /** 현재 보드의 함 카드들에 대한 카드 수를 다시 집계해 subcanvasCounts 갱신. */
-  refreshSubcanvasCounts: () => Promise<void>;
   /**
-   * 현재 보드 (x,y)에 함 카드 + 연결된 빈 서브 보드(parentBoardId=현재)를 생성한다.
-   * @returns 생성된 함 카드 id.
+   * finder-folders N8: 카드(여러 장)를 다른 캔버스로 옮긴다 — 탭이나 Finder 안 캔버스에 떨굴 때.
+   * 도착 캔버스의 보이는 영역 가운데에 서로의 배치를 지켜 놓는다. 판을 옮기면 그 판 위 메모도
+   * 함께 간다. 함께 옮긴 카드끼리의 연결선은 같이 가고, 남는 카드와 이어진 선은 끊는다.
+   * 출발 캔버스의 지우기가 기록 1단계라 cmd+z 한 번에 되돌린다(도착 쪽도 함께 치운다).
+   * 옮겼으면 true.
    */
-  createSubcanvas: (x: number, y: number) => string;
-  /**
-   * 화면 중앙의 world 좌표에 함 카드 + 빈 서브 보드를 만든다(독 Enter/클릭 생성 —
-   * addCardAtViewportCenter·addFrameAtViewportCenter와 같은 규약).
-   */
-  createSubcanvasAtViewportCenter: (viewportSize?: { width: number; height: number }) => string;
-  /** 함 카드의 boardRef 서브 보드로 진입(setCurrentBoard). */
-  enterSubcanvas: (cardId: string) => Promise<void>;
-  /** 현재 보드의 부모 보드로 이동. 부모 없으면(루트/시스템) no-op. */
-  goToParent: () => Promise<void>;
-  /** currentBoardId에서 parentBoardId 체인을 거슬러 루트→현재 순 경로. 시스템 보드면 []. */
-  getBreadcrumb: () => { id: string; name: string }[];
-  /**
-   * 카드를 함 카드의 서브 보드로 이동한다. boardId만 바꾸고 현재 뷰에서 제거.
-   * 자기 자신/사이클(함을 자기 자손 보드로) 이동은 no-op.
-   */
-  moveCardToSubcanvas: (cardId: string, funnelCardId: string) => Promise<void>;
-  /**
-   * FEAT-eject: 카드를 현재(서브) 보드에서 상위/조상 보드(targetBoardId)로 내보낸다.
-   * moveCardToSubcanvas의 정확한 역방향 — boardId만 바꾸고 현재 뷰에서 제거.
-   * targetBoardId가 시스템 보드면 boardId=null로 저장(storageBoardId). 함 카드면
-   * 그 서브 보드의 parentBoardId를 targetBoardId로 reparent한다.
-   */
-  moveCardToBoard: (cardId: string, targetBoardId: CurrentBoardId) => Promise<void>;
-  /** 함 카드 cascade 삭제를 5초간 되돌릴 스냅샷 (없으면 null). UI 토스트가 구독. */
-  pendingSubcanvasUndo: PendingSubcanvasUndo | null;
-  /** 스냅샷의 모든 row를 re-put하고 함 카드를 뷰에 되살린다. */
-  undoSubcanvasRemove: () => Promise<void>;
-  /** undo 포기(×/만료) — 보류 중 blob을 영구 삭제하고 스냅샷 비움. */
-  clearSubcanvasUndo: () => void;
+  moveCardsToCanvas: (cardIds: string[], targetBoardId: string) => Promise<boolean>;
+  /** finder-folders N8: 카드 드래그 중 커서 아래 탭·Finder 캔버스 id — 드롭 강조용. transient. */
+  dropTargetCanvasId: string | null;
+  setDropTargetCanvas: (id: string | null) => void;
+
+  /* ─────────── finder-folders N1: 폴더 ───────────
+   * 거부는 FolderOpError(code: cycle | system-board | not-found)로 던진다. */
+  /** 폴더를 만든다. parentFolderId를 빼면 root다. 새 폴더 id를 돌려준다. */
+  createFolder: (name: string, parentFolderId?: string | null) => Promise<string>;
+  renameFolder: (id: string, name: string) => Promise<void>;
+  /** 폴더를 parentFolderId 아래로(null이면 root로) 옮긴다. 자기·자기 아래로는 거부한다. */
+  moveFolder: (id: string, parentFolderId: string | null) => Promise<void>;
+  /** 캔버스를 폴더로(null이면 root로) 옮긴다. 기본 캔버스는 거부한다. */
+  moveBoardToFolder: (boardId: string, folderId: string | null) => Promise<void>;
+  /** 폴더와 안의 폴더·캔버스를 함께 지운다. 5초 동안 undoFolderRemove로 되살린다. */
+  removeFolderWithUndo: (id: string) => Promise<void>;
+  pendingFolderUndo: PendingFolderUndo | null;
+  undoFolderRemove: () => Promise<void>;
+  /** 되돌리기 포기 — 삭제 확정. 사진 파일을 파일 규칙으로 치운다. */
+  clearFolderUndo: () => void;
 
   /* ─────────── FEAT-memo-fulltext-search (W4) ─────────── */
   /** 현재 검색어. 빈 문자열이면 검색 비활성(전체 표시). UI/캔버스가 구독. */
@@ -1146,10 +1128,10 @@ interface WorkspaceState {
 }
 
 function isCaptureKind(kind: CardKind): boolean {
-  // board·frame은 텍스트 입력 카드가 아니다 — drop/더블클릭 시 편집 모드로 들어가지 않는다.
+  // frame은 텍스트 입력 카드가 아니다 — drop/더블클릭 시 편집 모드로 들어가지 않는다.
   // FEAT-photo-card: 사진도 인라인 편집(editingId)으로 들어가지 않는다 — 캡션은 우클릭
   // 메뉴로만 열고, 더블클릭은 크게 보기다. next-card 양산 흐름(Enter)에서도 제외된다.
-  return kind !== "board" && kind !== "frame" && kind !== "photo";
+  return kind !== "frame" && kind !== "photo";
 }
 
 function kindToDefaultToolId(kind: CardKind): ToolId {
@@ -1190,9 +1172,6 @@ export function kindForTool(toolId: ToolId): CardKind {
     // FEAT-text-tool: 독 "텍스트" 도구 → textbox.
     case "textbox":
       return "textbox";
-    // FEAT-subcanvas: board 도구 → 함 카드.
-    case "board":
-      return "board";
     // FEAT-sticky-redesign n8: 독 드래그 프리뷰 크기 계산용 — 실제 생성은 addFrameAt.
     case "frame":
       return "frame";
@@ -1219,9 +1198,6 @@ export function widthForKind(kind: CardKind): number {
       return 220;
     case "image":
       return 200;
-    // FEAT-subcanvas: 함 카드 — 폴더 카드 느낌의 작은 정사각.
-    case "board":
-      return 200;
     // FEAT-sticky-redesign: 메모판 기본 폭. addFrameAt은 실제로 이 값을 직접 쓴다.
     case "frame":
       return FRAME_DEFAULT_WIDTH;
@@ -1238,8 +1214,8 @@ export function widthForKind(kind: CardKind): number {
 }
 
 /**
- * 화면 중앙의 client 좌표(sx,sy) — addCardAtViewportCenter·addFrameAtViewportCenter·
- * createSubcanvasAtViewportCenter가 공유하는 계산(2단계 리뷰 P1-4: 좌표 계산 단일화).
+ * 화면 중앙의 client 좌표(sx,sy) — addCardAtViewportCenter·addFrameAtViewportCenter가
+ * 공유하는 계산(2단계 리뷰 P1-4: 좌표 계산 단일화).
  * 사이드바가 걷혀 캔버스가 화면 왼쪽 끝부터 시작하므로 fallback도 window 전체 폭.
  */
 function viewportCenterScreenPoint(viewportSize?: { width: number; height: number }): {
@@ -1275,9 +1251,9 @@ function rectsOverlapWorld(
 
 /**
  * n10 브라우저 결함4: 독 Enter(또는 화면 가운데 생성)는 매번 같은 화면 중앙
- * 월드 좌표를 계산한다 — 메모판·메모·파일함을 연달아 만들면 정확히 같은 자리에
+ * 월드 좌표를 계산한다 — 메모판·메모를 연달아 만들면 정확히 같은 자리에
  * 겹쳐 쌓였다(하나를 살짝 끌면 바로 밑 카드에 흡수됐다). addCardAtViewportCenter·
- * addFrameAtViewportCenter·createSubcanvasAtViewportCenter가 공유하는 보정 —
+ * addFrameAtViewportCenter가 공유하는 보정 —
  * 그 자리에 이미(비-frame) 카드가 있으면 spec §4 드롭 규칙과 같은 24px 간격으로
  * 대각선으로 비켜 놓는다. frame은 배경 레이어라 충돌 판정에서 뺀다.
  */
@@ -1344,64 +1320,9 @@ const clamp = (n: number, lo: number, hi: number) =>
 
 /* ─────────── 영속 매핑 ─────────── */
 
-/** FEAT-subcanvas: 함 카드 content에 박는 마커. boardRef와 함께 JSON 인코딩. */
-const SUBCANVAS_MARKER = "__moss_subcanvas_v1__";
-
-/**
- * 함(board) 카드 content 인코딩(boardRef를 가리킨다). 외부 브리지가 현재 보드 아닌 곳에
- * funnel 카드를 만들 때 쓴다 — encodeCardContent board 분기와 단일 소스.
- */
-export function encodeSubcanvas(boardRef: string): string {
-  return JSON.stringify({ [SUBCANVAS_MARKER]: true, boardRef });
-}
-
-/**
- * 함 카드 content에서 가리키는 보드 id를 복원한다. 마커가 없거나 손상됐거나 boardRef가 비면
- * undefined — 렌더는 빈 함으로, 공유는 "옮길 파일함 없음"으로 읽는다. 인코딩(`encodeSubcanvas`)의
- * 짝이라 함 카드 형식을 읽는 곳은 모두 이것을 쓴다.
- */
-export function decodeSubcanvasRef(content: string): string | undefined {
-  try {
-    const parsed = JSON.parse(content) as {
-      [SUBCANVAS_MARKER]?: boolean;
-      boardRef?: string;
-    };
-    return parsed[SUBCANVAS_MARKER] ? parsed.boardRef || undefined : undefined;
-  } catch {
-    return undefined; // 손상된 content
-  }
-}
-
-function encodeCardContent(card: Card): string {
-  if (card.kind === "board") {
-    return JSON.stringify({
-      [SUBCANVAS_MARKER]: true,
-      boardRef: card.boardRef ?? "",
-    });
-  }
-  return card.content;
-}
-
 function decodeNoteToCard(note: Note): Card {
-  // FEAT-subcanvas: 함 카드 — content JSON에서 boardRef 복원. migration 경로 전에 처리.
-  if (note.kind === "board") {
-    const boardRef = decodeSubcanvasRef(note.content);
-    return {
-      id: note.id,
-      kind: "board",
-      x: note.x,
-      y: note.y,
-      width: note.width,
-      height: note.height,
-      content: "",
-      boardRef,
-      // FEAT-sticky-redesign §4: 파일함 카드도 메모판에 속할 수 있다.
-      frameId: note.frameId,
-      lastVisitedAt: note.lastVisitedAt,
-    };
-  }
-
-  let kind: CardKind = note.kind;
+  // 옛 파일함 카드는 부르는 쪽이 거른다(isLegacyBoardNote). 걸러지지 않은 행은 빈 메모로 둔다.
+  let kind: CardKind = note.kind === "board" ? "text" : note.kind;
   let content = note.content;
 
   // 옛 comment 마커 JSON(__moss_comment_v1__/$comment)이 담긴 text 행도 그대로
@@ -1557,65 +1478,16 @@ export function findOwningFrame(
   return winner;
 }
 
-/**
- * FEAT-subcanvas: candidateId 보드가 ancestorId 보드의 자손(또는 동일)인지.
- * parentBoardId 체인을 거슬러 올라가며 검사. 함을 자기 자손으로 이동(사이클) 차단용.
- */
-function isDescendantBoard(
-  boards: Board[],
-  candidateId: string,
-  ancestorId: string,
-): boolean {
-  let id: string | null | undefined = candidateId;
-  const guard = new Set<string>();
-  while (id && !guard.has(id)) {
-    if (id === ancestorId) return true;
-    guard.add(id);
-    id = boards.find((b) => b.id === id)?.parentBoardId ?? null;
-  }
-  return false;
-}
-
-/**
- * FEAT-subcanvas: currentBoardId에서 parentBoardId 체인을 거슬러 루트→현재 경로.
- * store.getBreadcrumb()와 Breadcrumb 컴포넌트가 공유하는 단일 소스.
- * 시스템 보드 직하의 함이면 시스템 보드를 루트 크럼(name="")으로 포함해
- * "머무는 생각 › …"으로 보이게 한다. 시스템 보드 자체에 있을 땐 [].
- */
-export function computeBreadcrumb(
-  boards: Board[],
-  currentBoardId: string,
-): { id: string; name: string }[] {
-  if (currentBoardId === SYSTEM_BOARD_ID) return [];
-  const chain: { id: string; name: string }[] = [];
-  let id: string | null | undefined = currentBoardId;
-  const guard = new Set<string>();
-  while (id && id !== SYSTEM_BOARD_ID && !guard.has(id)) {
-    guard.add(id);
-    const b = boards.find((x) => x.id === id);
-    if (!b) break;
-    chain.unshift({ id: b.id, name: b.name });
-    const parent = b.parentBoardId ?? null;
-    if (parent === SYSTEM_BOARD_ID) {
-      chain.unshift({ id: SYSTEM_BOARD_ID, name: "" });
-      break;
-    }
-    id = parent;
-  }
-  return chain;
-}
-
 function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
   const storage = useStorage.getState();
   if (!storage.initialized) return Promise.resolve(initialNoteFromCard(card, boardId));
-  const content = encodeCardContent(card);
+  const content = card.content;
   // FEAT-ai-pipeline §2: 메모 저장 시 임베딩 큐로 enqueue.
   // moveCard처럼 본문 변경 없이 호출되는 경로에서도 큐 안에서 콘텐츠 해시
   // 비교로 cache hit이면 skip하므로 안전(AC-4).
-  // FEAT-subcanvas: 함 카드 content는 boardRef JSON일 뿐이라 임베딩 대상 아님 — skip.
   // FEAT-sticky-redesign: 메모판(frame) content는 {name} JSON이라 역시 skip.
   // FEAT-text-tool: textbox는 AI 파이프라인 대상 아님(spec §2) — enqueue하지 않는다.
-  if (card.kind !== "board" && card.kind !== "frame" && card.kind !== "textbox") {
+  if (card.kind !== "frame" && card.kind !== "textbox") {
     // FEAT-memo-title: 임베딩 입력은 "제목 + 빈 줄 + 본문". 해시가 입력 전체로 계산되므로
     // 제목만 바뀌어도 다시 임베딩된다(AC-9). 제목 없으면 본문만.
     const embedInput = card.title ? `${card.title}\n\n${content}` : content;
@@ -1738,7 +1610,7 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
     width: card.width,
     height: memoHeight(card.kind, card.width, card.height),
     rotation: card.rotation ?? 0,
-    content: encodeCardContent(card),
+    content: card.content,
     // FEAT-text-tool: textbox 색·크기·폭 모드도 공유 필드다. 없으면 싣지 않는다.
     ...(card.color !== undefined ? { color: card.color } : {}),
     ...(card.textSize !== undefined ? { textSize: card.textSize } : {}),
@@ -1871,7 +1743,9 @@ const CONNECTION_MIRROR_DEBOUNCE_MS = 300;
 async function loadBoardCards(storageBid: string | null): Promise<Card[]> {
   const doc = getActiveBoardDoc()?.doc;
   if (!doc || !isActiveBoard(storageBid)) return [];
-  const shared = readNotes(doc).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  const shared = readNotes(doc)
+    .filter((n) => !isLegacyBoardNote(n))
+    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
   const storage = useStorage.getState();
   // n23 P2-12: 본문·좌표는 문서가 원본이라 기기 로컬 필드(lastVisitedAt)만 합친다.
   const locals = storage.initialized ? await storage.loadLastVisitedAt(storageBid) : {};
@@ -2051,6 +1925,115 @@ function reopenEditGroup(): void {
   syncEditGroup();
 }
 
+/* ─────────── finder-folders N8: 카드를 다른 캔버스로 ─────────── */
+
+/**
+ * 다른 캔버스로 옮긴 단계 meta. 출발 문서의 지우기는 기록 장치가 되돌리고, 도착 문서 쪽은
+ * 단계가 적용된 직후(applyUndoStep) 이 meta로 맞춘다 — 되돌리면 도착에서 지우고, 다시 실행하면
+ * 도착에 다시 쓴다. 기록 장치가 반대편 단계로 meta를 옮겨 싣는다(undo.ts stack-item-added).
+ */
+type CanvasMoveStep = {
+  toBoardId: string;
+  /** 도착 캔버스에 놓은 메모 — 새 좌표·판 소속. */
+  notes: SharedNote[];
+  /** 함께 간 연결선. */
+  connections: Connection[];
+};
+const CANVAS_MOVE_META = "moss-canvas-move";
+
+function readCanvasMoveStep(item: UndoStackItem): CanvasMoveStep | null {
+  return (item.meta.get(CANVAS_MOVE_META) as CanvasMoveStep | undefined) ?? null;
+}
+
+/**
+ * 다른 캔버스로 떠난 연결선 id. 다시 실행이 출발 문서에서 지운 선은 연결선 미러 반영이 미러 행을
+ * 지우려 한다 — 그 선은 도착 캔버스에 살아 있으므로 미러 행을 남긴다(미러에는 보드 칸이 없다).
+ */
+const connectionsMovedAway = new Set<string>();
+
+/**
+ * 도착 캔버스의 보이는 영역 가운데(world 좌표). 그 캔버스를 이번에 본 적 있으면 기억한 화면,
+ * 처음이면 열 때 카드에 맞추므로(fitToCards) 그 캔버스 메모들의 가운데, 빈 캔버스면 처음 화면이다.
+ */
+function canvasDropCenter(targetBoardId: string, targetDoc: Y.Doc): { x: number; y: number } {
+  const st = useWorkspace.getState();
+  const { sx, sy } = viewportCenterScreenPoint();
+  const saved = st.desktopMode ? { x: 0, y: 0, scale: 1 } : st.viewportByBoard[targetBoardId];
+  if (saved) return { x: (sx - saved.x) / saved.scale, y: (sy - saved.y) / saved.scale };
+  const others = readNotes(targetDoc);
+  if (others.length > 0) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of others) {
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + (n.width ?? 0));
+      maxY = Math.max(maxY, n.y + (n.height ?? 0));
+    }
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  }
+  return { x: sx, y: sy };
+}
+
+/** 이미 연 도착 문서에 쓴다. 비활성이면 탭 사이로 방송하고 짧은 TTL 뒤 닫는다. */
+function writeCanvasMoveTarget(boardId: string, doc: Y.Doc, write: (doc: Y.Doc) => void): void {
+  if (isActiveBoard(boardId)) {
+    write(doc);
+    return;
+  }
+  broadcastDocWrite(docKeyForBoard(boardId), doc, () => write(doc));
+  scheduleInactiveClose(boardId);
+}
+
+/**
+ * 단계가 적용된 직후 도착 캔버스를 맞춘다. 되돌리기: 도착 문서에서 그 메모와 선을 지운다(출발
+ * 문서에 다시 나타난 메모의 미러는 관찰자가 출발 보드로 쓴다). 다시 실행: 출발 문서에서 지우기
+ * 직전 값(pre)에 도착 좌표를 얹어 도착 문서와 미러에 다시 쓴다.
+ */
+function applyCanvasMoveStep(
+  step: CanvasMoveStep,
+  direction: UndoDirection,
+  pre: PreTransaction | null,
+): void {
+  if (direction === "undo") {
+    void writeToBoardDoc(step.toBoardId, (doc) => {
+      transactLocal(doc, () => {
+        for (const n of step.notes) notesMap(doc).delete(n.id);
+        for (const c of step.connections) connectionsMap(doc).delete(c.id);
+      }, UNTRACKED_ORIGIN);
+    }).catch(() => {
+      /* 도착 문서를 못 열었다 — 출발 쪽은 이미 되살아났다 */
+    });
+    return;
+  }
+  for (const c of step.connections) connectionsMovedAway.add(c.id);
+  const notes: SharedNote[] = step.notes.map((n) => {
+    const latest = pre?.notes?.get(n.id);
+    return latest
+      ? { ...latest, boardId: step.toBoardId, x: n.x, y: n.y, frameId: n.frameId }
+      : n;
+  });
+  const conns = step.connections.map((c) => pre?.connections.get(c.id) ?? c);
+  for (const n of notes) setSharedSnapshot(n.id, n);
+  void (async () => {
+    try {
+      await writeToBoardDoc(step.toBoardId, (doc) => {
+        for (const n of notes) putNoteDoc(doc, n, UNTRACKED_ORIGIN);
+        for (const c of conns) putConnectionDoc(doc, c, UNTRACKED_ORIGIN);
+      });
+      const storage = useStorage.getState();
+      await Promise.all(
+        notes.map((n) =>
+          storage.saveNote({ id: n.id, boardId: step.toBoardId, x: n.x, y: n.y, frameId: n.frameId }),
+        ),
+      );
+      if (conns.length > 0) await trackConnectionMirrorWrite(getDB().connections.bulkPut(conns).then(() => undefined));
+      notifyNoteChanges();
+    } catch {
+      /* 도착 문서를 못 열었다 */
+    }
+  })();
+}
+
 /* ─────────── cmd-z-undo n5: 되돌리기와 휴지통·미러 ───────────
  *
  * 메모는 보드, 휴지통, 기록 보관 가운데 한 곳에만 있다(스펙 「상태 모델」). 관찰자는 이 탭의
@@ -2145,6 +2128,15 @@ function applyUndoStep(item: Parameters<typeof readTrashStep>[0], direction: Und
   undoTouched = null;
   const doc = getActiveBoardDoc()?.doc;
   if (!doc) return;
+  // finder-folders N8: 다른 캔버스로 옮긴 단계 — 떠난 메모는 기록 보관이 아니고 도착 캔버스에 있다.
+  const canvasMove = readCanvasMoveStep(item);
+  const leftIds = new Set(canvasMove && direction === "redo" ? canvasMove.notes.map((n) => n.id) : []);
+  const leftConnIds = new Set(
+    canvasMove && direction === "redo" ? canvasMove.connections.map((c) => c.id) : [],
+  );
+  if (canvasMove) {
+    applyCanvasMoveStep(canvasMove, direction, touched && touched.doc === doc ? touched.pre : null);
+  }
   if (touched && touched.doc === doc) {
     const now = Date.now();
     const boardId = useWorkspace.getState().currentBoardId;
@@ -2163,6 +2155,7 @@ function applyUndoStep(item: Parameters<typeof readTrashStep>[0], direction: Und
     const put: Note[] = [];
     const archive: string[] = [];
     for (const [id, lastVisitedAt] of touched.vanished) {
+      if (leftIds.has(id)) continue;
       const entry = entries.find((e) => e.note.id === id);
       if (!entry || trashActionFor(entry, direction) !== "put") {
         archive.push(id);
@@ -2179,7 +2172,7 @@ function applyUndoStep(item: Parameters<typeof readTrashStep>[0], direction: Und
     }
     // W4-2: 이 적용이 문서에서 지운 연결선 전부를 판정한다. 살리기가 2단계로 갈려 카드 단계를
     // 먼저 되돌렸어도, 다음 적용이 지운 선은 끝 메모가 휴지통에 있어 연결선 휴지통에 들어간다.
-    const connections = vanishedConnections(doc, touched.pre);
+    const connections = vanishedConnections(doc, touched.pre).filter((c) => !leftConnIds.has(c.id));
     if (put.length > 0 || archive.length > 0 || connections.length > 0) {
       void enqueueTrashJob(async () => {
         await applyUndoTrash(doc, { put, archive, connections });
@@ -2303,6 +2296,8 @@ function bindActiveDocReflection(doc: Y.Doc, storageBoardId: string | null): voi
         }
         continue;
       }
+      // finder-folders N9: 옛 파일함 카드는 캔버스에 싣지 않는다.
+      if (isLegacyBoardNote(shared)) continue;
       // 기기 로컬 필드(lastVisitedAt)는 문서에 없다 — 기존 카드 값으로 합친다.
       const lastVisitedAt =
         idx !== -1 ? (nextCards[idx].lastVisitedAt ?? Date.now()) : Date.now();
@@ -2396,7 +2391,12 @@ function bindActiveDocReflection(doc: Y.Doc, storageBoardId: string | null): voi
       for (const id of ids) {
         const conn = readConnection(doc, id);
         // 원격에서 사라진 연결선은 미러에서도 지운다 — 남으면 새로고침 후 부활한다.
-        if (conn) puts.push(conn);
+        if (conn) {
+          connectionsMovedAway.delete(id);
+          puts.push(conn);
+        }
+        // finder-folders N8: 다른 캔버스로 떠난 선은 그 캔버스에 살아 있다 — 미러 행을 남긴다.
+        else if (connectionsMovedAway.delete(id)) continue;
         else deletes.push(id);
       }
       // 2바퀴(W4-6): 휴지통이 이긴다 — 연결선 휴지통에 있는 선은 미러에 쓰지 않는다. 다른 탭이
@@ -2615,10 +2615,7 @@ async function moveCardBetweenDocs(
 
 /**
  * FEAT-sticky-redesign 2단계 리뷰 P1: frameId를 바꾸는 다중 행 경로
- * (resolveMembership·deleteFrame의 멤버 해제)가 이 함수로 DB에 쓴다. 단일 카드를
- * 다른 캔버스로 보내는 moveCardToSubcanvas·moveCardToBoard는 보드 이동과 한 번에
- * 저장해야 해서 saveNote에 `frameId: undefined`를 직접 싣는다(아직 flush 안 된 새
- * 카드는 update가 no-op이라 이 함수로는 유실된다).
+ * (resolveMembership·deleteFrame의 멤버 해제)가 이 함수로 DB에 쓴다.
  * 행별 순차 `await db.notes.update`(리뷰에서 지적된 성능 이슈) 대신 Promise.all로
  * 병렬 실행한다. 이미 진행 중인 "rw" db.notes 트랜잭션 안에서 불리면(예: deleteFrame이
  * 프레임 행 삭제와 같은 트랜잭션으로 묶을 때) Dexie가 그 트랜잭션을 그대로 재사용한다
@@ -2673,14 +2670,13 @@ function storeNewBoardOnServer(): void {
 }
 
 /**
- * undo 만료·포기로 삭제가 확정된 보드들. 공유된 파일함이면 서버 행도 지운다
- * (spec/share-subboards.md "미룬 것" — 파일함을 지울 때 서버 행 정리).
+ * undo 만료·포기로 삭제가 확정된 보드들. 소유자로 서버에 둔 보드면 서버 행도 지운다.
  * 되살릴 수 있는 동안에는 부르지 않는다 — undo로 되살려도 서버 사본이 먼저 사라진다.
  */
 function unshareFinalizedBoards(boards: Board[]): void {
   if (boards.length === 0) return;
   void import("./membership")
-    .then((m) => m.unshareRemovedSubBoards(boards))
+    .then((m) => m.unshareRemovedBoards(boards))
     .catch(() => {
       /* 오프라인 — 다음 syncMyBoards가 다시 시도한다 */
     });
@@ -2717,131 +2713,6 @@ async function markServerDeletes(boards: Board[], hold: boolean): Promise<() => 
     // 표시를 못 남겨도 지우기는 막지 않는다.
     console.warn("[moss] 지운 보드 표시 실패", boards.map((b) => b.id), err);
     return () => {};
-  }
-}
-
-/** rootIds 보드와 그 하위 보드 전부(parentBoardId 체인). */
-function boardSubtree(all: Board[], rootIds: string[]): Board[] {
-  const ids = new Set(rootIds);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const b of all) {
-      if (b.parentBoardId && ids.has(b.parentBoardId) && !ids.has(b.id)) {
-        ids.add(b.id);
-        grew = true;
-      }
-    }
-  }
-  return all.filter((b) => ids.has(b.id));
-}
-
-/** 지울 함 카드 중 D9 확인이 필요한 보드 — 소유자로 서버에 저장된 최상위 보드. 동기 판정. */
-function boardsNeedingDeleteCheck(cards: Card[], boards: Board[]): Board[] {
-  const byBoard = useShare.getState().byBoard;
-  const out: Board[] = [];
-  for (const card of cards) {
-    if (card.kind !== "board" || !card.boardRef) continue;
-    const info = byBoard[card.boardRef];
-    if (info?.status !== "shared" || info.role !== "owner") continue;
-    const board = boards.find((b) => b.id === card.boardRef);
-    if (board && (!board.parentBoardId || board.parentBoardId === SYSTEM_BOARD_ID)) out.push(board);
-  }
-  return out;
-}
-
-/**
- * FEAT-subcanvas: 함 카드들을 cascade 삭제하고 5초 undo 스냅샷을 건다.
- * DB row(board/note/connection/embedding)는 즉시 지우되 OPFS blob은 보존하고,
- * undo 만료(또는 ×) 시에만 purge한다 — 만료 전 undo면 미디어까지 복원되도록.
- */
-async function cascadeDeleteFunnels(
-  funnelCards: Card[],
-  boardAtDeletion: string,
-  set: WsSet,
-  get: WsGet,
-): Promise<void> {
-  const storage = useStorage.getState();
-  if (!storage.initialized) return;
-  const db = getDB();
-
-  const funnelNotes: Note[] = [];
-  const boards: Board[] = [];
-  const notes: Note[] = [];
-  const connections: Connection[] = [];
-  const embeddings: EmbeddingCacheEntry[] = [];
-
-  // 지우기 전에 표시하고 실행 취소 기간을 세운다 — 행이 사라진 뒤 sync가 끼어도 되살리거나 지우지 않는다.
-  const roots = funnelCards.flatMap((fc) => (fc.boardRef ? [fc.boardRef] : []));
-  const subtree = boardSubtree(await db.boards.toArray(), roots);
-  // 웨이브 5 리뷰(W5-1): 미러 행을 지운 뒤 스냅샷이 서기 전에도 그 안 사진 파일을 쥔다.
-  const inFlight = [
-    ...funnelCards.map((fc) => fc.attachmentRef),
-    ...(await db.notes.where("boardId").anyOf(subtree.map((b) => b.id)).toArray()).map(
-      (n) => n.attachmentRef,
-    ),
-  ];
-  const release = await markServerDeletes(subtree, true);
-  funnelFilesInFlight.add(inFlight);
-  try {
-    for (const fc of funnelCards) {
-      if (!fc.boardRef) continue;
-      const fnote = await db.notes.get(fc.id);
-      if (fnote) funnelNotes.push(fnote);
-      await db.notes.delete(fc.id);
-      // FEAT-connectors: 함 카드에 닿은 선(현재 보드)은 고아로 남기지 않고 지운다.
-      // 5초 undo는 서브 보드 안쪽 연결만 복원한다 — 함 카드 자체의 선은 복원 대상 아님.
-      const incident = await db.connections
-        .where("sourceNoteId")
-        .equals(fc.id)
-        .or("targetNoteId")
-        .equals(fc.id)
-        .toArray();
-      if (incident.length > 0) {
-        await db.connections.bulkDelete(incident.map((c) => c.id));
-        // undo 스냅샷에도 넣어야 5초 undo 시 선이 영구 유실되지 않는다.
-        connections.push(...incident);
-      }
-      const snap = await storage.removeBoardCascade(fc.boardRef);
-      boards.push(...snap.boards);
-      notes.push(...snap.notes);
-      connections.push(...snap.connections);
-      embeddings.push(...snap.embeddings);
-    }
-
-    const freshBoards = await storage.loadBoards();
-    const counts = { ...get().subcanvasCounts };
-    for (const fc of funnelCards) if (fc.boardRef) delete counts[fc.boardRef];
-    set({ boards: freshBoards, subcanvasCounts: counts });
-
-    // 직전 undo가 남아 있으면 그건 즉시 확정 — undo 스택은 1개만 유지. 사진 파일은 새 스냅샷을
-    // 세운 뒤 파일 규칙으로 청소한다(W5-1).
-    const prev = get().pendingSubcanvasUndo;
-
-    const expiresAt = Date.now() + BOARD_UNDO_MS;
-    set({
-      pendingSubcanvasUndo: {
-        funnelCards,
-        boardAtDeletion,
-        funnelNotes,
-        boards,
-        notes,
-        connections,
-        embeddings,
-        expiresAt,
-      },
-    });
-    if (prev) sweepFiles(subcanvasFileRefs(prev));
-    setTimeout(() => {
-      const cur = get().pendingSubcanvasUndo;
-      if (cur && cur.expiresAt === expiresAt) {
-        unshareFinalizedBoards(cur.boards);
-        set({ pendingSubcanvasUndo: null });
-        sweepFiles(subcanvasFileRefs(cur));
-      }
-    }, BOARD_UNDO_MS);
-  } finally {
-    funnelFilesInFlight.delete(inFlight);
-    release();
   }
 }
 
@@ -3061,6 +2932,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   pendingAIGate: null,
   lastToolId: "text",
   boards: [],
+  folders: [],
+  pendingFolderUndo: null,
   currentBoardId: SYSTEM_BOARD_ID,
   lastNonSystemBoardId: null,
   viewportByBoard: {},
@@ -3078,13 +2951,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   deleteDialogBoardId: null,
   pendingRenameBoardId: null,
   dockDrag: null,
-  subcanvasCounts: {},
-  dropTargetFunnelId: null,
-  dropTargetCrumbId: null,
+  dropTargetCanvasId: null,
   dropTargetTrash: false,
   dropTargetFrameId: null,
   wobbleFrameId: null,
-  pendingSubcanvasUndo: null,
   draggingId: null,
   draggingMulti: false,
   // FEAT-memo-fulltext-search (W4): 검색 상태 초기값 — 비활성.
@@ -3112,7 +2982,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     initLiveSync(); // n3: 탭 간 Yjs 업데이트 동기화 구독 시작(멱등)
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
+    // moss/140: 부모가 사라진 내 폴더·캔버스는 root 로 올린다 — 안 올리면 Finder 어디에도 안 보인다.
+    await storage.liftOrphans().catch((err: unknown) => console.warn("[loadFromStorage] liftOrphans", err));
     const boards = await storage.loadBoards();
+    set({ folders: await storage.loadFolders() });
 
     // n23 P1-6: 재로드는 지금 보고 있는 보드를 재활성화한다. activateBoard(null)로
     // 되돌리면 currentBoardId와 activeKey가 어긋나 이후 편집이 시스템 문서로 샌다.
@@ -3136,7 +3009,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       selectedConnectionId: null,
     });
     openBoardHistory(storageBid);
-    void get().refreshSubcanvasCounts();
     void get().refreshTrashCount();
   },
 
@@ -3254,9 +3126,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
     // 6) 페이드인 — BOARD_FADE_MS 후 transitioning 해제
     setTimeout(() => set({ boardTransitioning: false }), BOARD_FADE_MS);
-
-    // 7) FEAT-subcanvas: 새 보드의 함 카드들 카드 수 집계
-    void get().refreshSubcanvasCounts();
   },
 
   navigateToBoard: async (id) => {
@@ -3272,7 +3141,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await get().setCurrentBoard(id);
   },
 
-  createBoard: async (name = "") => {
+  createBoard: async (name = "", opts) => {
     // n23 재심사 2R-1: 이전 중에는 새 보드를 만들지 않는다. 만들면 setCurrentBoard가
     // 막혀 전환되지 않는 고아 보드가 남는다.
     if (get().migrationPending) return get().currentBoardId;
@@ -3284,7 +3153,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await writeBoardToDoc(id);
     const boards = await storage.loadBoards();
     set({ boards });
-    await get().navigateToBoard(id);
+    // finder-folders N6: 폴더 안 새 캔버스 — 옮기기 길을 타야 공유 폴더 멤버에게 열린다.
+    if (opts?.folderId) await get().moveBoardToFolder(id, opts.folderId);
+    if (opts?.navigate !== false) await get().navigateToBoard(id);
     storeNewBoardOnServer();
     return id;
   },
@@ -3400,6 +3271,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await writeBoardToDoc(id);
     const boards = await storage.loadBoards();
     set({ boards });
+    // moss/130: 서버에 있는 캔버스면 바뀐 이름을 올린다 — 다른 멤버의 Finder 에도 보인다.
+    void import("./membership")
+      .then((m) => m.syncRenamedBoard(id))
+      .catch(() => {
+        /* 다음 syncMyBoards가 다시 올린다 */
+      });
   },
 
   setWallMaterial: async (boardId, id) => {
@@ -3709,10 +3586,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const frames = get().cards.filter((c) => c.kind === "frame");
     const now = Date.now();
     const copies: Card[] = source
-      .filter((c) => c.kind !== "board")
       .map((c) => {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { frameId: _frameId, boardRef: _boardRef, ...rest } = c;
+        const { frameId: _frameId, ...rest } = c;
         const copy: Card = { ...rest, id: nextId(), x: c.x + dx, y: c.y + dy, lastVisitedAt: now };
         if (copy.kind !== "frame") {
           const owner = findOwningFrame(frames, cardCenter(copy));
@@ -4736,27 +4612,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set(patch);
   },
 
-  remove: (id, opts) => {
+  remove: (id) => {
     // FEAT-sticky-redesign: 판은 삭제 경로가 다르다(메모는 제자리, frameId만 해제).
-    const target = get().cards.find((c) => c.id === id);
-    if (target && target.kind === "frame") {
+    const card = get().cards.find((c) => c.id === id);
+    if (card && card.kind === "frame") {
       get().deleteFrame(id);
       return;
     }
-    // remote-mcp D9: 멤버가 있을 수 있는 보드의 함 카드는 확인을 받은 뒤에 지운다.
-    if (target && !opts?.deleteConfirmed) {
-      const guarded = boardsNeedingDeleteCheck([target], get().boards);
-      if (guarded.length > 0) {
-        void confirmBoardDeletion(guarded).then((ok) => {
-          if (ok && get().cards.some((c) => c.id === id)) get().remove(id, { deleteConfirmed: true });
-        });
-        return;
-      }
-    }
-    // FEAT-subcanvas: 함 카드면 연결된 서브 보드 트리까지 cascade 삭제(5초 undo).
-    const card = target;
-    const funnel =
-      card && card.kind === "board" && card.boardRef ? card : null;
     const boardAtDeletion = get().currentBoardId;
     set((s) => ({
       cards: s.cards.filter((c) => c.id !== id),
@@ -4777,13 +4639,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }));
     cancelPersist(id);
     // n3: 카드를 문서에서도 지운다.
-    // cmd-z-undo n4: 함 카드 삭제는 기록 안 하는 origin(함 삭제는 cmd+z 대상 밖).
     const fromDoc: { doc: Y.Doc; entry: DocTrashEntry }[] = [];
     withActiveDoc(boardAtDeletion, (doc) => {
-      if (funnel) {
-        deleteNoteDoc(doc, id, UNTRACKED_ORIGIN);
-        return;
-      }
       // cmd-z-undo n5: 닿은 연결선 가운데 이 보드 문서에 있는 것을 같은 트랜잭션으로 지운다.
       // origin은 바깥 동작을 따른다(브리지 notes.delete면 기록 안 하는 origin). 단계 meta에
       // 휴지통 넣음과 그때의 메모·연결선 내용을 적는다 — 되돌리기·다시 실행이 휴지통을 맞춘다.
@@ -4804,33 +4661,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     forgetSharedSnapshot(id);
     const storage = useStorage.getState();
     if (!storage.initialized) return;
-    if (funnel) {
-      void cascadeDeleteFunnels([funnel], boardAtDeletion, set, get);
-    } else {
-      // FEAT-trash: 메모는 영구 삭제 대신 휴지통으로. n5: 뒤에 오는 되돌리기의 휴지통 쓰기가 이 쓰기를 기다린다.
-      // 문서에 메모가 없었으면(활성 문서 밖) 지금처럼 미러에서 넣는다.
-      const hit = fromDoc[0];
-      const write = hit ? trashNotesFromDoc(hit.doc, [hit.entry]) : storage.trashNote(id);
-      void trackTrashWrite(write).then(() => get().refreshTrashCount());
-    }
+    // FEAT-trash: 메모는 영구 삭제 대신 휴지통으로. n5: 뒤에 오는 되돌리기의 휴지통 쓰기가 이 쓰기를 기다린다.
+    // 문서에 메모가 없었으면(활성 문서 밖) 지금처럼 미러에서 넣는다.
+    const hit = fromDoc[0];
+    const write = hit ? trashNotesFromDoc(hit.doc, [hit.entry]) : storage.trashNote(id);
+    void trackTrashWrite(write).then(() => get().refreshTrashCount());
   },
 
-  removeSelected: (ids = get().selectedIds, opts) => {
+  removeSelected: (ids = get().selectedIds) => {
     if (ids.length === 0) return;
-    // remote-mcp D9: 선택에 멤버가 있을 수 있는 보드의 함 카드가 있으면 확인을 받은 뒤 지운다.
-    // 거절하면 선택 전체를 지우지 않는다.
-    if (!opts?.deleteConfirmed) {
-      const selected = get().cards.filter((c) => ids.includes(c.id));
-      const guarded = boardsNeedingDeleteCheck(selected, get().boards);
-      if (guarded.length > 0) {
-        void confirmBoardDeletion(guarded).then((ok) => {
-          if (!ok) return;
-          const still = ids.filter((id) => get().cards.some((c) => c.id === id));
-          get().removeSelected(still, { deleteConfirmed: true });
-        });
-        return;
-      }
-    }
     // FEAT-sticky-redesign: 선택 중 판은 별도 경로(메모는 제자리, frameId만 해제)로
     // 먼저 처리하고, 나머지 선택에서 제외해 아래 일반 삭제 경로로 removeNote 되지 않게 한다.
     const frameIds = get()
@@ -4840,11 +4679,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const remainingIds = ids.filter((id) => !frameIds.includes(id));
     if (remainingIds.length === 0) return;
     const idSet = new Set(remainingIds);
-    // FEAT-subcanvas: 선택 중 함 카드 → cascade + 5초 undo. 일반 카드는 즉시 삭제.
-    const funnelCards = get().cards.filter(
-      (c) => idSet.has(c.id) && c.kind === "board" && c.boardRef,
-    );
-    const funnelIdSet = new Set(funnelCards.map((c) => c.id));
     const boardAtDeletion = get().currentBoardId;
     const cardsBefore = get().cards;
     set((s) => ({
@@ -4871,11 +4705,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // n23 재심사 2R-2: 삭제한 메모의 스냅샷을 버린다(누수 방지).
     for (const id of remainingIds) forgetSharedSnapshot(id);
     // n3: 문서에서도 지운다.
-    // cmd-z-undo n4: 함 쪽은 기록 안 하는 origin이라 일반 메모와 트랜잭션을 나눈다.
     const fromDoc: { doc: Y.Doc; entries: DocTrashEntry[] }[] = [];
     withActiveDoc(boardAtDeletion, (doc) => {
-      const general = remainingIds.filter((id) => !funnelIdSet.has(id));
-      const funnels = remainingIds.filter((id) => funnelIdSet.has(id));
+      const general = remainingIds;
       if (general.length > 0) {
         // cmd-z-undo n5: remove와 같다 — 닿은 연결선 가운데 이 보드 문서에 있는 것을 같은
         // 트랜잭션으로 지우고, 단계 meta에 메모마다 휴지통 넣음을 적는다.
@@ -4897,21 +4729,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         // 웨이브 4 리뷰(W4-1): remove와 같다 — 휴지통 행은 지우기 직전 문서 값이다.
         fromDoc.push({ doc, entries: entries.map(({ note, connections }) => ({ note, connections })) });
       }
-      if (funnels.length > 0) {
-        transactLocal(
-          doc,
-          () => {
-            for (const id of funnels) deleteNoteDoc(doc, id);
-          },
-          UNTRACKED_ORIGIN,
-        );
-      }
     });
     const storage = useStorage.getState();
     if (!storage.initialized) return;
-    // 함이 아닌 일반 메모는 휴지통으로(AC-2). frameIds는 위에서 deleteFrame이 이미
+    // 메모는 휴지통으로(AC-2). frameIds는 위에서 deleteFrame이 이미
     // 처리했으므로 여기서 다시 지우지 않는다.
-    const generalIds = remainingIds.filter((id) => !funnelIdSet.has(id));
+    const generalIds = remainingIds;
     // 문서 값이 없는 메모(활성 문서 밖)는 지금처럼 미러에서 넣는다.
     const hit = fromDoc[0];
     const fromDocIds = new Set(hit?.entries.map((e) => e.note.id) ?? []);
@@ -4921,10 +4744,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (mirrorIds.length > 0) await storage.trashNotes(mirrorIds);
     })();
     void trackTrashWrite(write).then(() => get().refreshTrashCount());
-    // 함 카드는 cascade + 5초 undo.
-    if (funnelCards.length > 0) {
-      void cascadeDeleteFunnels(funnelCards, boardAtDeletion, set, get);
-    }
   },
 
   setTrashOpen: (open) => set({ trashOpen: open }),
@@ -5132,292 +4951,349 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   resetViewport: () => set({ viewport: { x: 0, y: 0, scale: 1 } }),
 
-  /* ─────────── FEAT-subcanvas ─────────── */
+  /* ─────────── 드롭 하이라이트 ─────────── */
 
-  setDropTargetFunnel: (id) => set({ dropTargetFunnelId: id }),
-  setDropTargetCrumb: (id) => set({ dropTargetCrumbId: id }),
+  setDropTargetCanvas: (id) => {
+    if (get().dropTargetCanvasId !== id) set({ dropTargetCanvasId: id });
+  },
   setDropTargetTrash: (v) => set({ dropTargetTrash: v }),
   setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
   setWobbleFrame: (id) => set({ wobbleFrameId: id }),
 
-  refreshSubcanvasCounts: async () => {
-    const refs = get()
-      .cards.filter((c) => c.kind === "board" && c.boardRef)
-      .map((c) => c.boardRef as string);
-    if (refs.length === 0) {
-      set({ subcanvasCounts: {} });
-      return;
+  /* ─────────── finder-folders N8: 카드를 다른 캔버스로 ─────────── */
+  moveCardsToCanvas: async (cardIds, targetBoardId) => {
+    const fromBoardId = get().currentBoardId;
+    if (!targetBoardId || targetBoardId === fromBoardId) return false;
+    if (!get().boards.some((b) => b.id === targetBoardId)) return false;
+    // moss/140: 출발·도착 모두 편집 권한이 있어야 한다(spec/finder-folders.md). 보기 전용에 쓰면
+    // 도착 쓰기는 sync 에서 거부되고 출발에서는 지워져 카드를 잃는다.
+    if (!canEditCanvas(fromBoardId) || !canEditCanvas(targetBoardId)) {
+      notifyCanvasViewOnly();
+      return false;
     }
+    // 문서 쓰기는 await 뒤라 지금 문맥 origin을 잡아 둔다(cmd-z-undo n4).
+    const origin = currentWriteOrigin();
+    const cards = get().cards;
+    const byId = new Map(cards.map((c) => [c.id, c] as const));
+    const picked = new Set(cardIds.filter((id) => byId.has(id)));
+    for (const c of cards) {
+      if (c.frameId && picked.has(c.frameId)) picked.add(c.id);
+    }
+    if (picked.size === 0) return false;
+    const ids = [...picked];
+
     const storage = useStorage.getState();
-    if (!storage.initialized) await storage.init();
-    const counts = await storage.countCardsByBoard(refs);
-    set({ subcanvasCounts: counts });
-  },
-
-  createSubcanvas: (x, y) => {
-    // 시스템 보드("머무는 생각")를 포함해 어느 보드에서든 함을 만들 수 있다.
-    // 함 카드는 현재 보드(시스템이면 boardId=null)에 저장하고, 새 서브 보드의
-    // parentBoardId는 현재 보드 id(시스템이면 "system" sentinel)로 둔다.
-    const parentBoardId = get().currentBoardId;
-    const childBoardId = newBoardId();
-    const id = nextId();
-    const width = widthForKind("board");
-    const height = clamp(
-      width / aspectForKind("board"),
-      CARD_MIN_HEIGHT,
-      CARD_MAX_HEIGHT,
-    );
-    const card: Card = {
-      id,
-      kind: "board",
-      x,
-      y,
-      width,
-      height,
-      content: "",
-      boardRef: childBoardId,
-      lastVisitedAt: Date.now(),
-    };
-    set((s) => ({
-      cards: [...s.cards, card],
-      selectedIds: [id],
-      editingId: null,
-      subcanvasCounts: { ...s.subcanvasCounts, [childBoardId]: 0 },
-    }));
-
-    void (async () => {
-      const storage = useStorage.getState();
+    let toHandle: ReturnType<typeof getOrOpenBoardDoc> | null = null;
+    try {
       if (!storage.initialized) await storage.init();
-      await storage.saveBoard({
-        id: childBoardId,
-        name: "",
-        isSystem: false,
-        parentBoardId,
-      });
-      // cmd-z-undo n4: 함 만들기는 기록 안 하는 origin. await 뒤 쓰기라 인자로 넘긴다.
-      await persistCard(card, parentBoardId, { origin: UNTRACKED_ORIGIN });
-      await writeBoardToDoc(childBoardId);
-      const boards = await storage.loadBoards();
-      set({ boards });
-      // 공유 보드 안 파일함은 같은 멤버에게 열린다 — 서버에 등록한다.
-      if (useShare.getState().byBoard[parentBoardId]?.status === "shared") {
-        await (await import("./membership")).shareSubBoards();
-      }
-    })().catch((err) => {
-      // 테스트 teardown·새로고침 경계에서 DB가 닫히면 저장이 실패할 수 있다.
-      console.warn("[moss] 함 생성 저장 실패", err);
+      // 드래그 중 예약된 디바운스 저장과의 경쟁 — 남은 미러 쓰기를 내보내고 진행 중 쓰기를 기다린다.
+      await Promise.all(ids.map((id) => flushCard(id)));
+      await persistSettled(ids);
+      toHandle = getOrOpenBoardDoc(targetBoardId);
+      await toHandle.whenLoaded;
+    } catch (err) {
+      // moss/140: 아무것도 쓰기 전이다 — 카드는 출발에 그대로 있다. 삼키지 않고 알린다.
+      if (toHandle) discardBoardDocByKey(docKeyForBoard(targetBoardId));
+      console.warn("[moveCardsToCanvas] 도착 캔버스를 열지 못했다", err);
+      notifyCanvasMoveFailed();
+      return false;
+    }
+    const fromDoc = getActiveBoardDoc()?.doc;
+    if (!fromDoc || get().currentBoardId !== fromBoardId || !isActiveBoard(fromBoardId)) {
+      if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
+      return false;
+    }
+    // moss/140: 기다리는 동안 공유 권한이 바뀌었을 수 있다 — 쓰기 직전에 다시 본다.
+    if (!canEditCanvas(fromBoardId) || !canEditCanvas(targetBoardId)) {
+      if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
+      notifyCanvasViewOnly();
+      return false;
+    }
+
+    const sources: SharedNote[] = [];
+    for (const id of ids) {
+      const shared = readNote(fromDoc, id) ?? ((await getDB().notes.get(id)) as SharedNote | undefined);
+      if (shared) sources.push(shared);
+    }
+    if (sources.length === 0) {
+      if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
+      return false;
+    }
+
+    // 도착 캔버스의 보이는 영역 가운데로 — 옮기는 묶음의 가운데를 거기에 맞춘다.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of sources) {
+      const c = byId.get(n.id);
+      const w = c?.width ?? n.width ?? 0;
+      const h = c?.height ?? n.height ?? 0;
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + w);
+      maxY = Math.max(maxY, n.y + h);
+    }
+    const center = canvasDropCenter(targetBoardId, toHandle.doc);
+    const dx = Math.round(center.x - (minX + maxX) / 2);
+    const dy = Math.round(center.y - (minY + maxY) / 2);
+    const now = Date.now();
+    const moved: SharedNote[] = sources.map((n) => ({
+      ...n,
+      boardId: targetBoardId,
+      x: n.x + dx,
+      y: n.y + dy,
+      // 함께 간 판에만 소속이 남는다. 다른 캔버스로 나가면 판 소속은 풀린다.
+      frameId: n.frameId && picked.has(n.frameId) ? n.frameId : undefined,
+      updatedAt: now,
+    }));
+    const allConns = readConnections(fromDoc);
+    const inner = allConns.filter((c) => picked.has(c.sourceNoteId) && picked.has(c.targetNoteId));
+    const innerIds = new Set(inner.map((c) => c.id));
+    const touching = allConns.filter((c) => picked.has(c.sourceNoteId) || picked.has(c.targetNoteId));
+    const severed = touching.filter((c) => !innerIds.has(c.id));
+
+    // 1) 도착 문서에 먼저 쓴다(n23 P1-8: 원본에서 먼저 지우면 실패 때 유실된다). 기록 밖이다.
+    writeCanvasMoveTarget(targetBoardId, toHandle.doc, (doc) => {
+      for (const n of moved) putNoteDoc(doc, n, UNTRACKED_ORIGIN);
+      for (const c of inner) putConnectionDoc(doc, c, UNTRACKED_ORIGIN);
     });
 
+    // 2) 출발 문서에서 지운다 — 기록하는 쓰기 한 트랜잭션. 드래그 묶음 안이면 그 단계에 합쳐진다.
+    openUndoStep(origin);
+    const { item } = captureUndoStep(() =>
+      transactLocal(
+        fromDoc,
+        () => {
+          for (const n of sources) notesMap(fromDoc).delete(n.id);
+          for (const c of touching) connectionsMap(fromDoc).delete(c.id);
+        },
+        origin,
+      ),
+    );
+    if (item) {
+      const step: CanvasMoveStep = {
+        toBoardId: targetBoardId,
+        notes: moved,
+        connections: inner,
+      };
+      item.meta.set(CANVAS_MOVE_META, step);
+    }
+    for (const n of moved) {
+      forgetSharedSnapshot(n.id);
+      setSharedSnapshot(n.id, n);
+    }
+
+    const movedIds = new Set(sources.map((n) => n.id));
+    const touchingIds = new Set(touching.map((c) => c.id));
+    set((s) => ({
+      cards: s.cards.filter((c) => !movedIds.has(c.id)),
+      connections: s.connections.filter((c) => !touchingIds.has(c.id)),
+      selectedIds: s.selectedIds.filter((x) => !movedIds.has(x)),
+      selectedConnectionId:
+        s.selectedConnectionId && touchingIds.has(s.selectedConnectionId) ? null : s.selectedConnectionId,
+      editingId: s.editingId && movedIds.has(s.editingId) ? null : s.editingId,
+      expandedCardId: s.expandedCardId && movedIds.has(s.expandedCardId) ? null : s.expandedCardId,
+      dropTargetCanvasId: null,
+      dropTargetTrash: false,
+    }));
+
+    // 3) 미러 — 메모는 도착 보드로, 끊은 선은 지운다. 함께 간 선의 미러 행은 그대로다(보드 칸이 없다).
+    // moss/140: 여기서는 두 문서 쓰기가 끝났다 — 카드는 도착 문서에 있다. 미러 실패로 「옮기지 못했다」고
+    // 하거나 던지면 출발에 있다고 잘못 알린다. 경고만 남기고 옮긴 것으로 끝낸다(원본은 Y.Doc 이다).
+    try {
+      await Promise.all(
+        moved.map((n) =>
+          storage.saveNote({ id: n.id, boardId: targetBoardId, x: n.x, y: n.y, frameId: n.frameId, updatedAt: now }),
+        ),
+      );
+      if (severed.length > 0) {
+        await trackConnectionMirrorWrite(getDB().connections.bulkDelete(severed.map((c) => c.id)));
+      }
+    } catch (err) {
+      console.warn("[moveCardsToCanvas] 미러 쓰기 실패 — 문서 이동은 끝났다", err);
+    }
+    notifyNoteChanges();
+    return true;
+  },
+
+  /* ─────────── finder-folders N1: 폴더 ─────────── */
+  createFolder: async (name, parentFolderId = null) => {
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    if (parentFolderId !== null && !(await getDB().folders.get(parentFolderId))) {
+      throw new FolderOpError("not-found", `없는 폴더입니다: ${parentFolderId}`);
+    }
+    const id = newBoardId();
+    await storage.saveFolder({ id, name: name.trim(), parentFolderId });
+    set({ folders: await storage.loadFolders() });
     return id;
   },
 
-  createSubcanvasAtViewportCenter: (viewportSize) => {
-    const { sx, sy } = viewportCenterScreenPoint(viewportSize);
-    const v = get().viewport;
-    const boardW = widthForKind("board");
-    const boardH = clamp(boardW / aspectForKind("board"), CARD_MIN_HEIGHT, CARD_MAX_HEIGHT);
-    const wx = (sx - v.x) / v.scale - boardW / 2;
-    const wy = (sy - v.y) / v.scale - 20;
-    const { x, y } = avoidCenterOverlap(wx, wy, boardW, boardH, get().cards, visibleWorldRect(v, sx, sy));
-    return get().createSubcanvas(x, y);
-  },
-
-  enterSubcanvas: async (cardId) => {
-    const card = get().cards.find((c) => c.id === cardId);
-    if (!card || card.kind !== "board" || !card.boardRef) return;
-    await get().navigateToBoard(card.boardRef);
-  },
-
-  goToParent: async () => {
-    const cur = get().currentBoardId;
-    if (cur === SYSTEM_BOARD_ID) return;
-    const board = get().boards.find((b) => b.id === cur);
-    // 루트 사용자 보드(부모 없음)는 함을 통해 들어온 게 아니므로 no-op.
-    if (!board || board.parentBoardId == null) return;
-    await get().navigateToBoard(board.parentBoardId);
-  },
-
-  getBreadcrumb: () => computeBreadcrumb(get().boards, get().currentBoardId),
-
-  moveCardToSubcanvas: async (cardId, funnelCardId) => {
-    if (cardId === funnelCardId) return;
-    const cards = get().cards;
-    const card = cards.find((c) => c.id === cardId);
-    const funnel = cards.find((c) => c.id === funnelCardId);
-    if (!card || !funnel || funnel.kind !== "board" || !funnel.boardRef) return;
-    const targetBoardId = funnel.boardRef;
-
-    // 사이클 가드: 함 카드를 자기 자손(또는 자기 자신) 서브 보드로 넣으면 트리가 깨진다.
-    if (
-      card.kind === "board" &&
-      card.boardRef &&
-      isDescendantBoard(get().boards, targetBoardId, card.boardRef)
-    ) {
-      return;
-    }
-
+  renameFolder: async (id, name) => {
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
-    // 회귀 수정: 드래그 중 moveCard가 예약한 300ms 디바운스 저장이 남아 있으면
-    // 아래 saveNote 직후 옛 boardId(바깥 보드)로 덮어써 새로고침 시 카드가 되돌아온다.
-    // cancel이 아니라 flush — 디바운스 창 안의 마지막 본문·좌표 편집을 보존한다.
-    await flushCard(cardId);
-    // 웨이브 5 리뷰(W5-2): 이미 시작된 쓰기도 끝난 뒤 미러를 고친다(moveCardToBoard와 같다).
-    await persistSettled([cardId]);
-    // FEAT-sticky-redesign §4: 파일함(다른 캔버스)으로 이동하면 판 소속은 풀린다.
-    await storage.saveNote({ id: cardId, boardId: targetBoardId, frameId: undefined });
-    await moveCardBetweenDocs(
-      cardId,
-      get().currentBoardId,
-      targetBoardId,
+    if (!(await getDB().folders.get(id))) {
+      throw new FolderOpError("not-found", `없는 폴더입니다: ${id}`);
+    }
+    await storage.saveFolder({ id, name: name.trim() });
+    set({ folders: await storage.loadFolders() });
+    // moss/130: 공유 폴더면 바뀐 이름을 올린다 — 다른 멤버의 「공유받은 폴더」 이름도 바뀐다.
+    void import("./membership")
+      .then((m) => m.syncRenamedFolder(id))
+      .catch(() => {
+        /* 다음 syncMyBoards가 다시 올린다 */
+      });
+  },
+
+  moveFolder: async (id, parentFolderId) => {
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    const db = getDB();
+    let oldParentId: string | null | undefined;
+    // 읽기와 쓰기를 한 트랜잭션에 둔다 — 동시에 도는 두 옮기기가 함께 사이클을 만들지 못하게.
+    await db.transaction("rw", db.folders, async () => {
+      const folder = await db.folders.get(id);
+      if (!folder) throw new FolderOpError("not-found", `없는 폴더입니다: ${id}`);
+      if (parentFolderId !== null && !(await db.folders.get(parentFolderId))) {
+        throw new FolderOpError("not-found", `없는 폴더입니다: ${parentFolderId}`);
+      }
+      const all = await db.folders.toArray();
+      if (wouldCreateFolderCycle(all, id, parentFolderId)) {
+        throw new FolderOpError("cycle", "폴더를 자기 아래로 옮길 수 없습니다.");
+      }
+      if (!canMoveFolderTo(all, folder, parentFolderId)) {
+        throw new FolderOpError("shared-received", "공유받은 폴더는 그 공유 폴더 안에서만 옮길 수 있습니다.");
+      }
+      if ((folder.parentFolderId ?? null) === parentFolderId) return;
+      oldParentId = folder.parentFolderId ?? null;
+      await db.folders.put({ ...folder, parentFolderId, updatedAt: Date.now() });
+    });
+    set({ folders: await storage.loadFolders() });
+    // finder-folders N5: 공유 폴더 안팎으로 옮겼으면 서버 공유를 맞춘다.
+    if (oldParentId !== undefined) {
+      const from = oldParentId;
+      void import("./membership")
+        .then((m) => m.syncMovedFolder(id, from, parentFolderId))
+        .catch(() => {
+          /* 다음 syncMyBoards가 다시 시도한다 */
+        });
+    }
+  },
+
+  moveBoardToFolder: async (boardId, folderId) => {
+    if (boardId === SYSTEM_BOARD_ID) {
+      throw new FolderOpError("system-board", "기본 캔버스는 옮길 수 없습니다.");
+    }
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    const db = getDB();
+    let oldFolderId: string | null | undefined;
+    await db.transaction("rw", db.boards, db.folders, async () => {
+      const board = await db.boards.get(boardId);
+      if (!board) throw new FolderOpError("not-found", `없는 캔버스입니다: ${boardId}`);
+      if (board.isSystem) {
+        throw new FolderOpError("system-board", "기본 캔버스는 옮길 수 없습니다.");
+      }
+      if (folderId !== null && !(await db.folders.get(folderId))) {
+        throw new FolderOpError("not-found", `없는 폴더입니다: ${folderId}`);
+      }
+      if ((board.folderId ?? null) === folderId) return;
+      if (!canMoveBoardTo(await db.folders.toArray(), board, folderId)) {
+        throw new FolderOpError("shared-received", "공유받은 캔버스는 그 공유 폴더 안에서만 옮길 수 있습니다.");
+      }
+      oldFolderId = board.folderId ?? null;
+      // 보드 문서에는 쓰지 않는다 — 폴더 자리는 목록 정보다.
+      await db.boards.put({ ...board, folderId, updatedAt: Date.now() });
+    });
+    set({ boards: await storage.loadBoards() });
+    // finder-folders N5: 공유 폴더 안으로 넣으면 그 멤버에게 열고, 밖으로 빼면 닫는다.
+    if (oldFolderId !== undefined) {
+      const from = oldFolderId;
+      void import("./membership")
+        .then((m) => m.syncMovedBoard(boardId, from, folderId))
+        .catch(() => {
+          /* 다음 syncMyBoards가 다시 시도한다 */
+        });
+    }
+  },
+
+  removeFolderWithUndo: async (id) => {
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    const db = getDB();
+    if (!(await db.folders.get(id))) return; // 이미 지운 폴더 — no-op
+    const subtreeIds = folderSubtreeIds(await db.folders.toArray(), [id]);
+    const inside = (await db.boards.where("folderId").anyOf(subtreeIds).toArray()).filter(
+      (b) => b.id !== SYSTEM_BOARD_ID && !b.isSystem,
     );
-
-    set((s) => ({
-      cards: s.cards.filter((c) => c.id !== cardId),
-      selectedIds: s.selectedIds.filter((x) => x !== cardId),
-      editingId: s.editingId === cardId ? null : s.editingId,
-      dropTargetFunnelId: null,
-      dropTargetTrash: false,
-      subcanvasCounts: {
-        ...s.subcanvasCounts,
-        [targetBoardId]: (s.subcanvasCounts[targetBoardId] ?? 0) + 1,
-      },
-    }));
-
-    // 함 카드를 옮기면 그 서브 보드의 부모도 새 보드로 따라간다(트리 일관성).
-    if (card.kind === "board" && card.boardRef) {
-      const movedRef = card.boardRef;
-      await storage.saveBoard({
-        id: movedRef,
-        parentBoardId: targetBoardId,
+    const doomed = inside;
+    // remote-mcp D9: 다른 멤버가 있는 공유 보드가 있으면 먼저 묻는다. 거절하면 지우지 않는다.
+    if (!(await confirmBoardDeletion(doomed))) return;
+    // 지우기 전에 표시하고 되돌리기 기간을 세운다 — 행이 사라진 뒤 sync가 끼어도 되살리거나 지우지 않는다.
+    const inFlight = (
+      await db.notes.where("boardId").anyOf(doomed.map((b) => b.id)).toArray()
+    ).map((n) => n.attachmentRef);
+    const release = await markServerDeletes(doomed, true);
+    filesInFlight.add(inFlight);
+    try {
+      const snap = await storage.removeFolderCascade(id);
+      const prev = get().pendingFolderUndo;
+      const expiresAt = Date.now() + BOARD_UNDO_MS;
+      set({
+        pendingFolderUndo: { ...snap, expiresAt },
+        folders: await storage.loadFolders(),
+        boards: await storage.loadBoards(),
       });
-      const boards = await storage.loadBoards();
-      set({ boards });
-      // 새 부모가 공유 중이면 서버 parent_id를 따라 옮기고, 공유 밖이면 해제한다.
-      void import("./membership")
-        .then((m) => m.syncMovedBoard(movedRef, targetBoardId))
-        .catch(() => {
-          /* 다음 동기화가 다시 시도한다 */
-        });
+      // 직전 되돌리기는 확정한다 — 스택은 하나만 둔다.
+      if (prev) {
+        unshareFinalizedBoards(prev.boards);
+        sweepFiles(prev.notes.map((n) => n.attachmentRef));
+      }
+      setTimeout(() => {
+        const cur = get().pendingFolderUndo;
+        if (cur && cur.expiresAt === expiresAt) get().clearFolderUndo();
+      }, BOARD_UNDO_MS);
+      // 지운 캔버스를 보고 있었으면 기본 캔버스로 돌아간다.
+      const current = get().currentBoardId;
+      if (snap.boards.some((b) => b.id === current)) {
+        await get().navigateToBoard(SYSTEM_BOARD_ID);
+      }
+      const last = get().lastNonSystemBoardId;
+      if (last && snap.boards.some((b) => b.id === last)) set({ lastNonSystemBoardId: null });
+    } finally {
+      filesInFlight.delete(inFlight);
+      release();
     }
   },
 
-  moveCardToBoard: async (cardId, targetBoardId) => {
-    // moveCardToSubcanvas의 역방향: 현재(서브) 보드 → 상위/조상 보드로 꺼낸다.
-    const currentBoardId = get().currentBoardId;
-    if (targetBoardId === currentBoardId) return;
-    const card = get().cards.find((c) => c.id === cardId);
-    if (!card) return;
-
-    // 위(조상)로 올리는 건 항상 안전(사이클 불가). 방어적으로, target이 이 함의
-    // 자손이면(있을 수 없는 호출) 트리가 깨지므로 차단 — moveCardToSubcanvas와 대칭.
-    if (
-      card.kind === "board" &&
-      card.boardRef &&
-      isDescendantBoard(get().boards, targetBoardId, card.boardRef)
-    ) {
-      return;
-    }
-
+  undoFolderRemove: async () => {
+    const pending = get().pendingFolderUndo;
+    if (!pending) return;
+    // 미러 행을 다시 쓸 때까지 사진 파일을 쥐다 — 그 사이 청소가 지우지 않게.
+    const holding = pending.notes.map((n) => n.attachmentRef);
+    filesInFlight.add(holding);
+    set({ pendingFolderUndo: null });
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
-    // 회귀 수정: moveCardToSubcanvas와 같은 디바운스 경쟁 — flush로 막는다.
-    await flushCard(cardId);
-    // 웨이브 5 리뷰(W5-2): 이미 시작된 쓰기(만든 직후의 persistCard)도 기다린다. 안 기다리면
-    // 아래 saveNote의 get·merge·put이 엇갈려 미러 행이 kind "text", ref 없음이 된다.
-    await persistSettled([cardId]);
-    // 보드 id가 곧 문서 키다 — 시스템 보드도 예외 없는 UUID id를 쓴다(n1).
-    // FEAT-sticky-redesign §4: 다른 캔버스로 나가면 판 소속은 풀린다.
-    await storage.saveNote({
-      id: cardId,
-      boardId: targetBoardId,
-      frameId: undefined,
-    });
-    await moveCardBetweenDocs(cardId, currentBoardId, targetBoardId);
-
-    set((s) => {
-      // count 정합성: 떠나는 현재 보드는 -1(0 미만 가드), 대상이 추적 대상(시스템
-      // 아님)이면 +1. 다음 보드 전환 시 refreshSubcanvasCounts가 재집계한다.
-      const counts = { ...s.subcanvasCounts };
-      if (counts[currentBoardId] !== undefined) {
-        counts[currentBoardId] = Math.max(0, counts[currentBoardId] - 1);
-      }
-      if (targetBoardId !== SYSTEM_BOARD_ID) {
-        counts[targetBoardId] = (counts[targetBoardId] ?? 0) + 1;
-      }
-      return {
-        cards: s.cards.filter((c) => c.id !== cardId),
-        selectedIds: s.selectedIds.filter((x) => x !== cardId),
-        editingId: s.editingId === cardId ? null : s.editingId,
-        dropTargetCrumbId: null,
-        dropTargetTrash: false,
-        subcanvasCounts: counts,
-      };
-    });
-
-    // 함 카드를 꺼내면 그 서브 보드의 부모도 대상 보드로 reparent(트리 일관성).
-    // parentBoardId는 보드 row의 리터럴 id(시스템이면 "system" sentinel)를 그대로 쓴다.
-    if (card.kind === "board" && card.boardRef) {
-      const movedRef = card.boardRef;
-      await storage.saveBoard({
-        id: movedRef,
-        parentBoardId: targetBoardId,
-      });
-      const boards = await storage.loadBoards();
-      set({ boards });
-      // 새 부모가 공유 중이면 서버 parent_id를 따라 옮기고, 공유 밖이면 해제한다.
-      void import("./membership")
-        .then((m) => m.syncMovedBoard(movedRef, targetBoardId))
-        .catch(() => {
-          /* 다음 동기화가 다시 시도한다 */
-        });
-    }
-  },
-
-  undoSubcanvasRemove: async () => {
-    const pending = get().pendingSubcanvasUndo;
-    if (!pending) return;
-    // 웨이브 5 리뷰(W5-1): 미러 행을 다시 쓸 때까지 사진 파일을 쥔다 — 그 사이 청소가 지우지 않게.
-    const holding = subcanvasFileRefs(pending);
-    funnelFilesInFlight.add(holding);
-    set({ pendingSubcanvasUndo: null });
     const db = getDB();
     try {
-      // blob은 아직 안 지웠으므로(만료 전) row만 되돌리면 미디어까지 복원된다.
+      await db.folders.bulkPut(pending.folders);
       await db.boards.bulkPut(pending.boards);
       await cancelServerDeletes(pending.boards);
-      // P1 AC-8: 되살아난 보드들은 "지운 보드" 목록에서 뺀다.
-      await useStorage
-        .getState()
-        .forgetDeletedBoards(pending.boards.map((b) => b.id));
-      await db.notes.bulkPut([...pending.funnelNotes, ...pending.notes]);
+      await storage.forgetDeletedBoards(pending.boards.map((b) => b.id));
+      await db.notes.bulkPut(pending.notes);
     } finally {
-      funnelFilesInFlight.delete(holding);
+      filesInFlight.delete(holding);
     }
-    if (pending.connections.length)
-      await db.connections.bulkPut(pending.connections);
-    if (pending.embeddings.length)
-      await db.embeddings.bulkPut(pending.embeddings);
-    const storage = useStorage.getState();
-    const boards = await storage.loadBoards();
-    set({ boards });
-    // 삭제 시점과 같은 보드를 보고 있으면 함 카드를 화면에 되살린다.
-    if (get().currentBoardId === pending.boardAtDeletion) {
-      set((s) => ({ cards: [...s.cards, ...pending.funnelCards] }));
-    }
-    // DB에서 되돌린 선(서브 보드 안쪽 + 함 카드에 닿은 incident)을 스토어에 다시 싣는다.
-    set({ connections: await loadBoardConnections(get().cards.map((c) => c.id)) });
-    await get().refreshSubcanvasCounts();
+    if (pending.connections.length) await db.connections.bulkPut(pending.connections);
+    if (pending.embeddings.length) await db.embeddings.bulkPut(pending.embeddings);
+    set({ folders: await storage.loadFolders(), boards: await storage.loadBoards() });
   },
 
-  clearSubcanvasUndo: () => {
-    const pending = get().pendingSubcanvasUndo;
+  clearFolderUndo: () => {
+    const pending = get().pendingFolderUndo;
     if (!pending) return;
-    // undo 포기 = 삭제 확정 → 보류했던 사진 파일을 파일 규칙으로 청소한다(W5-1). 남은 기록
-    // 단계가 쥔 파일은 남는다.
     unshareFinalizedBoards(pending.boards);
-    set({ pendingSubcanvasUndo: null });
-    sweepFiles(subcanvasFileRefs(pending));
+    set({ pendingFolderUndo: null });
+    sweepFiles(pending.notes.map((n) => n.attachmentRef));
   },
 
   /* ─────────── FEAT-memo-fulltext-search (W4) ─────────── */
@@ -5478,7 +5354,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       minX = Math.min(minX, c.x);
       minY = Math.min(minY, c.y);
       maxX = Math.max(maxX, c.x + c.width);
-      maxY = Math.max(maxY, c.y + (c.height ?? (c.kind === "text" || c.kind === "board" ? c.width : 160)));
+      maxY = Math.max(maxY, c.y + (c.height ?? (c.kind === "text" ? c.width : 160)));
     }
     const scale = Math.min(1, w / Math.max(1, maxX - minX), h / Math.max(1, maxY - minY));
     set({ canvasHasFitted: true, viewport: {
@@ -5490,8 +5366,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   fitToCards: (viewportSize) => {
     // 캔버스의 모든 카드(이미지·링크 포함)를 화면에 담아 포커싱한다.
-    // funnel(board)은 서브캔버스 진입점이라 bbox 왜곡 방지 차원에서 제외.
-    const targets = get().cards.filter((c) => c.kind !== "board");
+    const targets = get().cards;
     if (targets.length === 0) return;
 
     // panToCard와 동일한 화면 크기 폴백 규약.
@@ -5597,7 +5472,6 @@ const RECORDED_ACTIONS = [
 const UNTRACKED_ACTIONS = {
   setFaceHeight: ["height", "frameId"],
   setTextMeasuredWidth: ["width"],
-  createSubcanvas: undefined,
 } as const satisfies Partial<Record<keyof WorkspaceState, readonly string[] | undefined>>;
 
 {
@@ -5647,12 +5521,9 @@ useAuth.subscribe((s, prev) => {
 /* 테스트·디버깅용 export — 프로덕션 코드는 직접 호출 금지. */
 export const __internal = {
   decodeNoteToCard,
-  encodeCardContent,
   kindForTool,
   widthForKind,
   isCaptureKind,
-  isDescendantBoard,
-  SUBCANVAS_MARKER,
 };
 
 /** n3 테스트·재개 경계 — 열린 보드 문서를 모두 닫는다(멱등). */

@@ -5,15 +5,14 @@ import { useT } from "@/i18n/Provider";
 import { BOARD_UNDO_MS, useWorkspace } from "@/state/workspace";
 
 /**
- * FEAT-subcanvas: 함(서브 보드 트리) 삭제 후 5초 동안 노출되는 undo toast.
- * pendingSubcanvasUndo가 set되어 있을 때만 렌더되고, 만료 시 store가 자동으로
- * blob까지 정리하며 null로 비운다. BoardUndoToast와 동일 패턴.
+ * finder-folders N6: Finder 에서 폴더를 지운 뒤 5초 동안 보이는 되돌리기 알림.
+ * 보드 삭제 알림(BoardUndoToast)과 같은 모양이다. 만료되면 스토어가 pendingFolderUndo 를 비운다.
  */
-export function SubcanvasUndoToast() {
+export function FolderUndoToast() {
   const t = useT();
-  const pending = useWorkspace((s) => s.pendingSubcanvasUndo);
-  const undo = useWorkspace((s) => s.undoSubcanvasRemove);
-  const clear = useWorkspace((s) => s.clearSubcanvasUndo);
+  const pending = useWorkspace((s) => s.pendingFolderUndo);
+  const undo = useWorkspace((s) => s.undoFolderRemove);
+  const clear = useWorkspace((s) => s.clearFolderUndo);
   const [remaining, setRemaining] = useState(BOARD_UNDO_MS);
 
   useEffect(() => {
@@ -26,24 +25,22 @@ export function SubcanvasUndoToast() {
 
   if (!pending) return null;
 
-  const secondsLeft = Math.ceil(remaining / 1000);
-
   return (
     <div
       role="status"
-      data-subcanvas-undo-toast
+      data-folder-undo-toast
       className="fixed bottom-6 left-1/2 z-[var(--z-toast)] -translate-x-1/2 flex items-center gap-3 rounded-lg border border-border bg-bg px-4 py-2.5 text-sm text-text shadow-card-lift"
     >
       <span className="text-text-muted">
-        {t("workspace.subcanvas.deletedToast")} · {secondsLeft}s
+        {t("finder.folderDeleted")} · {Math.ceil(remaining / 1000)}s
       </span>
       <button
         type="button"
         onClick={() => void undo()}
         className="cursor-pointer rounded-md px-2 py-1 text-sm font-medium text-accent-lime transition-colors hover:bg-panel"
-        data-subcanvas-undo-button
+        data-folder-undo-button
       >
-        {t("workspace.boardPicker.undo")}
+        {t("finder.undo")}
       </button>
       <button
         type="button"

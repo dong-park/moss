@@ -47,13 +47,14 @@ function makeNote(overrides: Partial<Note> = {}): Note {
 }
 
 describe("MossDB schema v1", () => {
-  it("opens and exposes 8 tables (v6 trash·trashConnections, v7 serverDeletes 추가)", async () => {
+  it("opens and exposes 9 tables (v6 trash·trashConnections, v7 serverDeletes, v8 folders 추가)", async () => {
     const db = freshDB();
     await db.open();
     expect(db.tables.map((t) => t.name).sort()).toEqual([
       "boards",
       "connections",
       "embeddings",
+      "folders",
       "notes",
       "serverDeletes",
       "settings",

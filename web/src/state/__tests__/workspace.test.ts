@@ -10,11 +10,10 @@ import {
   PHOTO_DEFAULT_WIDTH,
   SYSTEM_BOARD_ID,
   useWorkspace,
-  type Card,
   type CaptureToolId,
 } from "@/state/workspace";
 import { useStorage } from "@/state/storage";
-import { getDB, resetDB, type Board } from "@/state/db/schema";
+import { getDB, resetDB } from "@/state/db/schema";
 import { runBootstrap } from "@/components/notifications/StorageBootstrap";
 import type { Translator } from "@/i18n";
 
@@ -56,16 +55,23 @@ afterEach(async () => {
 });
 
 describe("workspace ↔ storage 매핑", () => {
-  it("text 카드는 plain text로 인코딩", () => {
-    const encoded = __internal.encodeCardContent({
-      id: "n",
-      kind: "text",
+  it("거르지 않고 넘어온 옛 파일함 행(kind board)은 text 카드로 떨어진다 — 파일함 카드는 없다", () => {
+    const decoded = __internal.decodeNoteToCard({
+      id: "old",
+      boardId: null,
+      kind: "board",
       x: 0,
       y: 0,
-      width: 240,
-      content: "hello",
+      width: 200,
+      rotation: 0,
+      content: "",
+      aiOptOut: false,
+      createdAt: 1,
+      updatedAt: 1,
+      lastVisitedAt: 1,
     });
-    expect(encoded).toBe("hello");
+    expect(decoded.kind).toBe("text");
+    expect("boardRef" in decoded).toBe(false);
   });
 
   it("옛 comment 마커 JSON('{'로 시작)도 그대로 text로 유지 — comment kind는 삭제됨", () => {
@@ -149,15 +155,9 @@ describe("FEAT-capture AC-2: ToolId → CardKind 10종 매핑", () => {
 
   // FEAT-subcanvas: board 도구는 이제 "함" 카드(kind:board)를 만든다(편집 비활성).
   // 실제 함 생성(서브 보드 연결)은 createSubcanvas 경로이고, addCardAt은 kind만 매핑한다.
-  it("board toolId는 함(board) 카드 + editing 비활성", async () => {
-    await useStorage.getState().init();
-    await useWorkspace.getState().loadFromStorage();
-    const id = useWorkspace.getState().addCardAt("board", 0, 0);
-    await new Promise((r) => setTimeout(r, 10));
-    const state = useWorkspace.getState();
-    const card = state.cards.find((c) => c.id === id);
-    expect(card?.kind).toBe("board");
-    expect(state.editingId).toBe(null);
+  // finder-folders N9: 폴더 도구(board)는 Finder 창을 연다. 카드 종류로는 파일함이 없다.
+  it("board toolId는 파일함 카드로 바뀌지 않는다 — 카드 종류 매핑은 기본 메모(text)로 떨어진다", () => {
+    expect(__internal.kindForTool("board")).toBe("text");
   });
 
 });
@@ -834,16 +834,18 @@ describe("FEAT-trash · 삭제 경로와 복구", () => {
     expect(purgeSpy).not.toHaveBeenCalled();
   });
 
-  it("remove — 함 카드는 cascade로 가고 trashNote를 타지 않는다 (AC-2)", async () => {
-    const trashSpy = vi.spyOn(useStorage.getState(), "trashNote");
-    const cascadeSpy = vi.spyOn(useStorage.getState(), "removeBoardCascade");
-    const id = useWorkspace.getState().createSubcanvas(0, 0);
+  // finder-folders N9: 옛 「함 카드는 cascade」 시험 자리. 캔버스 위 카드는 모두 휴지통으로 간다.
+  it("remove — 텍스트 카드도 휴지통으로 가고 보드를 지우지 않는다 (AC-2)", async () => {
+    const boardsBefore = (await useStorage.getState().loadBoards()).length;
+    const id = useWorkspace.getState().addCardAt("textbox", 0, 0);
     await new Promise((r) => setTimeout(r, 20));
 
     useWorkspace.getState().remove(id);
-    await vi.waitFor(() => expect(cascadeSpy).toHaveBeenCalled());
+    await vi.waitFor(async () =>
+      expect((await useStorage.getState().listTrash()).some((e) => e.id === id)).toBe(true),
+    );
 
-    expect(trashSpy).not.toHaveBeenCalled();
+    expect(await useStorage.getState().loadBoards()).toHaveLength(boardsBefore);
   });
 
   it("restoreFromTrash — 복구된 메모가 현재 보드면 cards에 추가된다", async () => {
@@ -966,26 +968,6 @@ describe("FEAT-trash-drag: dropTargetTrash", () => {
     useWorkspace.getState().setDropTargetTrash(true);
     expect(useWorkspace.getState().dropTargetTrash).toBe(true);
     useWorkspace.getState().setDropTargetTrash(false);
-    expect(useWorkspace.getState().dropTargetTrash).toBe(false);
-  });
-
-  it("카드를 서브캔버스로 옮기면 dropTargetTrash가 초기화된다", async () => {
-    await useStorage.getState().init();
-    useWorkspace.setState({
-      currentBoardId: "P",
-      boards: [
-        { id: "P", name: "부모", parentBoardId: null },
-        { id: "C", name: "자식", parentBoardId: "P" },
-      ] as Board[],
-      cards: [
-        { id: "H", kind: "board", x: 0, y: 0, width: 200, content: "", boardRef: "C" },
-        { id: "m1", kind: "text", x: 0, y: 0, width: 200, content: "hi" },
-      ] as Card[],
-      dropTargetTrash: true,
-    });
-
-    await useWorkspace.getState().moveCardToSubcanvas("m1", "H");
-
     expect(useWorkspace.getState().dropTargetTrash).toBe(false);
   });
 });

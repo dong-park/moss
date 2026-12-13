@@ -26,12 +26,6 @@ export const MEMO_TINT_COUNT = MEMO_TINTS.length;
 /** 각도 상한(도) — tokens.card.rotation. 현재 1.5. */
 export const MEMO_ROTATION_MAX_DEG = layout.card.rotation;
 
-/**
- * 파일함(board) 각도 상한(도) — 메모보다 작다. 폴더는 각진 사물이라 많이 기울면
- * 어색하므로 살짝만. 2026-09-23 마닐라 폴더 개선.
- */
-export const BOARD_ROTATION_MAX_DEG = 1.0;
-
 /** 집어 들 때 원래 각도에서 더 기우는 양(도). 모든 카드 공통, 각도 상한과는 별개 값이다. */
 export const CARD_LIFT_DEG = 1.5;
 
@@ -53,7 +47,6 @@ export function formatDeg(deg: number): string {
 /** kind별 각도 상한(도). 기울일 수 없는 kind는 0. */
 export function rotationMaxForKind(kind: string): number {
   if (kind === "text" || kind === "textbox") return MEMO_ROTATION_MAX_DEG;
-  if (kind === "board") return BOARD_ROTATION_MAX_DEG;
   return 0;
 }
 
@@ -91,9 +84,9 @@ export function memoTint(id: string, color?: string): string {
   return MEMO_TINTS[hashMemoId(`${id}#tint`) % MEMO_TINT_COUNT];
 }
 
-/** 기울일 수 있는 kind — 메모(text)와 파일함(board). */
+/** 기울일 수 있는 kind — 메모(text)와 텍스트(textbox). */
 function rotatable(kind: string): boolean {
-  return kind === "text" || kind === "board" || kind === "textbox";
+  return kind === "text" || kind === "textbox";
 }
 
 type TiltCard = { id: string; kind: string; rotation?: number };
