@@ -22,6 +22,7 @@ import {
   syncMyBoards,
   unshareRemovedBoards,
 } from "@/state/membership";
+import { receivedTopOf } from "@/state/folders";
 import { useShare } from "@/state/share";
 import type { BoardMember, FolderApi, ShareApi } from "@/state/share";
 import { resetShareStore, restoreSharedFromDevice } from "@/state/share/store";
@@ -535,6 +536,39 @@ describe("finder-folders N5 · 공유받은 폴더를 받아 온다", () => {
     expect(cards).toHaveLength(0);
     // Finder 가 바로 그리게 workspace 목록도 채운다.
     expect(useWorkspace.getState().folders.map((f) => f.id).sort()).toEqual(["fSub", "fW"]);
+  });
+
+  it("N11 · 옛 원격 사본에서 마이그레이션이 만든 폴더도 편집자로 받았으면 원격 사본이 되고 서버 이름을 쓴다", async () => {
+    await useStorage.getState().init();
+    const now = Date.now();
+    // Dexie 마이그레이션이 공유받은 옛 보드(파일함을 품은 원격 사본)를 감싸 만든 폴더 — remote 표시가 없다.
+    await getDB().folders.put({ id: "fW", name: "", parentFolderId: null, createdAt: now, updatedAt: now });
+    configureMembership({
+      api: fakeShareApi({ myBoards: vi.fn(async () => [{ ...summary("wedding", "editor"), folderId: "fW" }]) }),
+      folderApi: fakeFolderApi({ myFolders: vi.fn(async () => [folderSummary("fW", null)]) }),
+    });
+
+    await syncMyBoards();
+
+    const top = await getDB().folders.get("fW");
+    expect(top).toMatchObject({ name: "폴더 fW", remote: true, share: { role: "editor", top: true } });
+    // Finder 는 remote 꼭대기만 「공유받은 폴더」로 보고 내 root 트리에서 뺀다.
+    expect(receivedTopOf(await getDB().folders.toArray(), "fW")?.id).toBe("fW");
+  });
+
+  it("내가 소유자인 공유 폴더는 원격 사본이 되지 않고 내 이름을 지킨다", async () => {
+    await useStorage.getState().init();
+    const now = Date.now();
+    await getDB().folders.put({ id: "fMine", name: "웨딩", parentFolderId: null, createdAt: now, updatedAt: now });
+    configureMembership({
+      folderApi: fakeFolderApi({ myFolders: vi.fn(async () => [folderSummary("fMine", null, "owner")]) }),
+    });
+
+    await syncMyBoards();
+
+    const mine = await getDB().folders.get("fMine");
+    expect(mine?.remote).toBeUndefined();
+    expect(mine?.name).toBe("웨딩");
   });
 
   it("서버에서 사라진 공유 폴더와 그 안 캔버스는 지워진다", async () => {

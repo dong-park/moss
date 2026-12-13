@@ -87,6 +87,13 @@ function FinderWindowBody() {
   /** 고른 폴더. null 이면 root. 지워졌으면(다른 멤버 정리·삭제) root 로 본다. */
   const [pickedLocation, setLocation] = useState<string | null>(null);
   const location = pickedLocation !== null && folders.some((f) => f.id === pickedLocation) ? pickedLocation : null;
+  // N11: 폴더 초대를 받고 열면 그 폴더에서 시작한다. 받아 오기 전이면 root 로 보이다가 생기면 그 폴더다.
+  const startFolder = useFinder((s) => s.startFolder);
+  useEffect(() => {
+    if (startFolder === null) return;
+    setLocation(startFolder);
+    useFinder.setState({ startFolder: null });
+  }, [startFolder]);
   const [back, setBack] = useState<(string | null)[]>([]);
   const [forward, setForward] = useState<(string | null)[]>([]);
   const [selected, setSelected] = useState<FinderItem | null>(null);

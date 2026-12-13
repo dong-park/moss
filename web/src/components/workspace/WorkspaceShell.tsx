@@ -1,6 +1,7 @@
 "use client";
 
 import { FinderWindow } from "@/components/finder/FinderWindow";
+import { takeFinderOpenRequest, useFinder } from "@/components/finder/finderStore";
 import { FolderUndoToast } from "@/components/finder/FolderUndoToast";
 import { MobileFinderButton } from "@/components/finder/MobileFinderButton";
 import { useEffect, useState } from "react";
@@ -222,6 +223,12 @@ export function WorkspaceShell() {
     }
     const params = new URLSearchParams(window.location.search);
     if (params.get("simple") === "1") useWorkspace.getState().setSimpleMode(true);
+  }, []);
+
+  // N11: 폴더 초대를 수락하고 왔으면 Finder 를 그 폴더에서 연다.
+  useEffect(() => {
+    const folderId = takeFinderOpenRequest();
+    if (folderId) useFinder.getState().openFinderAt(folderId);
   }, []);
 
   // `desktopMode` 상태를 `html[data-desktop="1"]` 속성과 동기화한다.
