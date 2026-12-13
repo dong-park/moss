@@ -10,7 +10,6 @@ import { useAutoFocusOnEdit } from "../_shared/useAutoFocusOnEdit"; // ponytail:
 import { MemoFrontBadges } from "../_shared/MemoFrontBadges"; // FEAT-sticky-redesign n5
 import { MemoFrontThumb } from "../_shared/MemoFrontThumb"; // moss/090
 import { imageRefs } from "@/state/blocks";
-import { useT } from "@/i18n/Provider";
 import { memoTint } from "../../memoVariety"; // FEAT-memo-variety 색조
 import type { CardContentProps } from "../_shared/types";
 import { memoFace } from "./face";
@@ -54,7 +53,6 @@ export const MEMO_PAPER = 'url("/cards/v2/text.png") 0 0 / 100% 100% no-repeat';
 // onChange(본문 변경)는 앞면이 더 이상 본문을 편집하지 않아 쓰지 않는다 — 메모 창이 쓴다.
 export function TextCardContent({ card, editing, onCommitEdit }: CardContentProps) {
   const markdown = useMemo(() => blocksToMarkdown(card.content), [card.content]);
-  const t = useT();
 
   // FEAT-memo-title-front-edit: 제목 편집 — 타이핑은 setTitle, 확정은 commitTitle.
   const setTitle = useWorkspace((s) => s.setTitle);
@@ -175,7 +173,8 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
           variant="front"
           // 썸네일이 왼쪽 아래를 쓰면 제목은 두 줄까지 — 겹치지 않는다.
           frontLines={images.length > 0 ? 2 : 4}
-          placeholder={t("workspace.memo.placeholder.hint")}
+          // 2026-12-14 사용자 결정: 제목이 없으면 앞면은 비워 둔다(안내 글씨 없음).
+          placeholder=""
           inputRef={titleInputRef}
           onCommit={(title) => setTitle(card.id, title)}
           onBlur={handleBlur}
