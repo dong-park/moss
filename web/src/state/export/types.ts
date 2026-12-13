@@ -1,4 +1,4 @@
-import type { Board, Connection, EmbeddingCacheEntry, Note, Settings } from "../db/schema";
+import type { Board, Connection, EmbeddingCacheEntry, Folder, Note, Settings } from "../db/schema";
 
 export type ExportScope = "all" | "board" | "selection";
 export type ExportFormat = "moss" | "markdown" | "jsonCanvas";
@@ -27,6 +27,8 @@ export interface ImportReport {
     connections: number;
   };
   skippedLegacyKind: { kind: string; count: number }[];
+  /** finder-folders N2: 불러오며 폴더로 바꾸고 뺀 파일함 카드 수. */
+  removedBoardCards: number;
   skippedDuplicateId: number;
   missingAttachments: number;
   unlinkedFrameRefs: number;
@@ -52,6 +54,8 @@ export interface MossBundlePayload {
   manifest: MossBundleManifest;
   notes: Note[];
   boards: Board[];
+  /** finder-folders N2: 폴더 목록(scope "all"만). 없으면 folders.json 을 쓰지 않는다. */
+  folders?: Folder[];
   connections: Connection[];
   embeddings: EmbeddingCacheEntry[];
   settings: Settings;
