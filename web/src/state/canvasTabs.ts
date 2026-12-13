@@ -27,25 +27,32 @@ export function openTab(s: CanvasTabsState, id: string): CanvasTabsState {
 /**
  * 탭을 닫는다. `next`는 닫은 뒤 열어야 할 캔버스다.
  * - 고른 탭을 닫으면 오른쪽 이웃, 없으면 왼쪽 이웃.
- * - 마지막 탭을 닫으면 기본 캔버스(SYSTEM_BOARD_ID)를 연다.
+ * - 이웃은 보이는 탭(`isShown`)에서만 고른다. 지웠거나 아직 안 받은 캔버스 id는 저장에
+ *   남아 있어도(공유 보드는 늦게 온다) 그리로 가지 않는다.
+ * - 보이는 탭이 하나도 안 남으면 기본 캔버스(SYSTEM_BOARD_ID)를 연다.
  */
 export function closeTab(
   s: CanvasTabsState,
   id: string,
+  isShown: (id: string) => boolean = () => true,
 ): { state: CanvasTabsState; next: string } {
   const idx = s.ids.indexOf(id);
   const ids = s.ids.filter((x) => x !== id);
-  if (ids.length === 0) {
-    return {
-      state: { ids: [SYSTEM_BOARD_ID], active: SYSTEM_BOARD_ID },
-      next: SYSTEM_BOARD_ID,
-    };
-  }
-  if (s.active === id || s.active === null || !ids.includes(s.active)) {
-    const next = ids[Math.min(Math.max(idx, 0), ids.length - 1)];
-    return { state: { ids, active: next }, next };
-  }
-  return { state: { ids, active: s.active }, next: s.active };
+  const stay =
+    s.active !== null && s.active !== id && ids.includes(s.active) && isShown(s.active)
+      ? s.active
+      : null;
+  if (stay) return { state: { ids, active: stay }, next: stay };
+  const from = Math.max(idx, 0);
+  const right = ids.slice(from).find(isShown);
+  const left = ids.slice(0, from).reverse().find(isShown);
+  const next = right ?? left;
+  if (next) return { state: { ids, active: next }, next };
+  const withDefault = ids.includes(SYSTEM_BOARD_ID) ? ids : [...ids, SYSTEM_BOARD_ID];
+  return {
+    state: { ids: withDefault, active: SYSTEM_BOARD_ID },
+    next: SYSTEM_BOARD_ID,
+  };
 }
 
 function storage(): Storage | null {
@@ -85,8 +92,8 @@ function saveTabs(s: CanvasTabsState): void {
 
 interface CanvasTabsStore extends CanvasTabsState {
   open: (id: string) => void;
-  /** 탭을 닫고 이어서 열 캔버스 id를 돌려준다. */
-  close: (id: string) => string;
+  /** 탭을 닫고 이어서 열 캔버스 id를 돌려준다. 이웃은 `isShown`이 참인 탭에서만 고른다. */
+  close: (id: string, isShown?: (id: string) => boolean) => string;
 }
 
 export const useCanvasTabs = create<CanvasTabsStore>((set, get) => ({
@@ -98,8 +105,8 @@ export const useCanvasTabs = create<CanvasTabsStore>((set, get) => ({
     set(next);
     saveTabs(next);
   },
-  close: (id) => {
-    const { state, next } = closeTab({ ids: get().ids, active: get().active }, id);
+  close: (id, isShown) => {
+    const { state, next } = closeTab({ ids: get().ids, active: get().active }, id, isShown);
     set(state);
     saveTabs(state);
     return next;

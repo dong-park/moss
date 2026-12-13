@@ -42,6 +42,30 @@ describe("canvasTabs — 탭 줄 상태", () => {
     });
   });
 
+  it("이웃은 보이는 탭에서만 고른다 — 지운 캔버스 id로 가지 않는다", () => {
+    const shown = (id: string) => id !== "gone";
+    const s = { ids: ["a", "b", "gone", "c"], active: "b" };
+    expect(closeTab(s, "b", shown)).toEqual({
+      state: { ids: ["a", "gone", "c"], active: "c" },
+      next: "c",
+    });
+    const t = { ids: ["a", "b", "gone"], active: "b" };
+    expect(closeTab(t, "b", shown).next).toBe("a");
+  });
+
+  it("보이는 탭이 안 남으면 기본 캔버스를 연다(안 보이는 id는 저장에 남긴다)", () => {
+    const shown = (id: string) => id !== "gone";
+    expect(closeTab({ ids: ["gone", "a"], active: "a" }, "a", shown)).toEqual({
+      state: { ids: ["gone", SYSTEM_BOARD_ID], active: SYSTEM_BOARD_ID },
+      next: SYSTEM_BOARD_ID,
+    });
+  });
+
+  it("지금 탭이 안 보이는 id면 머물지 않고 보이는 이웃으로 간다", () => {
+    const shown = (id: string) => id !== "gone";
+    expect(closeTab({ ids: ["a", "b"], active: "gone" }, "b", shown).next).toBe("a");
+  });
+
   it("열린 탭과 순서, 마지막 탭을 이 기기(localStorage)에 기억한다", () => {
     const { open } = useCanvasTabs.getState();
     open("a");

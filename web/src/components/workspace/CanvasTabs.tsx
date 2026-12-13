@@ -4,8 +4,7 @@ import * as ContextMenu from "@radix-ui/react-context-menu";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/Provider";
 import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
-import { systemBoardName } from "@/state/systemBoardName";
-import { useAuth } from "@/state/auth/store";
+import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import { useCanvasTabs } from "@/state/canvasTabs";
 import { useExportStore } from "@/state/exportStore";
 import type { Board } from "@/state/db/schema";
@@ -43,7 +42,7 @@ export function CanvasTabs({
   const pendingRenameBoardId = useWorkspace((s) => s.pendingRenameBoardId);
   const clearRenameRequest = useWorkspace((s) => s.clearRenameRequest);
   const openExportModal = useExportStore((s) => s.openExportModal);
-  const accountName = useAuth((s) => s.user?.name);
+  const accountName = useAccountName();
   const tabIds = useCanvasTabs((s) => s.ids);
   const openTab = useCanvasTabs((s) => s.open);
   const closeTab = useCanvasTabs((s) => s.close);
@@ -74,7 +73,7 @@ export function CanvasTabs({
   const onlyDefault = visible.length === 1 && visible[0].id === SYSTEM_BOARD_ID;
 
   const close = (id: string) => {
-    const next = closeTab(id);
+    const next = closeTab(id, (x) => byId.has(x));
     if (next !== currentBoardId) void navigateToBoard(next);
   };
 
@@ -182,8 +181,11 @@ export function CanvasTabs({
                         close(board.id);
                       }}
                       className={[
-                        "mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-xs text-text-soft transition-colors hover:bg-panel hover:text-text",
-                        active ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                        "flex h-5 shrink-0 cursor-pointer items-center justify-center rounded text-xs text-text-soft transition-colors hover:bg-panel hover:text-text",
+                        // 고르지 않은 탭의 ✕는 자리를 차지하지 않다가 올리거나 포커스하면 펼친다.
+                        active
+                          ? "mr-1 w-5"
+                          : "mr-0 w-0 overflow-hidden group-hover:mr-1 group-hover:w-5 focus-visible:mr-1 focus-visible:w-5",
                       ].join(" ")}
                     >
                       ✕

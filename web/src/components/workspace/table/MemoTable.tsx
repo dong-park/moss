@@ -12,7 +12,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import styles from "./memoTable.module.css";
 import { useT } from "@/i18n/Provider";
 import { useWorkspace } from "@/state/workspace";
-import { systemBoardName } from "@/state/systemBoardName";
+import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import {
   useMemoTable,
   buildMemoRows,
@@ -76,6 +76,7 @@ export function MemoTable() {
   const loadError = useMemoTable((s) => s.loadError);
   const loading = useMemoTable((s) => s.loading);
   const boards = useMemoTable((s) => s.boards);
+  const accountName = useAccountName();
   const sort = useMemoTable((s) => s.sort);
   const boardFilter = useMemoTable((s) => s.boardFilter);
   const includeSubboards = useMemoTable((s) => s.includeSubboards);
@@ -117,8 +118,8 @@ export function MemoTable() {
   // 기본 행(notes·boards 파생)은 여기에만 메모 — 검색 키 입력마다 5,000행을
   // 재생성하지 않는다(P1-6). 필터·검색·정렬은 그 위에서 파생한다.
   const baseRows = useMemo(
-    () => buildMemoRows(notes, boards, systemBoardName(boards, t)),
-    [notes, boards, t],
+    () => buildMemoRows(notes, boards, systemBoardName(boards, t, accountName)),
+    [notes, boards, t, accountName],
   );
   const filters = useMemo(
     () => ({ boardFilter, includeSubboards, frameFilter, hasAttachment, query }),

@@ -5,6 +5,14 @@ import type { Board } from "./db/schema";
 
 type BoardNames = readonly Pick<Board, "id" | "name">[] | ReadonlyMap<string, Pick<Board, "id" | "name">>;
 
+/**
+ * 컴포넌트용: 로그인한 계정 이름을 구독한다. systemBoardName의 세 번째 인자로 넘기면
+ * 로그인·로그아웃 직후 기본 캔버스 이름이 바로 다시 그려진다.
+ */
+export function useAccountName(): string | undefined {
+  return useAuth((s) => s.user?.name);
+}
+
 /** 로그인한 계정 이름. 로그인하지 않았으면 undefined. */
 function currentAccountName(): string | undefined {
   return useAuth.getState().user?.name;

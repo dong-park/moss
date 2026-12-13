@@ -15,7 +15,7 @@ import {
   findOwningFrame,
   type Card,
 } from "@/state/workspace";
-import { systemBoardName } from "@/state/systemBoardName";
+import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import { CardContent } from "./cards/CardContent";
 import { StickyStrokeLayer, type StickyStrokeHandle } from "./StickyStrokeLayer";
 import { memoFace } from "./cards/text/face";
@@ -146,6 +146,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const frameBgInputRef = useRef<HTMLInputElement>(null);
   const setMemoColor = useWorkspace((s) => s.setMemoColor);
   const boards = useWorkspace((s) => s.boards);
+  const accountName = useAccountName();
   const currentBoardId = useWorkspace((s) => s.currentBoardId);
   // 드래그 grab/drop 손맛: 들어올린 카드에 lift 시각효과(scale/shadow/z).
   const setDragging = useWorkspace((s) => s.setDragging);
@@ -1273,7 +1274,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const parent = ancestors[ancestors.length - 1];
   const crumbLabel = (id: string, name: string) =>
     id === SYSTEM_BOARD_ID
-      ? systemBoardName(boards, t)
+      ? systemBoardName(boards, t, accountName)
       : name.trim() === ""
         ? t("cards.board.unnamed")
         : name;

@@ -5,7 +5,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/Provider";
 import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
-import { systemBoardName } from "@/state/systemBoardName";
+import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import type { Board } from "@/state/db/schema";
 import { TemplatePicker } from "./TemplatePicker";
 import { BoardDeleteDialog } from "./BoardDeleteDialog";
@@ -56,7 +56,8 @@ export function BoardPicker({
       ? t("workspace.boardPicker.unnamed")
       : board.name;
 
-  const systemName = systemBoardName(boards, t);
+  const accountName = useAccountName();
+  const systemName = systemBoardName(boards, t, accountName);
   const triggerLabel = isSystem
     ? systemName
     : currentBoard

@@ -163,4 +163,34 @@ describe("finder-folders N7 · CanvasTabs", () => {
     goTo("b1");
     expect(useCanvasTabs.getState().ids).toEqual([SYSTEM_BOARD_ID, "b1"]);
   });
+
+  it("고른 탭을 닫을 때 지운 캔버스의 탭으로 가지 않는다", () => {
+    useCanvasTabs.setState({ ids: [SYSTEM_BOARD_ID, "b1", "gone"], active: "b1" });
+    useWorkspace.setState({ currentBoardId: "b1" });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "식전영상 닫기" }));
+    expect(navigate).toHaveBeenLastCalledWith(SYSTEM_BOARD_ID);
+    expect(navigate).not.toHaveBeenCalledWith("gone");
+  });
+
+  it("고르지 않은 탭의 닫기 버튼은 자리를 차지하지 않는다(폭 0, 올리면 펼침)", () => {
+    mount();
+    goTo("b1");
+    const inactive = screen.getByRole("button", { name: "기본 캔버스 닫기" });
+    expect(inactive.className).toContain("w-0");
+    expect(inactive.className).not.toContain("opacity-0");
+    expect(inactive.className).toContain("group-hover:w-5");
+    const active = screen.getByRole("button", { name: "식전영상 닫기" });
+    expect(active.className).toContain("w-5");
+    expect(active.className).not.toMatch(/(^| )w-0( |$)/);
+  });
+
+  it("로그인·로그아웃하면 기본 캔버스 탭 이름이 바로 바뀐다", () => {
+    mount();
+    expect(tabLabels()).toEqual(["기본 캔버스"]);
+    act(() => useAuth.setState({ user: { id: "u1", name: "동환", avatar: null } }));
+    expect(tabLabels()).toEqual(["동환"]);
+    act(() => useAuth.setState({ user: null }));
+    expect(tabLabels()).toEqual(["기본 캔버스"]);
+  });
 });

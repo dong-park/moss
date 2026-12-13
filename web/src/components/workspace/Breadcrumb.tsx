@@ -8,7 +8,7 @@ import {
 } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
 import { useShare } from "@/state/share";
-import { systemBoardName } from "@/state/systemBoardName";
+import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 
 /**
  * FEAT-subcanvas — 서브 캔버스 경로 브레드크럼.
@@ -19,6 +19,7 @@ import { systemBoardName } from "@/state/systemBoardName";
 export function Breadcrumb() {
   const t = useT();
   const boards = useWorkspace((s) => s.boards);
+  const accountName = useAccountName();
   const currentBoardId = useWorkspace((s) => s.currentBoardId);
   const navigateToBoard = useWorkspace((s) => s.navigateToBoard);
   // FEAT-eject: 카드를 함 밖으로 드래그할 때 커서가 올라온 조각을 하이라이트.
@@ -43,7 +44,7 @@ export function Breadcrumb() {
 
   const labelOf = (id: string, name: string) =>
     id === SYSTEM_BOARD_ID
-      ? systemBoardName(boards, t)
+      ? systemBoardName(boards, t, accountName)
       : name.trim() === ""
         ? t("cards.board.unnamed")
         : name;
