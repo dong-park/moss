@@ -22,4 +22,4 @@ export const MEMO_CONTENT_WIDTH = 720;
  * 한 줄(white-space:nowrap + ellipsis)이라 길이와 무관하게 항상 이 높이다.
  * 펜 overlay 기준 박스는 본문 컬럼이므로 이 줄은 컬럼 바깥 위에 둔다.
  * ───────────────────────────────────────────────────────────── */
-export const MEMO_TITLE_ROW_HEIGHT = 30;
+export const MEMO_TITLE_ROW_HEIGHT = 44;
