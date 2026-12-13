@@ -31,10 +31,10 @@ describe("Breadcrumb — 현재 보드 조각", () => {
     expect(screen.queryByText("공유")).toBeNull();
   });
 
-  it("첫 벽 조각은 '내 벽', 이름을 바꾸면 바뀐 이름이다", () => {
+  it("첫 벽 조각은 '기본 캔버스', 이름을 바꾸면 바뀐 이름이다", () => {
     useWorkspace.setState({ boards, currentBoardId: "b1" });
     const { unmount } = mount();
-    expect(screen.getByText("내 벽").closest("[data-crumb-board-id]")).toBeTruthy();
+    expect(screen.getByText("기본 캔버스").closest("[data-crumb-board-id]")).toBeTruthy();
     unmount();
 
     useWorkspace.setState({
@@ -43,7 +43,7 @@ describe("Breadcrumb — 현재 보드 조각", () => {
     });
     mount();
     expect(screen.getByText("이직 고민").closest("[data-crumb-board-id]")).toBeTruthy();
-    expect(screen.queryByText("내 벽")).toBeNull();
+    expect(screen.queryByText("기본 캔버스")).toBeNull();
   });
 
   it("공유 보드면 이름 옆에 공유 표시를 붙인다", () => {

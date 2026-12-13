@@ -56,12 +56,12 @@ function mount() {
 }
 
 describe("FEAT-boards · BoardPicker", () => {
-  it("기본: 첫 실행 부팅 뒤 트리거에 '내 벽'이 노출되고 시스템 표시는 없다", async () => {
+  it("기본: 첫 실행 부팅 뒤 트리거에 '기본 캔버스'이 노출되고 시스템 표시는 없다", async () => {
     await useStorage.getState().init();
     await runBootstrap();
     mount();
 
-    expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("내 벽");
+    expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("기본 캔버스");
     expect(screen.queryByText("(시스템 프로젝트)")).toBeNull();
   });
 
@@ -79,7 +79,7 @@ describe("FEAT-boards · BoardPicker", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("이직 고민");
-    expect(screen.queryByText("내 벽")).toBeNull();
+    expect(screen.queryByText("기본 캔버스")).toBeNull();
     expect((await getDB().boards.get(SYSTEM_BOARD_ID))?.name).toBe("이직 고민");
 
     // 메뉴를 열어도 같은 이름이고, 시스템 행이 한 번 더 목록에 끼지 않는다.
@@ -95,7 +95,7 @@ describe("FEAT-boards · BoardPicker", () => {
     expect(screen.getAllByText("이직 고민").length).toBeGreaterThan(0);
   });
 
-  it("이름을 비우고 저장하면 다시 '내 벽'으로 돌아온다", async () => {
+  it("이름을 비우고 저장하면 다시 '기본 캔버스'으로 돌아온다", async () => {
     await useStorage.getState().init();
     await runBootstrap();
     await useWorkspace.getState().renameBoard(SYSTEM_BOARD_ID, "임시");
@@ -108,7 +108,7 @@ describe("FEAT-boards · BoardPicker", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("내 벽");
+    expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("기본 캔버스");
   });
 
   it("시스템 벽은 이름을 바꿔도 삭제할 수 없다", async () => {
@@ -148,8 +148,8 @@ describe("FEAT-boards · BoardPicker", () => {
     fireEvent.click(trigger);
 
     // Radix Portal로 메뉴가 렌더된 뒤 항목들이 노출돼야 함
-    // "내 벽"이 메뉴 첫 항목으로 등장 — 시스템 배지는 더 이상 없다
-    const stays = screen.getAllByText("내 벽");
+    // "기본 캔버스"이 메뉴 첫 항목으로 등장 — 시스템 배지는 더 이상 없다
+    const stays = screen.getAllByText("기본 캔버스");
     expect(stays.length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("새 프로젝트 만들기")).toBeTruthy();
     expect(screen.queryByText("시스템")).toBeNull();

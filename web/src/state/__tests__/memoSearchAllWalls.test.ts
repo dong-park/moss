@@ -117,7 +117,7 @@ describe("모든 벽 검색 (T4)", () => {
     expect(byId.get("n-life")!.color).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
-  it("시스템 벽은 '내 벽', 이름이 빈 벽은 '이름 없는 프로젝트'로 보이고 레거시 null 벽 글도 찾는다", async () => {
+  it("시스템 벽은 '기본 캔버스', 이름이 빈 벽은 '이름 없는 프로젝트'로 보이고 레거시 null 벽 글도 찾는다", async () => {
     await useStorage.getState().init();
     await putBoard("w-blank", "");
     await putNote({ id: "n-sys", boardId: SYSTEM_BOARD_ID, content: "시스템 메모" });
@@ -128,8 +128,8 @@ describe("모든 벽 검색 (T4)", () => {
     const { rows } = searchAllWalls(index, "메모", { boardId: "w-other", cards: [] });
 
     const byId = new Map(rows.map((r) => [r.id, r]));
-    expect(byId.get("n-sys")!.boardName).toBe("내 벽");
-    expect(byId.get("n-null")).toMatchObject({ boardName: "내 벽", boardId: SYSTEM_BOARD_ID });
+    expect(byId.get("n-sys")!.boardName).toBe("기본 캔버스");
+    expect(byId.get("n-null")).toMatchObject({ boardName: "기본 캔버스", boardId: SYSTEM_BOARD_ID });
     expect(byId.get("n-blank")!.boardName).toBe("(이름 없는 프로젝트)");
   });
 
