@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>장면 4</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.cols{display:flex;gap:32px}
+.col{width:872px;display:flex;flex-direction:column;gap:10px}
+.tag{display:flex;align-items:center;gap:8px;font-size:13px;color:#5b5850}
+.pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em}
+.pill.as{background:#e4e1d8;color:#3d3b35}
+.pill.to{background:#1f3b57;color:#fff}
+.leg{display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.5;color:#2b2a26}
+.ln{display:inline-flex;width:20px;height:20px;border-radius:50%;background:#d93a40;color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center;margin-right:8px;vertical-align:1px}
+.win{position:relative;width:872px;height:520px;border-radius:12px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.18);background:#eceef1}
+.mark{outline:2px solid #d93a40;outline-offset:3px;border-radius:10px}
+.mn{position:absolute;width:24px;height:24px;border-radius:50%;background:#d93a40;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35);z-index:6;line-height:1}
+.call{position:absolute;background:#fff;color:#1d1c19;font-size:12.5px;line-height:1.45;padding:8px 10px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.3);z-index:7}
+.gone{border:2px dashed #9a978c;background:rgba(255,255,255,.35)}
+.mini{display:flex;align-items:center;gap:8px;height:24px;padding:0 8px;border-radius:6px;font-size:12px}
+.mini.old{border:1px dashed #9a978c;color:#6b685f}
+.mini.now{background:#1f3b57;color:#fff}
+/* 앱 시안 */
+.hdr{position:absolute;left:0;top:0;right:0;height:44px;background:#fbfbfc;border-bottom:1px solid #dcdfe4;display:flex;align-items:center;padding:0 14px;gap:8px;font-size:13px;color:#2b2f36}
+.logo{font-weight:800;color:#2f6b3f;margin-right:6px}
+.dd{padding:5px 10px;border-radius:7px;background:#eef0f3;font-weight:600}
+.crumb{position:absolute;left:14px;top:54px;font-size:13px;color:#5d636c;background:#fff;padding:5px 10px;border-radius:7px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tabs{display:flex;gap:2px;align-items:flex-end;height:44px}
+.tab{height:34px;padding:0 12px;display:flex;align-items:center;gap:8px;border-radius:8px 8px 0 0;background:#e6e9ee;color:#5d636c;font-size:12.5px}
+.tab.on{background:#eceef1;color:#1d1c19;font-weight:600;box-shadow:0 -1px 0 #dcdfe4 inset}
+.tab .x{color:#9aa0a8;font-size:11px}
+.cork{position:absolute;background:#c9a26b;background-image:radial-gradient(#b48a52 1px,transparent 1.4px),radial-gradient(#d8b583 1px,transparent 1.4px);background-size:7px 7px,11px 11px;border:1px solid #b3925f}
+.btitle{position:absolute;font-size:14px;font-weight:700;color:#7a7f87}
+.memo{position:absolute;background:#fff6a8;box-shadow:0 2px 4px rgba(0,0,0,.25);font-size:11px;padding:6px;color:#3a3420;line-height:1.35}
+.photo{position:absolute;background:linear-gradient(135deg,#9b4b38,#d79a5c);box-shadow:0 1px 3px rgba(0,0,0,.3);border:3px solid #fff}
+.fcard{position:absolute;width:66px;height:54px}
+.fcard .b{position:absolute;inset:8px 0 0 0;background:linear-gradient(#8ec6ef,#5aa3dd);border-radius:6px}
+.fcard .t{position:absolute;left:0;top:2px;width:26px;height:10px;background:#7ab6e6;border-radius:4px 4px 0 0}
+.fcard .n{position:absolute;left:0;right:0;top:26px;text-align:center;font-size:10px;font-weight:700;color:#173a63}
+.dock{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;height:46px;padding:0 10px;display:flex;gap:10px;align-items:center;background:rgba(255,255,255,.75);border:1px solid rgba(0,0,0,.08);border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+.di{width:30px;height:30px;border-radius:8px;background:#d7dbe1;position:relative}
+.di.f::before{content:"";position:absolute;inset:7px 4px 5px 4px;background:#5aa3dd;border-radius:3px}
+.di.f::after{content:"";position:absolute;left:4px;top:5px;width:10px;height:4px;background:#7ab6e6;border-radius:2px 2px 0 0}
+.finder{position:absolute;background:#2b2b2d;border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.35);color:#e8e8ea;font-size:12px;overflow:hidden;display:flex}
+.finder .side{width:150px;background:#323235;padding:30px 8px 8px;display:flex;flex-direction:column;gap:2px}
+.finder .lights{position:absolute;left:12px;top:10px;display:flex;gap:6px}
+.finder .lights i{width:10px;height:10px;border-radius:50%;background:#5a5a5e;display:block}
+.finder .row{padding:4px 6px;border-radius:5px;display:flex;gap:6px;align-items:center;white-space:nowrap}
+.finder .row.sel{background:#48484c}
+.finder .sec{font-size:10px;color:#8e8e93;padding:8px 6px 2px}
+.finder .main{flex:1;display:flex;flex-direction:column}
+.finder .bar{height:38px;display:flex;align-items:center;padding:0 12px;gap:10px;font-weight:700;font-size:13px;border-bottom:1px solid #3a3a3d}
+.finder .grid{display:flex;flex-wrap:wrap;gap:14px;padding:14px}
+.finder .it{width:84px;display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center;font-size:11.5px;padding:6px 2px;border-radius:7px}
+.finder .it.sel{background:rgba(90,163,221,.25)}
+.ico-f{width:52px;height:42px;position:relative}
+.ico-f::before{content:"";position:absolute;inset:7px 0 0 0;background:linear-gradient(#8ec6ef,#5aa3dd);border-radius:5px}
+.ico-f::after{content:"";position:absolute;left:0;top:2px;width:20px;height:8px;background:#7ab6e6;border-radius:3px 3px 0 0}
+.ico-c{width:44px;height:44px;border-radius:6px;background:#c9a26b;background-image:radial-gradient(#b48a52 1px,transparent 1.4px);background-size:6px 6px;border:2px solid #f2f2f2;position:relative}
+.ico-c.blank{background:#f4f4f4}
+.sub{font-size:10px;color:#7fb3e6}
+.share{display:inline-block;font-size:9.5px;padding:1px 5px;border-radius:5px;background:#2f6b3f;color:#fff;margin-left:4px}
+.tree{font-size:15px;line-height:2;color:#2b2a26}
+.phone{position:absolute;width:250px;height:500px;border-radius:30px;background:#111;padding:9px}
+.phone .scr{position:relative;width:100%;height:100%;border-radius:22px;overflow:hidden;background:#eceef1}
+</style></head><body>
+<div style="width:1840px;height:880px;padding:32px;background:#f5f3ee;font-family:'Noto Sans KR',-apple-system,sans-serif;color:#1d1c19;display:flex;flex-direction:column;gap:18px">
+  <div style="display:flex;flex-direction:column;gap:6px">
+    <div style="font-size:13px;font-weight:600;color:#6b685f">장면 4 / 5</div>
+    <h1 style="margin:0;font-size:26px;font-weight:700">기존 데이터와 공유가 바뀌는 모습</h1>
+    <div style="font-size:15px;color:#4a4842">누르면: 업데이트 후 앱을 처음 열면 자동으로 바뀐다</div>
+  </div>
+  <div class="cols">
+    <div class="col"><div class="tag"><span class="pill as">AS-IS</span><span>지금 · 코드 기반 재구성 · 시안</span></div>
+      <div class="win"><div style="position:absolute;inset:0;background:#fff;padding:36px 44px"><div style="font-size:13px;color:#6b685f;margin-bottom:10px">지금 데이터: 캔버스 밑에 캔버스가 달린다 (파일함 카드 = 하위 캔버스)</div><div class="tree"><div class="mark" style="position:relative;display:inline-block;padding:0 6px">🖼 내 벽<span class="mn" style="left:-34px;top:-6px">8</span></div><div style="padding-left:28px">├ 🖼 식전영상</div><div style="padding-left:28px;position:relative"><span class="mark" style="position:relative;padding:0 6px">├ 🖼 웨딩 <span class="share">공유 3명</span><span class="mn" style="left:-34px;top:-6px">9</span></span></div><div style="padding-left:62px">└ 🖼 청첩장 <span style="font-size:12px;color:#6b685f">← 웨딩 멤버에게 열림</span></div><div style="padding-left:28px">└ 🖼 이름 없는 파일함</div></div></div></div><div class="leg"><div><span class="ln">8</span>"내 벽"이 맨 위 캔버스이고 다른 캔버스가 그 밑에 달린다.</div><div><span class="ln">9</span>공유 보드 밑 파일함은 부모를 통해 멤버에게 열린다.</div></div></div>
+    <div class="col"><div class="tag"><span class="pill to">TO-BE</span><span>바뀐 뒤 · 미구현 제안</span></div>
+      <div class="win"><div class="finder" style="left:0;top:0;width:872px;height:520px;border-radius:0">
+  <div class="lights"><i></i><i></i><i></i></div>
+  <div class="side"><div class="sec">위치</div><div class="row sel" style="padding-left:6px">▾ root</div><div class="row" style="padding-left:20px">🖼 동환</div><div class="row" style="padding-left:20px">🖼 식전영상</div><div class="row" style="padding-left:20px">▾ 📁 웨딩 <span class=share>공유 3명</span></div><div class="row" style="padding-left:34px">🖼 웨딩</div><div class="row" style="padding-left:34px">🖼 청첩장</div><div class="row" style="padding-left:20px">🖼 이름 없는 파일함</div></div>
+  <div class="main"><div class="bar"><span style="color:#8e8e93">‹ ›</span>root</div><div class="grid"><div class="it" style="position:relative"><div class="ico-c blank"></div><div>동환</div><div class="sub">기본 캔버스</div><span class="mn" style="left:-6px;top:-6px">8</span></div><div class="it" style="position:relative"><div class="ico-c"></div><div>식전영상</div></div><div class="it" style="position:relative"><div class="ico-f"></div><div>웨딩</div><div class="sub">공유 · 2개 항목</div><span class="mn" style="left:-6px;top:-6px">9</span></div><div class="it" style="position:relative"><div class="ico-c"></div><div>이름 없는 파일함</div></div></div></div><div class="call" style="left:420px;top:230px;width:330px"><div style="font-weight:700;margin-bottom:6px">바꿀 때 규칙 하나</div>다른 캔버스를 품은 캔버스는 같은 이름의 폴더로 감싼다. 공유 멤버는 새 폴더로 옮겨 전처럼 연다. 기본 캔버스가 품은 것은 root로 올린다.</div>
+</div></div><div class="leg"><div><span class="ln">8</span>"내 벽"은 root 안의 기본 캔버스가 된다 — 이름은 계정 이름이고, 지우거나 옮길 수 없다.</div><div><span class="ln">9</span>공유하던 "웨딩"은 같은 이름의 폴더가 된다 — 멤버는 다시 초대받지 않고 그대로 연다.</div></div></div>
+  </div>
+  <div style="font-size:12px;color:#6b685f;margin-top:auto">메모·사진·연결선은 그대로 남는다. 예외: 캔버스 위 파일함 카드와 그 카드에 붙은 연결선은 지운다. 항목 이름은 예시다.</div>
+</div></body></html>

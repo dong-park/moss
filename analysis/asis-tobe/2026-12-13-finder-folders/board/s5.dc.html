@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>장면 5</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.cols{display:flex;gap:32px}
+.col{width:872px;display:flex;flex-direction:column;gap:10px}
+.tag{display:flex;align-items:center;gap:8px;font-size:13px;color:#5b5850}
+.pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em}
+.pill.as{background:#e4e1d8;color:#3d3b35}
+.pill.to{background:#1f3b57;color:#fff}
+.leg{display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.5;color:#2b2a26}
+.ln{display:inline-flex;width:20px;height:20px;border-radius:50%;background:#d93a40;color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center;margin-right:8px;vertical-align:1px}
+.win{position:relative;width:872px;height:520px;border-radius:12px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.18);background:#eceef1}
+.mark{outline:2px solid #d93a40;outline-offset:3px;border-radius:10px}
+.mn{position:absolute;width:24px;height:24px;border-radius:50%;background:#d93a40;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35);z-index:6;line-height:1}
+.call{position:absolute;background:#fff;color:#1d1c19;font-size:12.5px;line-height:1.45;padding:8px 10px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.3);z-index:7}
+.gone{border:2px dashed #9a978c;background:rgba(255,255,255,.35)}
+.mini{display:flex;align-items:center;gap:8px;height:24px;padding:0 8px;border-radius:6px;font-size:12px}
+.mini.old{border:1px dashed #9a978c;color:#6b685f}
+.mini.now{background:#1f3b57;color:#fff}
+/* 앱 시안 */
+.hdr{position:absolute;left:0;top:0;right:0;height:44px;background:#fbfbfc;border-bottom:1px solid #dcdfe4;display:flex;align-items:center;padding:0 14px;gap:8px;font-size:13px;color:#2b2f36}
+.logo{font-weight:800;color:#2f6b3f;margin-right:6px}
+.dd{padding:5px 10px;border-radius:7px;background:#eef0f3;font-weight:600}
+.crumb{position:absolute;left:14px;top:54px;font-size:13px;color:#5d636c;background:#fff;padding:5px 10px;border-radius:7px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tabs{display:flex;gap:2px;align-items:flex-end;height:44px}
+.tab{height:34px;padding:0 12px;display:flex;align-items:center;gap:8px;border-radius:8px 8px 0 0;background:#e6e9ee;color:#5d636c;font-size:12.5px}
+.tab.on{background:#eceef1;color:#1d1c19;font-weight:600;box-shadow:0 -1px 0 #dcdfe4 inset}
+.tab .x{color:#9aa0a8;font-size:11px}
+.cork{position:absolute;background:#c9a26b;background-image:radial-gradient(#b48a52 1px,transparent 1.4px),radial-gradient(#d8b583 1px,transparent 1.4px);background-size:7px 7px,11px 11px;border:1px solid #b3925f}
+.btitle{position:absolute;font-size:14px;font-weight:700;color:#7a7f87}
+.memo{position:absolute;background:#fff6a8;box-shadow:0 2px 4px rgba(0,0,0,.25);font-size:11px;padding:6px;color:#3a3420;line-height:1.35}
+.photo{position:absolute;background:linear-gradient(135deg,#9b4b38,#d79a5c);box-shadow:0 1px 3px rgba(0,0,0,.3);border:3px solid #fff}
+.fcard{position:absolute;width:66px;height:54px}
+.fcard .b{position:absolute;inset:8px 0 0 0;background:linear-gradient(#8ec6ef,#5aa3dd);border-radius:6px}
+.fcard .t{position:absolute;left:0;top:2px;width:26px;height:10px;background:#7ab6e6;border-radius:4px 4px 0 0}
+.fcard .n{position:absolute;left:0;right:0;top:26px;text-align:center;font-size:10px;font-weight:700;color:#173a63}
+.dock{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;height:46px;padding:0 10px;display:flex;gap:10px;align-items:center;background:rgba(255,255,255,.75);border:1px solid rgba(0,0,0,.08);border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+.di{width:30px;height:30px;border-radius:8px;background:#d7dbe1;position:relative}
+.di.f::before{content:"";position:absolute;inset:7px 4px 5px 4px;background:#5aa3dd;border-radius:3px}
+.di.f::after{content:"";position:absolute;left:4px;top:5px;width:10px;height:4px;background:#7ab6e6;border-radius:2px 2px 0 0}
+.finder{position:absolute;background:#2b2b2d;border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.35);color:#e8e8ea;font-size:12px;overflow:hidden;display:flex}
+.finder .side{width:150px;background:#323235;padding:30px 8px 8px;display:flex;flex-direction:column;gap:2px}
+.finder .lights{position:absolute;left:12px;top:10px;display:flex;gap:6px}
+.finder .lights i{width:10px;height:10px;border-radius:50%;background:#5a5a5e;display:block}
+.finder .row{padding:4px 6px;border-radius:5px;display:flex;gap:6px;align-items:center;white-space:nowrap}
+.finder .row.sel{background:#48484c}
+.finder .sec{font-size:10px;color:#8e8e93;padding:8px 6px 2px}
+.finder .main{flex:1;display:flex;flex-direction:column}
+.finder .bar{height:38px;display:flex;align-items:center;padding:0 12px;gap:10px;font-weight:700;font-size:13px;border-bottom:1px solid #3a3a3d}
+.finder .grid{display:flex;flex-wrap:wrap;gap:14px;padding:14px}
+.finder .it{width:84px;display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center;font-size:11.5px;padding:6px 2px;border-radius:7px}
+.finder .it.sel{background:rgba(90,163,221,.25)}
+.ico-f{width:52px;height:42px;position:relative}
+.ico-f::before{content:"";position:absolute;inset:7px 0 0 0;background:linear-gradient(#8ec6ef,#5aa3dd);border-radius:5px}
+.ico-f::after{content:"";position:absolute;left:0;top:2px;width:20px;height:8px;background:#7ab6e6;border-radius:3px 3px 0 0}
+.ico-c{width:44px;height:44px;border-radius:6px;background:#c9a26b;background-image:radial-gradient(#b48a52 1px,transparent 1.4px);background-size:6px 6px;border:2px solid #f2f2f2;position:relative}
+.ico-c.blank{background:#f4f4f4}
+.sub{font-size:10px;color:#7fb3e6}
+.share{display:inline-block;font-size:9.5px;padding:1px 5px;border-radius:5px;background:#2f6b3f;color:#fff;margin-left:4px}
+.tree{font-size:15px;line-height:2;color:#2b2a26}
+.phone{position:absolute;width:250px;height:500px;border-radius:30px;background:#111;padding:9px}
+.phone .scr{position:relative;width:100%;height:100%;border-radius:22px;overflow:hidden;background:#eceef1}
+</style></head><body>
+<div style="width:1840px;height:880px;padding:32px;background:#f5f3ee;font-family:'Noto Sans KR',-apple-system,sans-serif;color:#1d1c19;display:flex;flex-direction:column;gap:18px">
+  <div style="display:flex;flex-direction:column;gap:6px">
+    <div style="font-size:13px;font-weight:600;color:#6b685f">장면 5 / 5</div>
+    <h1 style="margin:0;font-size:26px;font-weight:700">모바일에서 폴더를 찾고 옮긴다</h1>
+    <div style="font-size:15px;color:#4a4842">누르면: 지금은 헤더 드롭다운을 누른다. 바뀐 뒤에는 도크 폴더 아이콘으로 Finder를 연다</div>
+  </div>
+  <div class="cols">
+    <div class="col"><div class="tag"><span class="pill as">AS-IS</span><span>지금 · 코드 기반 재구성 · 시안</span></div>
+      <div class="win"><div class="phone" style="left:80px;top:10px"><div class="scr"><div class="hdr" style="height:40px;font-size:12px"><span class="logo">moss</span><span class="dd mark" style="position:relative">동환 ▾<span class="mn" style="left:-12px;top:-14px">10</span></span></div><div class="cork" style="left:14px;top:70px;width:200px;height:130px"></div><div class="memo" style="left:24px;top:80px;width:80px;height:56px">컨셉 어떻게 정하지</div><div class="fcard mark" style="left:140px;top:240px"><div class="t"></div><div class="b"></div><div class="n">이름 없음</div><span class="mn" style="left:-14px;top:-12px">11</span></div><div class="memo" style="left:20px;top:250px;width:90px;height:60px;background:#fff">파일함 안으로 들어가 봐야 내용이 보인다</div></div></div><div class="call" style="left:380px;top:120px;width:380px">모바일도 헤더 드롭다운으로 보드를 고르고, 파일함 카드를 눌러 들어간다.</div></div><div class="leg"><div><span class="ln">10</span>보드는 드롭다운으로 고르고, 파일함 안은 들어가 봐야 보인다.</div><div><span class="ln">11</span>파일함끼리 옮기려면 카드를 끌어야 한다.</div></div></div>
+    <div class="col"><div class="tag"><span class="pill to">TO-BE</span><span>바뀐 뒤 · 미구현 제안</span></div>
+      <div class="win"><div class="phone" style="left:80px;top:10px"><div class="scr"><div style="position:absolute;inset:0;background:#f2f2f7;font-size:12px;color:#1c1c1e"><div style="height:44px;display:flex;align-items:center;padding:0 12px;gap:8px;font-weight:600"><span style="color:#0a84ff">‹ root</span><span style="margin:0 auto 0 30px">웨딩</span></div><div class="mark" style="position:relative;margin:4px 10px;background:#fff;border-radius:10px"><div style="display:flex;gap:10px;align-items:center;padding:9px 10px;border-bottom:1px solid #e5e5ea">📁 <span>사진 모음</span></div><div style="display:flex;gap:10px;align-items:center;padding:9px 10px;border-bottom:1px solid #e5e5ea">🖼 <span>웨딩</span></div><div style="display:flex;gap:10px;align-items:center;padding:9px 10px;border-bottom:1px solid #e5e5ea">🖼 <span>모바일 청첩장</span></div><span class="mn" style="left:-12px;top:-14px">10</span></div><div class="mark" style="position:absolute;left:56px;top:215px;width:150px;background:#fff;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25)"><div style="padding:9px 12px;border-bottom:1px solid #e5e5ea">열기</div><div style="padding:9px 12px;border-bottom:1px solid #e5e5ea">이름 바꾸기</div><div style="padding:9px 12px;border-bottom:1px solid #e5e5ea"><b>옮기기…</b></div><div style="padding:9px 12px;border-bottom:1px solid #e5e5ea">삭제</div><span class="mn" style="right:-10px;top:-12px">11</span></div><div style="position:absolute;left:30px;top:192px;font-size:10.5px;color:#6b685f">"모바일 청첩장" 길게 누름</div></div></div></div><div class="call" style="left:380px;top:90px;width:400px"><div style="font-weight:700;margin-bottom:6px">Finder = 화면 전체를 덮는 목록</div>iOS 파일 앱처럼 폴더를 누르면 한 단계씩 들어가고, ‹ 로 나온다. 캔버스를 누르면 탭으로 열린다.</div><div class="call" style="left:380px;top:230px;width:400px"><div style="font-weight:700;margin-bottom:6px">옮기기 = 길게 누르기</div>끌어 놓기 대신 길게 눌러 "옮기기…"를 고르고 대상 폴더를 고른다. 메모는 카드 메뉴의 "다른 캔버스로 옮기기"로 보낸다.</div></div><div class="leg"><div><span class="ln">10</span>폴더를 누르면 한 단계씩 들어간다 — 작은 화면에서도 폴더 안 폴더를 찾는다.</div><div><span class="ln">11</span>길게 눌러 "옮기기…"를 고른다 — 손가락으로 끌지 않아도 옮긴다.</div></div></div>
+  </div>
+  <div style="font-size:12px;color:#6b685f;margin-top:auto">모바일 Finder 모양은 설계자 판단으로 정한 시안이다. 모바일 탭 줄은 가로로 밀어 넘긴다.</div>
+</div></body></html>
