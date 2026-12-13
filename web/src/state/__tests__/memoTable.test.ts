@@ -9,7 +9,6 @@ import {
   defaultFilters,
   deriveFromBase,
   deriveRows,
-  descendantBoardKeys,
   matchInPreview,
   previewOf,
   PREVIEW_LIMIT,
@@ -137,37 +136,21 @@ async function setup() {
 }
 
 describe("memoTable 파생 — boardPath", () => {
-  const boards = [
-    mkBoard({ id: "root", name: "루트" }),
-    mkBoard({ id: "sub", name: "함", parentBoardId: "root" }),
-    mkBoard({ id: "sysSub", name: "시스템함", parentBoardId: SYSTEM_BOARD_ID }),
-  ];
+  const boards = [mkBoard({ id: "root", name: "루트" }), mkBoard({ id: "sub", name: "함" })];
 
   it("시스템 보드(null)는 시스템 라벨", () => {
     expect(boardPathLabel(boards, null, "머무는 생각")).toBe("머무는 생각");
+    expect(boardPathLabel(boards, SYSTEM_BOARD_ID, "머무는 생각")).toBe("머무는 생각");
   });
 
-  it("루트 보드는 이름, 서브보드는 '루트 › 함'", () => {
+  // finder-folders N9: 캔버스 밑 캔버스가 없어져 경로 대신 캔버스 이름만 쓴다.
+  it("캔버스는 이름만 — 「루트 › 함」 같은 경로를 잇지 않는다", () => {
     expect(boardPathLabel(boards, "root", "머무는 생각")).toBe("루트");
-    expect(boardPathLabel(boards, "sub", "머무는 생각")).toBe("루트 › 함");
+    expect(boardPathLabel(boards, "sub", "머무는 생각")).toBe("함");
   });
 
-  it("시스템 보드에 매달린 함은 '시스템 › 함'", () => {
-    expect(boardPathLabel(boards, "sysSub", "머무는 생각")).toBe(
-      "머무는 생각 › 시스템함",
-    );
-  });
-
-  it("descendantBoardKeys는 자신+후손을 담고 사이클을 견딘다", () => {
-    const cyc = [
-      mkBoard({ id: "a", parentBoardId: "b" }),
-      mkBoard({ id: "b", parentBoardId: "a" }),
-    ];
-    expect([...descendantBoardKeys(boards, "root")].sort()).toEqual([
-      "root",
-      "sub",
-    ]);
-    expect(descendantBoardKeys(cyc, "a").has("b")).toBe(true);
+  it("목록에 없는 캔버스는 시스템 라벨로 떨어진다", () => {
+    expect(boardPathLabel(boards, "gone", "머무는 생각")).toBe("머무는 생각");
   });
 });
 
@@ -204,7 +187,7 @@ describe("memoTable 파생 — 행 생성(대상 필터)", () => {
 describe("memoTable 파생 — 필터", () => {
   const boards = [
     mkBoard({ id: "root", name: "루트" }),
-    mkBoard({ id: "sub", name: "함", parentBoardId: "root" }),
+    mkBoard({ id: "sub", name: "함" }),
     mkBoard({ id: "other", name: "딴보드" }),
   ];
   const notes = [
@@ -215,27 +198,23 @@ describe("memoTable 파생 — 필터", () => {
   ];
   const rows = buildMemoRows(notes, boards, "머무는 생각");
 
-  it("기본 필터는 현재 보드만(하위 함 포함 여부를 따른다)", () => {
-    const withSub = applyFilters(
-      rows,
-      defaultFilters("root"),
-      boards,
-    ).map((r) => r.id);
-    expect(withSub.sort()).toEqual(["n-root", "n-sub"]);
+  it("기본 필터는 현재 보드만 — 다른 캔버스 메모는 섞이지 않는다", () => {
+    const only = applyFilters(rows, defaultFilters("root")).map((r) => r.id);
+    expect(only).toEqual(["n-root"]);
+  });
 
-    const noSub = applyFilters(
-      rows,
-      { ...defaultFilters("root"), includeSubboards: false },
-      boards,
-    ).map((r) => r.id);
-    expect(noSub).toEqual(["n-root"]);
+  it("여러 캔버스를 고르면 고른 캔버스 메모만", () => {
+    const picked = applyFilters(rows, {
+      ...defaultFilters("root"),
+      boardFilter: ["root", "sub"],
+    }).map((r) => r.id);
+    expect(picked.sort()).toEqual(["n-root", "n-sub"]);
   });
 
   it("'모든 보드'는 전부 통과", () => {
     const all = applyFilters(
       rows,
       { ...defaultFilters("root"), boardFilter: "all" },
-      boards,
     );
     expect(all).toHaveLength(4);
   });
@@ -244,7 +223,6 @@ describe("memoTable 파생 — 필터", () => {
     const sys = applyFilters(
       rows,
       { ...defaultFilters("root"), boardFilter: [SYSTEM_BOARD_ID] },
-      boards,
     ).map((r) => r.id);
     expect(sys).toEqual(["n-sys"]);
   });
@@ -261,7 +239,6 @@ describe("memoTable 파생 — 필터", () => {
     const has = applyFilters(
       withAttach,
       { ...defaultFilters("root"), boardFilter: "all", hasAttachment: true },
-      boards,
     ).map((r) => r.id);
     expect(has).toEqual(["n-attach"]);
   });
@@ -354,7 +331,6 @@ describe("memoTable 파생 — 검색·정렬", () => {
     const base = buildMemoRows(notes, boards, "머무는 생각");
     const out = deriveFromBase(
       base,
-      boards,
       { ...defaultFilters("root"), query: "회고" },
       { key: "updatedAt", dir: "desc" },
     );
@@ -711,7 +687,6 @@ it("review reset restores every default and discards pending input on reset and 
     useWorkspace.setState({currentBoardId:"current"});
     const state = useMemoTable.getState();
     state.setBoardFilter("all");
-    state.setIncludeSubboards(false);
     state.setFrameFilter(["frame"]);
     state.setHasAttachment(true);
     state.setQuery("old");
@@ -719,7 +694,7 @@ it("review reset restores every default and discards pending input on reset and 
     state.resetFilters();
     vi.advanceTimersByTime(151);
     const reset = useMemoTable.getState();
-    expect({boardFilter:reset.boardFilter,includeSubboards:reset.includeSubboards,frameFilter:reset.frameFilter,hasAttachment:reset.hasAttachment,query:reset.query}).toEqual(defaultFilters("current"));
+    expect({boardFilter:reset.boardFilter,frameFilter:reset.frameFilter,hasAttachment:reset.hasAttachment,query:reset.query}).toEqual(defaultFilters("current"));
     expect(reset.queryInput).toBe("");
     reset.setQueryInput("after unmount");
     reset.dispose();

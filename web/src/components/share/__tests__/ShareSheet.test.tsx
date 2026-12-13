@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
 import { ShareControl } from "@/components/share/ShareControl";
-import { countSubBoards } from "@/components/share/ShareSheet";
 import { configureAuth, resetAuthStore, useAuth } from "@/state/auth/store";
 import { deleteAuthDatabase, saveSession } from "@/state/auth/tokenStore";
 import type { AuthApi } from "@/state/auth/api";
@@ -89,12 +88,11 @@ function badgeLabel(): string {
   return screen.getByTestId("wall-badge-label").textContent ?? "";
 }
 
-function wallBoard(id: string, parentBoardId: string | null, extra: Partial<Board> = {}): Board {
+function wallBoard(id: string, extra: Partial<Board> = {}): Board {
   return {
     id,
     name: id,
     isSystem: false,
-    parentBoardId,
     createdAt: 0,
     updatedAt: 0,
     lastOpenedAt: 0,
@@ -371,62 +369,14 @@ describe("오프라인", () => {
   });
 });
 
-describe("D8 · 벽 안 파일함이 있을 때만 함께 올라간다고 덧붙인다", () => {
-  test("파일함 0개: 덧붙임 문구가 없다", async () => {
-    useWorkspace.setState({ boards: [wallBoard("b1", null), wallBoard("other", null)] });
+describe("finder-folders N9 · 벽 안 파일함 덧붙임이 없다", () => {
+  test("다른 캔버스가 있어도 함께 올라간다는 문구를 붙이지 않는다", async () => {
+    useWorkspace.setState({ boards: [wallBoard("b1"), wallBoard("c1"), wallBoard("other")] });
     configureShare({ api: fakeShareApi(), uploadDoc: vi.fn(async () => {}) });
     mount();
 
     await openSheet();
     expect(screen.queryByTestId("share-sheet-folders")).toBeNull();
     expect(screen.queryByText(/파일함/)).toBeNull();
-  });
-
-  test("파일함 2개(손자 포함): 이 벽 안 파일함 2개도 함께 올라가요", async () => {
-    useWorkspace.setState({
-      boards: [
-        wallBoard("b1", null),
-        wallBoard("c1", "b1"),
-        wallBoard("c2", "c1"),
-        wallBoard("elsewhere", "other"),
-      ],
-    });
-    configureShare({ api: fakeShareApi(), uploadDoc: vi.fn(async () => {}) });
-    mount();
-
-    await openSheet();
-    expect(screen.getByTestId("share-sheet-folders").textContent).toBe(
-      "이 벽 안 파일함 2개도 함께 올라가요.",
-    );
-  });
-});
-
-describe("countSubBoards", () => {
-  const never = () => false;
-
-  test("이 벽 아래 모든 깊이를 세고 다른 벽의 파일함은 세지 않는다", () => {
-    const boards = [
-      wallBoard("root", null),
-      wallBoard("a", "root"),
-      wallBoard("a1", "a"),
-      wallBoard("z", "other"),
-    ];
-    expect(countSubBoards(boards, "root", never)).toBe(2);
-    expect(countSubBoards(boards, "other", never)).toBe(1);
-  });
-
-  test("이미 공유 중인 파일함과 다른 사람의 보드는 세지 않는다", () => {
-    const boards = [
-      wallBoard("root", null),
-      wallBoard("a", "root"),
-      wallBoard("b", "root"),
-      wallBoard("c", "root", { remote: true }),
-    ];
-    expect(countSubBoards(boards, "root", (id) => id === "a")).toBe(1);
-  });
-
-  test("부모 체인이 순환해도 끝난다", () => {
-    const boards = [wallBoard("x", "y"), wallBoard("y", "x")];
-    expect(countSubBoards(boards, "x", never)).toBe(1);
   });
 });

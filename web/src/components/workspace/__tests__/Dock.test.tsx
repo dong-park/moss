@@ -484,13 +484,14 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     );
     renderDock();
     const folderBtn = screen.getByLabelText("폴더");
+    const cardsBefore = useWorkspace.getState().cards.length;
 
     fireEvent.mouseDown(folderBtn, { clientX: 100, clientY: 700, button: 0 });
     fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
     expect(useWorkspace.getState().dockDrag).toBeNull();
     fireEvent.mouseUp(document, { clientX: 300, clientY: 400 });
     await new Promise((r) => setTimeout(r, 10));
-    expect(useWorkspace.getState().cards.some((c) => c.kind === "board")).toBe(false);
+    expect(useWorkspace.getState().cards).toHaveLength(cardsBefore);
 
     fireEvent.click(folderBtn);
     expect(useFinder.getState().open).toBe(true);
@@ -504,10 +505,11 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     window.innerWidth = 390;
     try {
       renderDock();
+      const cardsBefore = useWorkspace.getState().cards.length;
       fireEvent.keyDown(screen.getByRole("button", { name: "더 보기" }), { key: "ArrowDown" });
       fireEvent.click(await screen.findByRole("menuitem", { name: "폴더" }));
       expect(useFinder.getState().open).toBe(true);
-      expect(useWorkspace.getState().cards.some((c) => c.kind === "board")).toBe(false);
+      expect(useWorkspace.getState().cards).toHaveLength(cardsBefore);
     } finally {
       window.innerWidth = originalWidth;
     }

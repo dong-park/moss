@@ -65,8 +65,6 @@ function seed(cards: Card[], selectedIds: string[] = []) {
     heldTool: null,
     draggingId: null,
     draggingMulti: false,
-    dropTargetFunnelId: null,
-    dropTargetCrumbId: null,
     dropTargetTrash: false,
     dropTargetFrameId: null,
     wobbleFrameId: null,

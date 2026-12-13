@@ -297,7 +297,6 @@
       "filter": {
         "board": "보드",
         "allBoards": "모든 보드",
-        "includeSubboards": "하위 함 포함",
         "frame": "메모판",
         "allFrames": "모든 메모판",
         "attachment": "첨부",
@@ -343,17 +342,6 @@
       "label": "열린 캔버스",
       "close": "{name} 닫기",
       "openMenu": "캔버스 열기·새 캔버스"
-    },
-    "subcanvas": {
-      "breadcrumb": {
-        "label": "캔버스 경로",
-        "shared": "공유"
-      },
-      "deletedToast": "파일함을 지웠습니다",
-      "eject": {
-        "toParent": "상위로 내보내기",
-        "toAncestor": "조상으로 내보내기"
-      }
     },
     "memoColor": {
       "menu": "색",
@@ -487,9 +475,7 @@
       "placeholder": "제목 없음"
     },
     "board": {
-      "unnamed": "이름 없는 파일함",
-      "shortCount": "{count}개",
-      "rename": "이름 바꾸기"
+      "unnamed": "이름 없는 캔버스"
     },
     "photo": {
       "caption": {
@@ -824,7 +810,6 @@
         "strong": "이 벽은 moss 서버에 올라갑니다.",
         "rest": "다른 벽은 그대로 이 기기에만 있어요.",
         "firstWall": "이 벽을 새 벽으로 옮겨 공유해요",
-        "folders": "이 벽 안 파일함 {count}개도 함께 올라가요.",
         "loginAndShare": "Google로 로그인하고 공유",
         "share": "공유",
         "cancel": "취소",
@@ -885,8 +870,6 @@
     "squareSize": "정사각형 크기 조절",
     "aspectSize": "원래 비율을 유지해 크기를 조절해요",
     "widthLimits": "폭 {min}–{max}",
-    "memoCount": "메모 {count}개",
-    "folderEmpty": "열어서 메모를 넣으세요",
     "descriptions": {
       "frame": "여러 카드를 묶는 메모판",
       "text": "생각과 본문을 기록하는 메모",
@@ -922,9 +905,9 @@
       "imageTooBig": "이미지가 너무 커요 (최대 {mb} MiB)."
     },
     "share": {
-      "scope": "이 보드와 안에 있는 파일함의 메모·사진·첨부가 서버에 올라가고 같은 멤버에게 열려요.",
+      "scope": "이 보드의 메모·사진·첨부가 서버에 올라가고 같은 멤버에게 열려요.",
       "access": "초대 링크를 받은 사람은 로그인한 뒤 참여하면 편집자가 되어 내용을 함께 고칠 수 있어요. 소유자는 초대 링크 발급·멤버 내보내기·공유 해제를 관리해요.",
-      "unshare": "소유자가 공유를 해제하면 하위 파일함을 포함한 서버 공유 자료와 멤버 접근이 종료돼요. 이미 내려받거나 따로 보관한 사본까지 회수되지는 않아요."
+      "unshare": "소유자가 공유를 해제하면 서버 공유 자료와 멤버 접근이 종료돼요. 이미 내려받거나 따로 보관한 사본까지 회수되지는 않아요."
     },
     "trash": {
       "untitled": "제목 없는 메모",
@@ -967,7 +950,6 @@
     "queryChip": "검색: {query}",
     "boardChip": "보드: {name}",
     "frameChip": "메모판: {name}",
-    "subboardsOff": "하위 파일함 제외",
     "selectionScope": "작업 대상 {count}개 · 숨은 선택 {hidden}개",
     "selectionPolicy": "필터로 가려진 행은 선택에서 제외돼요.",
     "trashCount": "{count}개 휴지통으로",

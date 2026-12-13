@@ -3,6 +3,7 @@ import {
   DEFAULT_SETTINGS,
   getDB,
   type Board,
+  type LegacyBoard,
   type Connection,
   type EmbeddingCacheEntry,
   type Folder,
@@ -350,8 +351,12 @@ export async function importMossBundle(
   for (const f of foldersToPut) {
     if (f.parentFolderId && !knownFolderIds.has(f.parentFolderId)) f.parentFolderId = null;
   }
-  const fixFolder = (b: Board): Board =>
-    b.folderId && !knownFolderIds.has(b.folderId) ? { ...b, folderId: null } : b;
+  // 옛 백업의 parentBoardId 칸은 위 변환이 폴더로 바꿨다 — 행에는 남기지 않는다(N9).
+  const fixFolder = (b: LegacyBoard): Board => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { parentBoardId: _legacyParent, ...board } = b;
+    return board.folderId && !knownFolderIds.has(board.folderId) ? { ...board, folderId: null } : board;
+  };
   boardsToPut = boardsToPut.map((b) => fixFolder(changedBoards.get(b.id) ?? b));
   // merge 에서 감싸인 이 기기의 보드(번들 보드의 부모)는 폴더 자리만 바뀐다.
   const existingBoardPatches = existingBoards

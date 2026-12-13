@@ -420,38 +420,40 @@ server.registerTool(
     viaBridge("notes.createComment", { content, author, time, boardId, x, y }),
 );
 
-server.registerTool(
-  "notes_create_board",
-  {
-    description:
-      "함(board) 카드를 만든다 — 서브 캔버스를 가리키는 funnel + 빈 서브 보드를 함께 생성한다. 반환의 boardRef가 새 서브 보드 id다(이름은 boards_rename으로). 현재 보드면 즉시 렌더, boardId로 타 보드 지정 가능.",
-    inputSchema: {
-      boardId: z
-        .string()
-        .optional()
-        .describe('함 카드를 놓을 보드 id 또는 "system"(생략 시 현재 보드)'),
-      x: z.number().optional().describe("월드 좌표 x (기본 40)"),
-      y: z.number().optional().describe("월드 좌표 y (기본 40)"),
-    },
-  },
-  async ({ boardId, x, y }) => viaBridge("notes.createBoard", { boardId, x, y }),
-);
-
 /* ── T5: boards (브리지 — 보드 목록/UI 라이브) ──────────────── */
+/* finder-folders: 보드는 캔버스 파일이다. 캔버스는 폴더 안에 든다(folderId, 없으면 root). */
 
 server.registerTool(
   "boards_list",
-  { description: "사용자 보드 목록과 현재 보드 id를 반환한다.", inputSchema: {} },
+  {
+    description: "사용자 캔버스(보드) 목록과 현재 보드 id를 반환한다. 각 캔버스의 folderId(없으면 null=root)를 싣는다.",
+    inputSchema: {},
+  },
   async () => viaBridge("boards.list"),
 );
 
 server.registerTool(
   "boards_create",
   {
-    description: "새 보드를 만들고 그 보드로 전환한다. 생성된 보드 id를 반환한다.",
-    inputSchema: { name: z.string().optional().describe("보드 이름(선택)") },
+    description: "새 캔버스(보드)를 만들고 그 보드로 전환한다. folderId를 주면 그 폴더에 넣는다. 생성된 보드 id를 반환한다.",
+    inputSchema: {
+      name: z.string().optional().describe("보드 이름(선택)"),
+      folderId: z.string().optional().describe("넣을 폴더 id(생략 시 root)"),
+    },
   },
-  async ({ name }) => viaBridge("boards.create", { name }),
+  async ({ name, folderId }) => viaBridge("boards.create", { name, folderId }),
+);
+
+server.registerTool(
+  "boards_move",
+  {
+    description: "캔버스(보드)를 폴더로 옮긴다. folderId를 빼면 root로 옮긴다. 기본 캔버스는 옮길 수 없다.",
+    inputSchema: {
+      id: z.string().describe("보드 id"),
+      folderId: z.string().optional().describe("옮길 폴더 id(생략 시 root)"),
+    },
+  },
+  async ({ id, folderId }) => viaBridge("boards.move", { id, folderId }),
 );
 
 server.registerTool(
@@ -481,6 +483,59 @@ server.registerTool(
     inputSchema: { id: z.string().describe('보드 id 또는 "system"') },
   },
   async ({ id }) => viaBridge("boards.switch", { id }),
+);
+
+/* ── folders (브리지 — Finder 폴더. 폴더 안에는 폴더와 캔버스만 든다) ── */
+
+server.registerTool(
+  "folders_list",
+  {
+    description: "폴더 목록을 반환한다. 각 폴더의 parentFolderId(없으면 null=root)를 싣는다.",
+    inputSchema: {},
+  },
+  async () => viaBridge("folders.list"),
+);
+
+server.registerTool(
+  "folders_create",
+  {
+    description: "폴더를 만든다. parentFolderId를 빼면 root에 만든다. 새 폴더 id를 반환한다.",
+    inputSchema: {
+      name: z.string().optional().describe("폴더 이름"),
+      parentFolderId: z.string().optional().describe("부모 폴더 id(생략 시 root)"),
+    },
+  },
+  async ({ name, parentFolderId }) => viaBridge("folders.create", { name, parentFolderId }),
+);
+
+server.registerTool(
+  "folders_rename",
+  {
+    description: "폴더 이름을 바꾼다.",
+    inputSchema: { id: z.string().describe("폴더 id"), name: z.string().describe("새 이름") },
+  },
+  async ({ id, name }) => viaBridge("folders.rename", { id, name }),
+);
+
+server.registerTool(
+  "folders_move",
+  {
+    description: "폴더를 다른 폴더 아래로 옮긴다. parentFolderId를 빼면 root로 옮긴다. 자기 아래로는 옮길 수 없다.",
+    inputSchema: {
+      id: z.string().describe("폴더 id"),
+      parentFolderId: z.string().optional().describe("새 부모 폴더 id(생략 시 root)"),
+    },
+  },
+  async ({ id, parentFolderId }) => viaBridge("folders.move", { id, parentFolderId }),
+);
+
+server.registerTool(
+  "folders_delete",
+  {
+    description: "폴더를 지운다. 안의 폴더와 캔버스도 함께 지워진다(화면에서 5초 동안 되돌릴 수 있다).",
+    inputSchema: { id: z.string().describe("폴더 id") },
+  },
+  async ({ id }) => viaBridge("folders.delete", { id }),
 );
 
 /* ── T5: connections (브리지 — Dexie 데이터, 캔버스 렌더 대상 아님) ── */

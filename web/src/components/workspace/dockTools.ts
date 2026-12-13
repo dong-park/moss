@@ -131,7 +131,7 @@ export function createToolAtCenter(toolId: DockToolId, opts: CreateOptions = {})
     ws.addFrameAtViewportCenter();
     return;
   }
-  // finder-folders N6: 폴더 도구는 파일함 카드를 만들지 않고 Finder 창을 열고 닫는다.
+  // finder-folders N6: 폴더 도구는 Finder 창을 열고 닫는다.
   if (toolId === "board") {
     useFinder.getState().toggleFinder();
   }

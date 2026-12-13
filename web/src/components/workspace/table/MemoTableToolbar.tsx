@@ -27,12 +27,10 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
   const boards = useMemoTable((s) => s.boards);
   const accountName = useAccountName();
   const boardFilter = useMemoTable((s) => s.boardFilter);
-  const includeSubboards = useMemoTable((s) => s.includeSubboards);
   const frameFilter = useMemoTable((s) => s.frameFilter);
   const hasAttachment = useMemoTable((s) => s.hasAttachment);
   const query = useMemoTable((s) => s.query);
   const setBoardFilter = useMemoTable((s) => s.setBoardFilter);
-  const setIncludeSubboards = useMemoTable((s) => s.setIncludeSubboards);
   const setFrameFilter = useMemoTable((s) => s.setFrameFilter);
   const setHasAttachment = useMemoTable((s) => s.setHasAttachment);
   const setQuery = useMemoTable((s) => s.setQuery);
@@ -65,7 +63,6 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
       setBoardFilter(next.length ? next : "all");
     } });
   }
-  if (!includeSubboards && selectedBoards) chips.push({ key: "subboards", label: t("reviewTable.subboardsOff"), remove: () => setIncludeSubboards(true) });
   for (const id of frameFilter ?? []) chips.push({ key: `frame-${id}`, label: t("reviewTable.frameChip", { name: frames.find(f => f.id === id)?.name ?? t("workspace.table.filter.frame") }), remove: () => {
     const next = (frameFilter ?? []).filter(key => key !== id);
     setFrameFilter(next.length ? next : null);
@@ -135,15 +132,6 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
               </label>
             ))}
           </div>
-          <div className="my-1 h-px bg-border" />
-          <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs text-text hover:bg-panel">
-            <input
-              type="checkbox"
-              checked={includeSubboards}
-              onChange={(e) => setIncludeSubboards(e.target.checked)}
-            />
-            {t("workspace.table.filter.includeSubboards")}
-          </label>
         </div>
       </details>
 

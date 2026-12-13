@@ -48,7 +48,6 @@ export function ensureSystemBoardRow(existing: Board | undefined): Board {
     id: SYSTEM_BOARD_ID,
     name: existing?.name ?? "",
     isSystem: true,
-    parentBoardId: existing?.parentBoardId ?? null,
     templateId: existing?.templateId,
     createdAt: existing?.createdAt ?? now,
     updatedAt: existing?.updatedAt ?? now,

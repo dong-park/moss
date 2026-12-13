@@ -184,7 +184,7 @@ export function bodyTextOf(card: Pick<Card, "kind" | "content">): string {
  * 본문 검색 대상 종류 — 글(text)·텍스트 상자·사진(캡션). 그 외(image/board/comment 등)는
  * 본문 검색 대상이 아니다. 저장된 노트의 kind 도 이 규칙으로 가른다.
  */
-export function isSearchableKind(kind: string): boolean {
+export function isSearchableKind(kind: string): kind is "text" | "textbox" | "photo" {
   return kind === "text" || kind === "textbox" || kind === "photo";
 }
 

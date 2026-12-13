@@ -79,7 +79,6 @@ export function MemoTable() {
   const accountName = useAccountName();
   const sort = useMemoTable((s) => s.sort);
   const boardFilter = useMemoTable((s) => s.boardFilter);
-  const includeSubboards = useMemoTable((s) => s.includeSubboards);
   const frameFilter = useMemoTable((s) => s.frameFilter);
   const hasAttachment = useMemoTable((s) => s.hasAttachment);
   const query = useMemoTable((s) => s.query);
@@ -122,12 +121,12 @@ export function MemoTable() {
     [notes, boards, t, accountName],
   );
   const filters = useMemo(
-    () => ({ boardFilter, includeSubboards, frameFilter, hasAttachment, query }),
-    [boardFilter, includeSubboards, frameFilter, hasAttachment, query],
+    () => ({ boardFilter, frameFilter, hasAttachment, query }),
+    [boardFilter, frameFilter, hasAttachment, query],
   );
   const rows = useMemo(
-    () => deriveFromBase(baseRows, boards, filters, sort),
-    [baseRows, boards, filters, sort],
+    () => deriveFromBase(baseRows, filters, sort),
+    [baseRows, filters, sort],
   );
 
   const trashTargets = useMemo(() => tableTrashTargetIds(notes, selectedIds), [notes, selectedIds]);

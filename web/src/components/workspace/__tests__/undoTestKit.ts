@@ -62,8 +62,6 @@ export async function teardown() {
     migrationPending: false,
     draggingId: null,
     draggingMulti: false,
-    dropTargetFunnelId: null,
-    dropTargetCrumbId: null,
     dropTargetTrash: false,
     viewport: { x: 0, y: 0, scale: 1 },
   });

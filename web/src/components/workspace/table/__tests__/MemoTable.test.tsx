@@ -327,7 +327,6 @@ describe("review table — filter feedback and semantic rows", () => {
     expect(screen.getByRole("searchbox")).toHaveValue("");
     expect(useMemoTable.getState().query).toBe("");
     expect(useMemoTable.getState().boardFilter).toEqual([SYSTEM_BOARD_ID]);
-    expect(useMemoTable.getState().includeSubboards).toBe(true);
     expect(screen.getAllByTestId("memo-table-row")).toHaveLength(1);
     expect(screen.getByRole("status")).toHaveTextContent("결과 1개");
   });
@@ -337,15 +336,15 @@ describe("review table — filter feedback and semantic rows", () => {
     await useStorage.getState().saveNote({id:"frame-chip", kind:"frame", boardId:null, content:'{"name":"Planning"}'});
     renderTable();
     await waitFor(() => expect(useMemoTable.getState().loaded).toBe(true));
-    act(() => useMemoTable.setState({query:"abc", frameFilter:["frame-chip"], hasAttachment:false, includeSubboards:false}));
+    act(() => useMemoTable.setState({query:"abc", frameFilter:["frame-chip"], hasAttachment:false}));
     fireEvent.click(screen.getByRole("button", {name:"검색: abc 필터 해제"}));
     expect(useMemoTable.getState().query).toBe("");
     fireEvent.click(screen.getByRole("button", {name:"메모판: Planning 필터 해제"}));
     expect(useMemoTable.getState().frameFilter).toBeNull();
     fireEvent.click(screen.getByRole("button", {name:"첨부 없음 필터 해제"}));
     expect(useMemoTable.getState().hasAttachment).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name:"하위 파일함 제외 필터 해제"}));
-    expect(useMemoTable.getState().includeSubboards).toBe(true);
+    // finder-folders N9: 하위 파일함 필터는 없어졌다 — 그 칩도 없다.
+    expect(screen.queryByRole("button", {name:/하위 파일함/})).toBeNull();
     expect(screen.getByRole("button", {name:/보드: .* 필터 해제/})).toBeTruthy();
   });
 

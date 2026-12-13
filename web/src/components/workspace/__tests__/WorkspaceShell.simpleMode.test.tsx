@@ -17,10 +17,6 @@ vi.mock("@/components/workspace/table/MemoTable", () => ({
 vi.mock("@/components/workspace/table/ViewToggle", () => ({
   ViewToggle: () => <div data-testid="view-toggle" />,
 }));
-vi.mock("@/components/workspace/Breadcrumb", () => ({
-  Breadcrumb: () => <div data-testid="breadcrumb" />,
-}));
-vi.mock("@/components/workspace/SubcanvasUndoToast", () => ({ SubcanvasUndoToast: () => <div /> }));
 vi.mock("@/components/workspace/cards/MemoExpandDialog", () => ({ MemoExpandDialog: () => <div /> }));
 vi.mock("@/components/workspace/MemberDeleteConfirmDialog", () => ({
   MemberDeleteConfirmDialog: () => <div />,
@@ -66,18 +62,19 @@ afterEach(() => {
 });
 
 describe("WorkspaceShell · 간편모드 (spec/simple-mode AC-1)", () => {
-  it("평소에는 도구 줄·경로·독이 있다", () => {
-    shell();
+  it("평소에는 도구 줄·탭 줄·독이 있고, 캔버스 경로(브레드크럼)는 없다", () => {
+    const { container } = shell();
     expect(screen.queryByTestId("workspace-controls")).toBeTruthy();
-    expect(screen.queryByTestId("breadcrumb")).toBeTruthy();
+    expect(screen.queryByTestId("canvas-tabs")).toBeTruthy();
+    expect(container.querySelector("[data-crumb-board-id]")).toBeNull();
     expect(screen.queryByTestId("dock")).toBeTruthy();
   });
 
-  it("간편모드에서는 도구 줄·경로·독이 DOM에 없다", () => {
+  it("간편모드에서는 도구 줄·탭 줄·독이 DOM에 없다", () => {
     useWorkspace.setState({ simpleMode: true });
     shell();
     expect(screen.queryByTestId("workspace-controls")).toBeNull();
-    expect(screen.queryByTestId("breadcrumb")).toBeNull();
+    expect(screen.queryByTestId("canvas-tabs")).toBeNull();
     expect(screen.queryByTestId("dock")).toBeNull();
     expect(screen.queryByTestId("canvas")).toBeTruthy();
   });

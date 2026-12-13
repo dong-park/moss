@@ -75,12 +75,13 @@ const locations = () => within(document.querySelector("[data-finder-locations]")
 describe("Finder 창", () => {
   it("도크 폴더 도구가 Finder 를 열고, 열 때 공유 목록을 다시 받는다", async () => {
     renderFinder();
+    const cardsBefore = useWorkspace.getState().cards.length;
     expect(screen.queryByRole("dialog", { name: "Finder" })).toBeNull();
     act(() => createToolAtCenter("board"));
     expect(await screen.findByRole("dialog", { name: "Finder" })).toBeTruthy();
     await waitFor(() => expect(syncMyBoards).toHaveBeenCalledTimes(1));
-    // 파일함 카드는 만들지 않는다.
-    expect(useWorkspace.getState().cards.some((c) => c.kind === "board")).toBe(false);
+    // 캔버스에 카드를 만들지 않는다.
+    expect(useWorkspace.getState().cards).toHaveLength(cardsBefore);
     fireEvent.click(screen.getByLabelText("닫기"));
     expect(screen.queryByRole("dialog", { name: "Finder" })).toBeNull();
   });

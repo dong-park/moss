@@ -28,7 +28,7 @@ function isModalOpen(store: ReturnType<typeof useWorkspace.getState>): boolean {
  *
  * - Cmd/Ctrl + Shift + N : 마지막 사용한 도구로 화면 중앙에 카드 생성
  * - 글자 키 하나(수식키 없음) : 도크 도구를 화면 가운데에 만든다. 도크 버튼을 누른 것과 같다.
- *   M 메모 · D 할 일 · L 링크 · P 사진 · T 텍스트 · F 메모판 · B 파일함 (dockTools.TOOL_KEYS)
+ *   M 메모 · D 할 일 · L 링크 · P 사진 · T 텍스트 · F 메모판 · B Finder (dockTools.TOOL_KEYS)
  *   `event.code`(자판 위치)로 읽어 한글 자판에서도 같다.
  *
  * ⌘1~7은 받지 않는다 — Chrome 맥이 탭 전환에 써서 페이지에 오지 않는다(moss/110).
