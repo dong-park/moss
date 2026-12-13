@@ -3,7 +3,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace, type Card } from "@/state/workspace";
 import { ConnectionHandles, ConnectionHandlesLayer, PHOTO_CAPTION_HEIGHT } from "../ConnectionHandles";
-import { DOT_CENTER, dotHitBox } from "../../handleGeometry";
+import { DOT_INSET, dotHitBox } from "../../handleGeometry";
 
 const memo = (id: string, x: number): Card =>
   ({ id, kind: "text", x, y: 100, width: 200, height: 120, content: "" }) as unknown as Card;
@@ -17,7 +17,7 @@ afterEach(() => {
 
 const wrap = (ui: React.ReactNode) => render(<I18nProvider locale="ko">{ui}</I18nProvider>);
 
-describe("연결점은 변 바깥의 동그라미", () => {
+describe("연결점은 변 안쪽의 동그라미", () => {
   it("변마다 동그라미 하나, 삼각형은 없다", () => {
     const { container } = wrap(<ConnectionHandles card={memo("a", 100)} />);
     const handles = container.querySelectorAll<HTMLElement>("[data-connection-handle]");
@@ -31,40 +31,38 @@ describe("연결점은 변 바깥의 동그라미", () => {
     }
   });
 
-  it("고르지 않은 카드: 잡는 칸이 카드 변에 붙어 카드와 연결점 사이에 빈틈이 없다", () => {
+  it("잡는 칸과 동그라미 중심이 변 가운데에서 카드 안쪽 DOT_INSET 자리에 있다", () => {
     const a = memo("a", 100);
     const { container } = wrap(<ConnectionHandles card={a} />);
-    const box = (side: string) => {
+    const center = (side: string) => {
       const el = container.querySelector<HTMLElement>(`[data-connection-handle="${side}"]`)!;
-      return { left: parseFloat(el.style.left), top: parseFloat(el.style.top), width: parseFloat(el.style.width), height: parseFloat(el.style.height) };
+      const dot = el.querySelector<HTMLElement>("[data-connection-dot]")!;
+      return { x: parseFloat(el.style.left) + parseFloat(dot.style.left) + 6, y: parseFloat(el.style.top) + parseFloat(dot.style.top) + 6 };
     };
-    expect(box("top").top + box("top").height).toBe(a.y);
-    expect(box("bottom").top).toBe(a.y + 120);
-    expect(box("left").left + box("left").width).toBe(a.x);
-    expect(box("right").left).toBe(a.x + 200);
+    expect(center("top")).toEqual({ x: a.x + 100, y: a.y + DOT_INSET });
+    expect(center("bottom")).toEqual({ x: a.x + 100, y: a.y + 120 - DOT_INSET });
+    expect(center("left")).toEqual({ x: a.x + DOT_INSET, y: a.y + 60 });
+    expect(center("right")).toEqual({ x: a.x + 200 - DOT_INSET, y: a.y + 60 });
     for (const side of ["top", "right", "bottom", "left"] as const) {
-      expect(box(side)).toEqual(((b) => ({ ...b, left: a.x + b.left, top: a.y + b.top }))(dotHitBox(side, 200, 120)));
+      const el = container.querySelector<HTMLElement>(`[data-connection-handle="${side}"]`)!;
+      const b = dotHitBox(side, 200, 120);
+      expect({ left: parseFloat(el.style.left), top: parseFloat(el.style.top) }).toEqual({ left: a.x + b.left, top: a.y + b.top });
     }
   });
 
-  it("하나만 고른 카드: 잡는 칸이 크기 조절 칸 바깥에서 시작하고 동그라미 자리는 그대로다", () => {
+  it("카드를 골라도 동그라미 자리는 그대로다", () => {
     const a = memo("a", 100);
-    const dotCenter = () => {
+    const left = () => {
       const { container, unmount } = wrap(<ConnectionHandles card={a} />);
-      const el = container.querySelector<HTMLElement>('[data-connection-handle="right"]')!;
-      const dot = el.querySelector<HTMLElement>("[data-connection-dot]")!;
-      const r = { boxLeft: parseFloat(el.style.left), center: parseFloat(el.style.left) + parseFloat(dot.style.left) + 6 };
+      const v = parseFloat(container.querySelector<HTMLElement>('[data-connection-handle="right"]')!.style.left);
       unmount();
-      return r;
+      return v;
     };
-    const free = dotCenter();
+    const free = left();
     useWorkspace.setState({ selectedIds: ["a"], editingId: null });
-    const picked = dotCenter();
+    const picked = left();
     useWorkspace.setState({ selectedIds: [] });
-    expect(picked.boxLeft).toBe(a.x + dotHitBox("right", 200, 120, true).left);
-    expect(picked.boxLeft).toBeGreaterThan(free.boxLeft);
-    expect(free.center).toBe(a.x + 200 + DOT_CENTER);
-    expect(picked.center).toBe(free.center);
+    expect(picked).toBe(free);
   });
 
   it("연결점을 끌어 다른 카드에 놓으면 연결선이 생긴다", () => {
@@ -83,6 +81,23 @@ describe("연결점은 변 바깥의 동그라미", () => {
     fireEvent.mouseMove(window, { clientX: 510, clientY: 160 });
     fireEvent.mouseUp(window, { clientX: 510, clientY: 160 });
     expect(connectCards).toHaveBeenCalledWith("a", "right", "b", expect.any(String));
+  });
+});
+
+describe("커서 가까이의 연결점 하나만 보인다", () => {
+  it("멀면 하나도 안 보이고, 가까이 가면 가장 가까운 하나만 보인다", () => {
+    const { container } = wrap(<ConnectionHandles card={memo("a", 100)} />);
+    const centers = { top: [200, 110], right: [290, 160], bottom: [200, 210], left: [110, 160] } as const;
+    for (const [side, [x, y]] of Object.entries(centers)) {
+      const el = container.querySelector<HTMLElement>(`[data-connection-handle="${side}"]`)!;
+      el.getBoundingClientRect = () => ({ left: x - 10, top: y - 10, width: 20, height: 20 }) as DOMRect;
+    }
+    const visible = () => Array.from(container.querySelectorAll<HTMLElement>("[data-dot-visible]"), (el) => el.dataset.connectionHandle);
+    expect(visible()).toEqual([]);
+    act(() => { fireEvent.mouseMove(window, { clientX: 280, clientY: 150 }); });
+    expect(visible()).toEqual(["right"]);
+    act(() => { fireEvent.mouseMove(window, { clientX: 200, clientY: 160 }); });
+    expect(visible()).toEqual([]);
   });
 });
 

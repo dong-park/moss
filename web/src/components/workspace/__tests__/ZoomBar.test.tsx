@@ -90,10 +90,6 @@ it("overview reserves measured safe-area controls relative to the canvas", () =>
   root.getBoundingClientRect = () => ({ width: 390, height: 700, bottom: 750 }) as DOMRect;
   document.body.appendChild(root);
   const fit = vi.spyOn(useWorkspace.getState(), "fitAllCards");
-  const privacy = document.createElement("div");
-  privacy.dataset.canvasControl = "privacy";
-  privacy.getBoundingClientRect = () => ({ top: 64, bottom: 108 }) as DOMRect;
-  root.appendChild(privacy);
   const { container } = wrap();
   const zoom = container.querySelector('[data-canvas-control="zoom"]')!;
   vi.spyOn(zoom, "getBoundingClientRect").mockReturnValue({ top: 565, bottom: 617 } as DOMRect);

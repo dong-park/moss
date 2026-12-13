@@ -1036,7 +1036,6 @@ interface WorkspaceState {
    */
   promoteCardToNewBoard: (cardId: string, boardName?: string) => Promise<string>;
 
-  toggleAIOptOut: (id: string) => void;
   setPendingAIGate: (p: PendingAIGate | null) => void;
 
   panBy: (dx: number, dy: number) => void;
@@ -4910,19 +4909,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return id;
   },
 
-  toggleAIOptOut: (id) => {
-    let updated: Card | undefined;
-    set((s) => ({
-      cards: s.cards.map((c) => {
-        if (c.id !== id) return c;
-        updated = { ...c, aiOptOut: !c.aiOptOut };
-        return updated;
-      }),
-    }));
-    if (updated) {
-      persistCard(updated, get().currentBoardId);
-    }
-  },
 
   setPendingAIGate: (p) => set({ pendingAIGate: p }),
 
@@ -5468,7 +5454,6 @@ const RECORDED_ACTIONS = [
   "remove",
   "removeSelected",
   "restoreFromTrash",
-  "toggleAIOptOut",
 ] as const satisfies readonly (keyof WorkspaceState)[];
 /* 기록 안 하는 동작과 그 자기 칸. 자기 칸이 있으면 문서에는 그 칸만 쓴다(웨이브 3). */
 const UNTRACKED_ACTIONS = {

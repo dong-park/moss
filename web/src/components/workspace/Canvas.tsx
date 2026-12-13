@@ -14,7 +14,6 @@ import { useT } from "@/i18n/Provider";
 import { useTouchCanvas } from "./touchCanvas";
 import { DraggableCard } from "./DraggableCard";
 import { MobileCardActions } from "./MobileCardActions";
-import { CardPrivacyControl } from "./CardPrivacyControl";
 import {
   DragGhostLayer,
   RemoteCursorsLayer,
@@ -972,7 +971,6 @@ export function Canvas() {
         <RemoteCursorsLayer />
       </div>
 
-      {!desktopMode && <CardPrivacyControl />}
       {/* 040: 2장 이상 고르면 선택 묶음 위 정렬 막대. */}
       <AlignBar />
       {!desktopMode && isWallEmpty(cards, wallStrokeCount) && (
