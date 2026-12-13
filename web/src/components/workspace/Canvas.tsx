@@ -934,8 +934,9 @@ export function Canvas() {
       onDrop={onCanvasDrop}
       className={`relative h-full overflow-clip ${desktopMode ? "bg-transparent" : "bg-bg"} ${cursorClass}`}
       style={{
-        // moss/150: 판 위 팬·핀치는 useTouchCanvas 가 받는다. manipulation 이면 브라우저가 가져가
-        // pointercancel 뒤 페이지 전체(머리줄·도크)를 확대한다. 카드 안 스크롤 상자는 스크롤 컨테이너라 영향이 없다.
+        // moss/140: 한 손가락 팬·핀치는 useTouchCanvas 가 받는다. manipulation 이면 브라우저가
+        // 팬을 가져가 끌기 중 pointercancel 이 와 판이 멈춘다. 스크롤 상자(overflow auto)
+        // 안은 그 상자에서 touch-action 계산이 끊겨 제 스크롤을 그대로 한다.
         touchAction: "none",
         ...(heldTool ? { cursor: heldToolCursor(heldTool) } : {}),
       }}

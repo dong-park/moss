@@ -510,9 +510,9 @@ describe("두 손가락 (T12)", () => {
     expect(strokes()).toHaveLength(1);
   });
 
-  it("판 위 터치 동작(팬·핀치)은 도구를 들든 말든 브라우저에 넘기지 않는다", async () => {
-    // moss/150: manipulation 이면 두 손가락 벌리기를 브라우저가 가져가 페이지 전체가 확대된다.
+  it("든 동안에도 안 든 동안에도 터치 동작을 브라우저에 넘기지 않는다", async () => {
     const { root } = await mountCanvas();
+    // moss/140: manipulation 이면 한 손가락 팬을 브라우저가 가져가 pointercancel 이 온다.
     expect(root.style.touchAction).toBe("none");
     act(() => useWorkspace.getState().holdMarker("black"));
     expect(root.style.touchAction).toBe("none");
