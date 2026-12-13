@@ -611,6 +611,13 @@ class BoardRepository(
 
     /** Revokes any active invite for the board and returns a fresh raw token. */
     suspend fun reissueInvite(boardId: String): String = dbQuery {
+        // 보드 행을 잠가 [moveSoloBoardIntoFolder]와 엇갈리지 않는다. 그사이 폴더로 들어갔으면 보드 초대를 만들지 않는다.
+        val board = Boards.selectAll().where { Boards.id eq boardId }.forUpdate().singleOrNull()
+        if (board?.get(Boards.folderId) != null &&
+            Members.selectAll().where { Members.boardId eq boardId }.empty()
+        ) {
+            throw ConflictException("보드가 공유 폴더로 옮겨졌어요. 다시 시도해 주세요")
+        }
         val now = System.currentTimeMillis()
         Invites.update({ (Invites.boardId eq boardId) and Invites.revokedAt.isNull() }) {
             it[revokedAt] = now
