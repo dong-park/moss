@@ -14,11 +14,18 @@ function mount() {
   return render(<I18nProvider locale="ko"><PhotoCardContent card={blank} editing={false} onChange={vi.fn()} onCommitEdit={vi.fn()} /></I18nProvider>);
 }
 beforeEach(() => { vi.mocked(storePhoto).mockReset(); });
-it("shows validator-derived types, limit and location before selection; cancel leaves card empty", () => {
+it("empty card is one photo button (no guidance text); types and limit stay on its tooltip; cancel leaves card empty", () => {
   const { container } = mount();
-  expect(screen.getByText(new RegExp(IMAGE_FORMAT_LABELS))).toBeTruthy();
-  expect(screen.getByText(new RegExp(`${MAX_IMAGE_BYTES / 1024 / 1024} MiB`))).toBeTruthy();
-  expect(screen.getByText(/이 보드의 사진 카드로/)).toBeTruthy();
+  // 2026-12-14 사용자 결정: 안내 글을 걷고 가운데 사진 그림 하나만 둔다.
+  expect(container.querySelector("[data-attachment-guidance]")).toBeNull();
+  const pick = screen.getByRole("button", { name: "사진 고르기" });
+  expect(pick.querySelector("svg")).toBeTruthy();
+  expect(pick.getAttribute("title")).toContain(IMAGE_FORMAT_LABELS);
+  expect(pick.getAttribute("title")).toContain(`${MAX_IMAGE_BYTES / 1024 / 1024} MiB`);
+  const clickSpy = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+  fireEvent.click(pick);
+  expect(clickSpy).toHaveBeenCalledTimes(1);
+  clickSpy.mockRestore();
   const input = container.querySelector('input[type="file"]')!;
   expect(input.getAttribute("accept")).toBe(IMAGE_ACCEPT);
   fireEvent.change(input, { target: { files: [] } });
