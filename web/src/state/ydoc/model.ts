@@ -26,7 +26,7 @@ export function strokesMap(doc: Y.Doc): Y.Map<Y.Map<unknown>> {
   return doc.getMap<Y.Map<unknown>>(STROKES_MAP);
 }
 const STROKE_KEYS: Record<keyof WallStroke, true> = {
-  id: true, boardId: true, points: true, color: true, width: true,
+  id: true, boardId: true, points: true, color: true, width: true, frameId: true,
   createdAt: true, updatedAt: true,
 };
 const STROKE_FIELDS = Object.keys(STROKE_KEYS);
@@ -351,6 +351,7 @@ export function yMapToStroke(map: Y.Map<unknown>): WallStroke | undefined {
     // 모르는 이름(새 버전 peer)은 기본 색·굵기로 읽는다 — 획 자체는 버리지 않는다.
     color: resolveMarkerColor(raw.color),
     width: resolveMarkerWidth(raw.width),
+    ...(typeof raw.frameId === "string" && raw.frameId !== "" ? { frameId: raw.frameId } : {}),
     createdAt,
     updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : createdAt,
   };

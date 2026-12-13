@@ -47,6 +47,17 @@ describe("벽 획 Y.Map 왕복", () => {
     expect(readStrokes(doc)).toEqual([s]);
   });
 
+  it("메모판 소속(frameId)이 왕복하고, 소속을 풀면 문서에서도 빠진다", () => {
+    const doc = new Y.Doc();
+    const s = stroke({ frameId: "f-1" });
+    putStroke(doc, s);
+    expect(readStroke(doc, "s-1")).toEqual(s);
+    const free = { ...s, frameId: undefined };
+    applyStrokeChanges(doc, { update: [free] });
+    expect(readStroke(doc, "s-1")).toEqual(free);
+    expect(strokesMap(doc).get("s-1")!.has("frameId")).toBe(false);
+  });
+
   it("점이 하나도 없거나 id·보드가 없는 항목은 읽기에서 건너뛴다", () => {
     const doc = new Y.Doc();
     const good = strokeToYMap(stroke({ id: "good" }));

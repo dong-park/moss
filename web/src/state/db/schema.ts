@@ -234,6 +234,11 @@ export interface WallStroke {
   points: StrokePoint[];
   color: MarkerColor;
   width: MarkerWidth;
+  /**
+   * 획이 속한 메모판(같은 보드의 kind="frame" 노트 id). 메모판을 옮기면 같이 옮겨진다.
+   * 카드의 frameId 와 같은 규칙으로 판정한다(획 경계 상자 가운데가 든 판). 없으면 벽에 그은 획이다.
+   */
+  frameId?: string;
   /** 쌓임 순서의 기준이다(createdAt, 같으면 id) — 조각·복원은 원본 값을 이어받는다. */
   createdAt: number;
   updatedAt: number;
