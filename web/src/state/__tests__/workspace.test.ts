@@ -10,11 +10,10 @@ import {
   PHOTO_DEFAULT_WIDTH,
   SYSTEM_BOARD_ID,
   useWorkspace,
-  type Card,
   type CaptureToolId,
 } from "@/state/workspace";
 import { useStorage } from "@/state/storage";
-import { getDB, resetDB, type Board } from "@/state/db/schema";
+import { getDB, resetDB } from "@/state/db/schema";
 import { runBootstrap } from "@/components/notifications/StorageBootstrap";
 import type { Translator } from "@/i18n";
 

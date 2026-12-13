@@ -179,7 +179,6 @@ import {
   anchorPoint,
   nearestSide,
 } from "@/components/workspace/connectors/geometry";
-import { useShare } from "./share/store";
 import { useAuth } from "./auth";
 
 /**

@@ -3,7 +3,6 @@ import {
   MEMO_ROTATION_MAX_DEG,
   MEMO_TINT_COUNT,
   MEMO_TINTS,
-  CARD_LIFT_DEG,
   cardRotationDeg,
   formatDeg,
   memoBaseTransform,

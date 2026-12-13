@@ -19,7 +19,7 @@ import { useWorkspace, SYSTEM_BOARD_ID, __resetBoardDocsForTest, type Card } fro
 import { useStorage } from "@/state/storage";
 import { getDB, resetDB } from "@/state/db/schema";
 import { flushAll } from "@/state/cardPersist";
-import { getActiveBoardDoc, getOrOpenBoardDoc } from "@/state/ydoc/activeDoc";
+import { getActiveBoardDoc } from "@/state/ydoc/activeDoc";
 import {
   deleteConnection,
   readBoard,

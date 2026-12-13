@@ -26,7 +26,7 @@ import { configureShare, useShare, type BoardMember } from "@/state/share";
 import type { ShareApi } from "@/state/share";
 import { resetShareStore } from "@/state/share/store";
 import { useStorage } from "@/state/storage";
-import { BOARD_UNDO_MS, SYSTEM_BOARD_ID, useWorkspace, type Card } from "@/state/workspace";
+import { BOARD_UNDO_MS, useWorkspace } from "@/state/workspace";
 import { destroyBoardDocs } from "@/state/ydoc/activeDoc";
 
 const NOW = 1_700_000_000_000;
