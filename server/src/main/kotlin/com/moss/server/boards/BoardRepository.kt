@@ -26,6 +26,7 @@ import org.jetbrains.exposed.sql.JoinType
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.neq
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.lessEq
@@ -72,6 +73,9 @@ data class ShareRoot(val isFolder: Boolean, val id: String, val ownerId: UUID)
 data class InviteTarget(val isFolder: Boolean, val id: String)
 
 enum class JoinResult { JOINED, ALREADY_MEMBER, FULL, MISSING }
+
+/** [BoardRepository.moveSoloBoardIntoFolder] 결과. SEPARATE 는 다른 멤버·초대가 있거나 이미 폴더 안이다. */
+enum class SoloMoveResult { MOVED, NOT_OWNER, SEPARATE, MISSING }
 
 /** Outcome of [BoardRepository.saveFile]; each carries its own compensation. */
 enum class SaveFileResult { ACCEPTED, QUOTA_EXCEEDED, USER_QUOTA_EXCEEDED, BOARD_MISSING }
@@ -384,6 +388,26 @@ class BoardRepository(
         folderShareRootIn(folderId, MAX_DEPTH)?.ownerId
             ?: Folders.selectAll().where { Folders.id eq folderId }.single()[Folders.ownerId]
 
+    /**
+     * 소유자 혼자 쓰던 캔버스(멤버 행이 소유자 하나, 살아 있는 초대 없음)를 공유 폴더 안으로 넣는다.
+     * 보드 행을 잠가 동시 초대 수락([joinBoard])과 엇갈리지 않게 하고, 소유자 행 삭제와 folder_id 쓰기를
+     * 한 트랜잭션에 한다. 보드 소유자(owner_id)는 그대로 둔다. 조건이 안 맞으면 아무것도 바꾸지 않는다.
+     */
+    suspend fun moveSoloBoardIntoFolder(boardId: String, ownerId: UUID, folderId: String): SoloMoveResult = dbQuery {
+        val board = Boards.selectAll().where { Boards.id eq boardId }.forUpdate().singleOrNull()
+            ?: return@dbQuery SoloMoveResult.MISSING
+        if (board[Boards.ownerId] != ownerId) return@dbQuery SoloMoveResult.NOT_OWNER
+        if (board[Boards.folderId] != null) return@dbQuery SoloMoveResult.SEPARATE
+        val others = Members.selectAll()
+            .where { (Members.boardId eq boardId) and (Members.userId neq ownerId) }.count()
+        val invites = Invites.selectAll()
+            .where { (Invites.boardId eq boardId) and Invites.revokedAt.isNull() }.count()
+        if (others > 0 || invites > 0) return@dbQuery SoloMoveResult.SEPARATE
+        Members.deleteWhere { Members.boardId eq boardId }
+        Boards.update({ Boards.id eq boardId }) { it[Boards.folderId] = folderId }
+        SoloMoveResult.MOVED
+    }
+
     /** 캔버스를 다른 폴더로 옮긴다. folder_id만 바꾼다. */
     suspend fun moveBoardToFolder(boardId: String, folderId: String) {
         dbQuery { Boards.update({ Boards.id eq boardId }) { it[Boards.folderId] = folderId } }
@@ -587,6 +611,13 @@ class BoardRepository(
 
     /** Revokes any active invite for the board and returns a fresh raw token. */
     suspend fun reissueInvite(boardId: String): String = dbQuery {
+        // 보드 행을 잠가 [moveSoloBoardIntoFolder]와 엇갈리지 않는다. 그사이 폴더로 들어갔으면 보드 초대를 만들지 않는다.
+        val board = Boards.selectAll().where { Boards.id eq boardId }.forUpdate().singleOrNull()
+        if (board?.get(Boards.folderId) != null &&
+            Members.selectAll().where { Members.boardId eq boardId }.empty()
+        ) {
+            throw ConflictException("보드가 공유 폴더로 옮겨졌어요. 다시 시도해 주세요")
+        }
         val now = System.currentTimeMillis()
         Invites.update({ (Invites.boardId eq boardId) and Invites.revokedAt.isNull() }) {
             it[revokedAt] = now
