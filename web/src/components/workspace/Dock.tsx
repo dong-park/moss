@@ -122,7 +122,9 @@ function shortcutText(id: DockToolId): string | undefined {
   return shortcutLetterOf(id) ?? undefined;
 }
 
-type Centers = Partial<Record<DockToolId, number>>;
+/** 확대에 끼는 독 버튼 id. 마카는 도구가 아니라 트레이라 따로 더한다. */
+type MagnifyId = DockToolId | "marker";
+type Centers = Partial<Record<MagnifyId, number>>;
 
 /**
  * FEAT-sticky-redesign n8: 화면 아래 가운데 독.
@@ -169,16 +171,16 @@ export function Dock({
   const [canvasWidth, setCanvasWidth] = useState(FALLBACK_VIEWPORT_WIDTH);
   const [reducedMotion, setReducedMotion] = useState(false);
   // 이름표를 보여줄 아이콘 — 바뀔 때만 setState(렌더). 크기는 아래 MotionValue가 맡는다.
-  const [hoveredId, setHoveredId] = useState<DockToolId | null>(null);
+  const [hoveredId, setHoveredId] = useState<MagnifyId | null>(null);
   // spec 030: 이름표 옆 단축키 표기. 맥은 ⌘, 그 밖은 Ctrl+. 하이드레이션은 ⌘로 맞추고 마운트 뒤 반영한다.
-  const hoveredRef = useRef<DockToolId | null>(null);
+  const hoveredRef = useRef<MagnifyId | null>(null);
   /** 커서 x(화면 좌표). 독 밖·확대 꺼짐이면 Infinity → 모든 아이콘 기본 크기. */
   const mouseX = useMotionValue(Infinity);
   /** 버튼별 "평상시(확대 전) 레이아웃" 중심 x — enter·첫 move 때만 측정해 캐시한다. */
   const centers = useMotionValue<Centers>({});
   const centersValidRef = useRef(false);
   /** 버튼별 현재 크기 MotionValue — 측정 시 확대분을 빼 평상시 좌표로 되돌리는 데 쓴다. */
-  const sizeValuesRef = useRef<Partial<Record<DockToolId, MotionValue<number>>>>({});
+  const sizeValuesRef = useRef<Partial<Record<MagnifyId, MotionValue<number>>>>({});
   /**
    * 커서 왼쪽 확대분 — 독을 이만큼 왼쪽으로 당겨 커서 밑 지점이 제자리에 있게 한다(맥 독).
    * 이게 없으면 독이 오른쪽으로만 늘어나 커서 밑 아이콘이 밀리고 옆 아이콘이 커진다.
@@ -188,7 +190,7 @@ export function Dock({
     const x = mouseX.get();
     const base = layout.dock.iconBase;
     let shift = 0;
-    for (const [id, c] of Object.entries(centers.get()) as [DockToolId, number][]) {
+    for (const [id, c] of Object.entries(centers.get()) as [MagnifyId, number][]) {
       const extra = (sizeValuesRef.current[id]?.get() ?? base) - base;
       if (extra <= 0) continue;
       // 커서가 이 버튼 평상시 칸의 어디쯤인지(0~1) — 그 비율만큼의 확대분이 커서 왼쪽에 생긴다.
@@ -274,7 +276,7 @@ export function Dock({
     const next: Centers = {};
     let shift = 0;
     dockEl.querySelectorAll<HTMLButtonElement>("button[data-dock-id]").forEach((btn) => {
-      const id = btn.dataset.dockId as DockToolId;
+      const id = btn.dataset.dockId as MagnifyId;
       const rect = btn.getBoundingClientRect();
       const extra = (sizeValuesRef.current[id]?.get() ?? base) - base;
       next[id] = rect.left - shiftX.get() + rect.width / 2 - shift - extra / 2;
@@ -284,9 +286,9 @@ export function Dock({
     centersValidRef.current = true;
   };
 
-  const sizeUnsubRef = useRef<Partial<Record<DockToolId, () => void>>>({});
+  const sizeUnsubRef = useRef<Partial<Record<MagnifyId, () => void>>>({});
   const registerSize = useCallback(
-    (id: DockToolId, mv: MotionValue<number> | null) => {
+    (id: MagnifyId, mv: MotionValue<number> | null) => {
       sizeUnsubRef.current[id]?.();
       delete sizeUnsubRef.current[id];
       if (mv) {
@@ -313,9 +315,9 @@ export function Dock({
     // 크기: MotionValue만 갱신 — React 렌더 없음.
     if (sizingEnabled) mouseX.set(e.clientX);
     // 이름표: 가장 가까운 아이콘이 LABEL_THRESHOLD 안이면 그 아이콘. 바뀔 때만 렌더.
-    let best: DockToolId | null = null;
+    let best: MagnifyId | null = null;
     let bestDistance = Infinity;
-    for (const [id, c] of Object.entries(centers.get()) as [DockToolId, number][]) {
+    for (const [id, c] of Object.entries(centers.get()) as [MagnifyId, number][]) {
       const d = Math.abs(e.clientX - c);
       if (d < bestDistance) {
         bestDistance = d;
@@ -460,7 +462,13 @@ export function Dock({
         x: shiftX,
       }}
     >
-      <MarkerTray />
+      <MagnifiedMarker
+        mouseX={mouseX}
+        centers={centers}
+        registerSize={registerSize}
+        reducedMotion={reducedMotion}
+        showLabel={hoveredId === "marker"}
+      />
 
       {DOCK_ITEMS.filter((item) => item.draggable && (!compact || ["text", "todo", "photo"].includes(item.toolId))).map((item) => (
         <Fragment key={item.toolId}>
@@ -562,6 +570,46 @@ export function Dock({
   );
 }
 
+/** 독 버튼 하나의 확대 크기. 커서·중심 MotionValue에서 파생하고 스프링으로 따라간다. 둘 다 React 렌더 밖에서 돈다. */
+function useMagnifiedSize(
+  id: MagnifyId,
+  mouseX: MotionValue<number>,
+  centers: MotionValue<Centers>,
+  registerSize: (id: MagnifyId, mv: MotionValue<number> | null) => void,
+  reducedMotion: boolean,
+): MotionValue<number> {
+  const target = useTransform(() => {
+    const c = centers.get()[id];
+    return c === undefined ? layout.dock.iconBase : magnifiedSize(mouseX.get() - c);
+  });
+  const spring = useSpring(target, MAGNIFY_SPRING);
+  // 동작 줄이기면 스프링을 건너뛴다(확대 자체도 Dock이 꺼 두므로 늘 40px).
+  const size = reducedMotion ? target : spring;
+  useEffect(() => {
+    registerSize(id, size);
+    return () => registerSize(id, null);
+  }, [id, size, registerSize]);
+  return size;
+}
+
+/** 마카 트레이도 다른 독 버튼처럼 커서 가까이에서 커지고 이름표를 띄운다. */
+function MagnifiedMarker({
+  mouseX,
+  centers,
+  registerSize,
+  reducedMotion,
+  showLabel,
+}: {
+  mouseX: MotionValue<number>;
+  centers: MotionValue<Centers>;
+  registerSize: (id: MagnifyId, mv: MotionValue<number> | null) => void;
+  reducedMotion: boolean;
+  showLabel: boolean;
+}) {
+  const size = useMagnifiedSize("marker", mouseX, centers, registerSize, reducedMotion);
+  return <MarkerTray size={size} showLabel={showLabel} />;
+}
+
 function DockButton({
   item,
   label,
@@ -587,7 +635,7 @@ function DockButton({
   mouseX: MotionValue<number>;
   /** 버튼별 평상시 중심 x 캐시. */
   centers: MotionValue<Centers>;
-  registerSize: (id: DockToolId, mv: MotionValue<number> | null) => void;
+  registerSize: (id: MagnifyId, mv: MotionValue<number> | null) => void;
   showLabel: boolean;
   description?: string;
   /** 이름표 옆에 보일 단축키(예: "T"). 없으면 이름만. */
@@ -606,19 +654,7 @@ function DockButton({
 }) {
   const draggedRef = useRef(false);
   const [focused, setFocused] = useState(false);
-  const id = item.toolId;
-  // 목표 크기: 커서·중심 MotionValue에서 파생. 실제 크기: 스프링. 둘 다 React 렌더 밖에서 돈다.
-  const target = useTransform(() => {
-    const c = centers.get()[id];
-    return c === undefined ? layout.dock.iconBase : magnifiedSize(mouseX.get() - c);
-  });
-  const spring = useSpring(target, MAGNIFY_SPRING);
-  // 동작 줄이기면 스프링을 건너뛴다(확대 자체도 Dock이 꺼 두므로 늘 40px).
-  const size = reducedMotion ? target : spring;
-  useEffect(() => {
-    registerSize(id, size);
-    return () => registerSize(id, null);
-  }, [id, size, registerSize]);
+  const size = useMagnifiedSize(item.toolId, mouseX, centers, registerSize, reducedMotion);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!onDragStart || e.button !== 0) return;
