@@ -22,6 +22,8 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
     let card: HTMLElement | null = null;
     let origin: Point | undefined;
     let pending = false;
+    // 빈 곳을 한 손가락으로 8px 안에서 떼면 탭이다. 데스크톱 빈 곳 클릭처럼 선택을 푼다.
+    let blankTap = false;
     let suppressUntil = 0;
     let connectionClickUntil = 0;
     let pinchMin = MIN_SCALE;
@@ -68,11 +70,12 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       e.preventDefault();
       e.stopPropagation();
       root.setPointerCapture?.(e.pointerId);
-      if (points.size > 1) { cancelDrag(); return; }
+      if (points.size > 1) { blankTap = false; cancelDrag(); return; }
       pinchMin = Math.min(useWorkspace.getState().viewport.scale, MIN_SCALE);
       card = host;
       origin = { clientX: e.clientX, clientY: e.clientY };
       pending = !!card;
+      blankTap = !card && !connecting;
       if (card && !connecting) {
         const pressedCard = card;
         const start = origin;
@@ -89,6 +92,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       e.stopPropagation();
       const before = geometry();
       points.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+      if (blankTap && origin && Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) > 8) blankTap = false;
       if (points.size === 1 && card) {
         if (pending && origin && Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) > 8) {
           // Scrolling before the hold deadline pans; it never moves a card.
@@ -133,11 +137,15 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
             connectionClickUntil = Date.now() + 800;
             finishMobileConnection(card.dataset.cardId);
           } else useWorkspace.getState().selectOne(card.dataset.cardId);
+        } else if (blankTap && points.size === 1) {
+          useWorkspace.getState().clearSelection();
+          useWorkspace.getState().selectWallStrokes([]);
         }
         drag?.end();
         drag = undefined;
       }
       cancelDrag();
+      blankTap = false;
       points.delete(e.pointerId);
       if (root.hasPointerCapture?.(e.pointerId)) root.releasePointerCapture(e.pointerId);
     };
