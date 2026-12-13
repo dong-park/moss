@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import styles from "./memoTable.module.css";
 import { useT } from "@/i18n/Provider";
-import { systemBoardName } from "@/state/systemBoardName";
+import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import {
   useMemoTable,
   frameNameMap,
@@ -25,6 +25,7 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
   const setSort = useMemoTable((s) => s.setSort);
   const notes = useMemoTable((s) => s.notes);
   const boards = useMemoTable((s) => s.boards);
+  const accountName = useAccountName();
   const boardFilter = useMemoTable((s) => s.boardFilter);
   const includeSubboards = useMemoTable((s) => s.includeSubboards);
   const frameFilter = useMemoTable((s) => s.frameFilter);
@@ -46,7 +47,7 @@ export function MemoTableToolbar({ resultCount }: { resultCount: number }) {
   }, [notes]);
 
   const boardOptions = [
-    { key: SYSTEM_BOARD_KEY, label: systemBoardName(boards, t) },
+    { key: SYSTEM_BOARD_KEY, label: systemBoardName(boards, t, accountName) },
     // 시스템 보드는 UUID 행으로 boards에도 있다 — 위 고정 항목과 겹치지 않게 뺀다.
     ...boards.filter((b) => b.id !== SYSTEM_BOARD_KEY).map((b) => ({
       key: b.id,

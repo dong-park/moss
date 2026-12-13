@@ -7,6 +7,8 @@ import { Canvas } from "@/components/workspace/Canvas";
 import { MemoTable } from "@/components/workspace/table/MemoTable";
 import { ViewToggle } from "@/components/workspace/table/ViewToggle";
 import { Breadcrumb } from "@/components/workspace/Breadcrumb";
+import { CanvasTabs } from "@/components/workspace/CanvasTabs";
+import { loadTabs } from "@/state/canvasTabs";
 import { SubcanvasUndoToast } from "@/components/workspace/SubcanvasUndoToast";
 import { MemoExpandDialog } from "@/components/workspace/cards/MemoExpandDialog";
 import { MemberDeleteConfirmDialog } from "@/components/workspace/MemberDeleteConfirmDialog";
@@ -140,7 +142,9 @@ export function RootBoardRedirect() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (!bootstrapComplete || migrationPending) return;
-    const last = boards[0];
+    // finder-folders N7: 이 기기에서 마지막으로 고른 탭이 있으면 그 캔버스, 없으면 마지막으로 연 보드.
+    const savedTab = loadTabs().active;
+    const last = boards.find((b) => b.id === savedTab) ?? boards[0];
     if (!last) return;
     const target = buildBoardUrl(
       last.id,
@@ -298,9 +302,19 @@ export function WorkspaceShell() {
             <UploadChoiceDialog />
             {isCanvas && (
               <>
-                {/* FEAT-subcanvas: 서브 캔버스 경로 — 캔버스 좌상단 고정 오버레이(중첩 시에만 렌더). */}
+                {/* finder-folders N7: 캔버스 탭 줄 — 좌상단 고정. 모바일 탭 줄은 N10에서 한다. */}
                 {!simpleMode && (
-                  <div data-workspace-editor-header className="fixed top-16 left-3 max-w-[calc(100vw-24px)] sm:top-3 sm:max-w-[calc(100vw-300px)] z-[var(--z-panel)]">
+                  <div
+                    data-workspace-editor-header
+                    data-testid="canvas-tabs"
+                    className="fixed top-3 left-3 z-[var(--z-panel)] flex max-w-[calc(100vw-360px)] max-sm:hidden"
+                  >
+                    <CanvasTabs activeBoardId={boardId} />
+                  </div>
+                )}
+                {/* FEAT-subcanvas: 서브 캔버스 경로 — 탭 줄 아래 고정 오버레이(중첩 시에만 렌더). */}
+                {!simpleMode && (
+                  <div data-workspace-editor-header className="fixed top-16 left-3 max-w-[calc(100vw-24px)] sm:top-14 sm:max-w-[calc(100vw-300px)] z-[var(--z-panel)]">
                     <Breadcrumb />
                   </div>
                 )}

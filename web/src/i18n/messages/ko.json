@@ -103,7 +103,7 @@
     },
     "boardPicker": {
       "label": "프로젝트 선택",
-      "system": "내 벽",
+      "system": "기본 캔버스",
       "systemBadge": "시스템",
       "systemNote": "(시스템 프로젝트)",
       "newBoard": "새 프로젝트 만들기",
@@ -338,6 +338,11 @@
         "detailsFor": "상세 정보: {title}"
       },
       "untitled": "제목 없음"
+    },
+    "canvasTabs": {
+      "label": "열린 캔버스",
+      "close": "{name} 닫기",
+      "openMenu": "캔버스 열기·새 캔버스"
     },
     "subcanvas": {
       "breadcrumb": {
