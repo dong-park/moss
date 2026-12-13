@@ -9,7 +9,7 @@ import pkg from "../package.json" with { type: "json" };
 
 /** Read-path limits from the n5 review: search budget, no repeated membership questions, list cap, bounded rendering. */
 
-const boardInfo = (id: string, name: string): McpBoardInfo => ({ id, name, parentId: null, role: "owner" });
+const boardInfo = (id: string, name: string): McpBoardInfo => ({ id, name, folderId: null, folderPath: [], role: "owner" });
 
 function docWith(name: string, text: string, notes = 1): Y.Doc {
   const doc = new Y.Doc();
