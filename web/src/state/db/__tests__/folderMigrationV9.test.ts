@@ -1,7 +1,7 @@
 import Dexie from "dexie";
 import { afterEach, describe, expect, it } from "vitest";
 import { clearDocument } from "y-indexeddb";
-import { createDB, type Board, type Connection, type Note } from "@/state/db/schema";
+import { createDB, type Connection, type LegacyBoard, type Note } from "@/state/db/schema";
 import { cleanupBoardCardDocs } from "@/state/db/folderDocCleanup";
 import { boardDocName, openBoardDoc } from "@/state/ydoc/doc";
 import { putConnection, putNote, readConnections, readNotes } from "@/state/ydoc/model";
@@ -46,7 +46,7 @@ function openV8Only(name: string): Dexie {
   return db;
 }
 
-function board(id: string, name: string, parentBoardId: string | null): Board {
+function board(id: string, name: string, parentBoardId: string | null): LegacyBoard {
   return { id, name, isSystem: id === SYSTEM_BOARD_ID, parentBoardId, createdAt: 5, updatedAt: 6, lastOpenedAt: 7 };
 }
 function note(id: string, boardId: string, kind: Note["kind"]): Note {
@@ -93,12 +93,13 @@ describe("Dexie v9 업그레이드", () => {
     const db = createDB(name);
     opened.push(db);
     await db.open();
-    expect(db.verno).toBe(9);
+    expect(db.verno).toBe(10);
 
     const boards = await db.boards.toArray();
     const where = Object.fromEntries(boards.map((b) => [b.name || "기본", b.folderId ?? null]));
     expect(where).toEqual({ 기본: null, 식전영상: null, 웨딩: "f-wedding-v9", 청첩장: "f-wedding-v9" });
-    expect(boards.every((b) => (b.parentBoardId ?? null) === null)).toBe(true);
+    // v10 (N9): 부모 칸은 행에서도 지워진다.
+    expect(boards.every((b) => !("parentBoardId" in b))).toBe(true);
     expect(await db.folders.toArray()).toEqual([
       { id: "f-wedding-v9", name: "웨딩", parentFolderId: null, createdAt: 5, updatedAt: 5 },
     ]);
@@ -108,6 +109,23 @@ describe("Dexie v9 업그레이드", () => {
     const settings = await db.settings.get("singleton");
     expect(new Set(settings?.folderDocCleanup)).toEqual(new Set([SYSTEM_BOARD_ID, "wedding-v9", "invite-v9"]));
     expect(new Set(settings?.folderRemovedNoteIds)).toEqual(new Set(["fc1", "fc2", "fc3"]));
+  });
+
+  it("v10 (N9): 부모가 없던 보드 행의 빈 parentBoardId 칸과 그 인덱스를 지운다", async () => {
+    const name = `moss-v10-${Date.now()}-${counter++}`;
+    const v8 = openV8Only(name);
+    await v8.open();
+    await v8.table("boards").put(board("solo", "혼자", null));
+    v8.close();
+
+    const db = createDB(name);
+    opened.push(db);
+    await db.open();
+    expect(db.verno).toBe(10);
+    const row = await db.boards.get("solo");
+    expect(row?.name).toBe("혼자");
+    expect(row && "parentBoardId" in row).toBe(false);
+    expect(db.boards.schema.indexes.map((i) => i.name)).not.toContain("parentBoardId");
   });
 
   it("부팅 정리가 문서의 파일함 카드와 그 연결선을 지우고, 다시 돌아도 같다", async () => {

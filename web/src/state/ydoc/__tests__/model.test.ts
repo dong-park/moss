@@ -148,7 +148,6 @@ describe("Y.Map ↔ 행 타입 변환", () => {
       name: "보드 이름",
       isSystem: true,
       templateId: "t-1",
-      parentBoardId: "b-root",
       createdAt: now,
       updatedAt: now + 1,
       lastOpenedAt: now + 2,
@@ -159,11 +158,12 @@ describe("Y.Map ↔ 행 타입 변환", () => {
     expect(yMapToBoard(map)).toEqual(toSharedBoard(board));
   });
 
-  it("Board는 parentBoardId·templateId가 없으면 키도 없다", () => {
-    const board: Board = {
+  it("Board는 templateId가 없으면 키도 없고, 옛 parentBoardId 칸은 문서에 쓰지 않는다", () => {
+    const board = {
       id: "b-1",
       name: "",
       isSystem: false,
+      parentBoardId: "b-root",
       createdAt: now,
       updatedAt: now,
       lastOpenedAt: now,
@@ -173,7 +173,9 @@ describe("Y.Map ↔ 행 타입 변환", () => {
     doc.getMap<Y.Map<unknown>>("holder").set(board.id, map);
     expect(map.has("parentBoardId")).toBe(false);
     expect(map.has("templateId")).toBe(false);
-    expect(yMapToBoard(map)).toEqual(toSharedBoard(board));
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { parentBoardId: _legacy, ...plain } = board;
+    expect(yMapToBoard(map)).toEqual(toSharedBoard(plain));
   });
 });
 
