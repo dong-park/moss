@@ -67,14 +67,22 @@ describe("MobileUndoButton", () => {
 
   it("펜 모드·편집 중에는 숨고, 폰보다 넓은 화면에는 그리지 않는다", async () => {
     const p = await bootBoard();
+    const a = addMemo(100, 100);
     await readyCheck(p);
     const { rerender } = render(<I18nProvider locale="ko"><MobileUndoButton /></I18nProvider>);
     expect(undoButton()).toBeTruthy();
     act(() => useWorkspace.setState({ penMode: true }));
     expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
-    act(() => useWorkspace.setState({ penMode: false, editingId: "x" }));
+    act(() => useWorkspace.setState({ penMode: false, editingId: a }));
     expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
-    act(() => useWorkspace.setState({ editingId: null }));
+    act(() => useWorkspace.setState({ editingId: null, expandedCardId: a }));
+    expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
+    act(() => useWorkspace.setState({ expandedCardId: null }));
+
+    // 키 경로와 같이(undoKeyStateFrom, 웨이브 2 F2): 다른 기기가 지워 없는 카드의 남은 id 는 세지 않는다.
+    act(() => useWorkspace.setState({ editingId: "gone", expandedCardId: "gone" }));
+    expect(undoButton()).toBeTruthy();
+    act(() => useWorkspace.setState({ editingId: null, expandedCardId: null }));
 
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
     act(() => window.dispatchEvent(new Event("resize")));

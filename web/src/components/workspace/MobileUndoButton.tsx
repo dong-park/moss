@@ -6,6 +6,7 @@ import { canUndoBoard, subscribeBoardUndoStacks, undoBoard } from "@/state/ydoc/
 import { useT } from "@/i18n/Provider";
 import { canvasControls, zoomBottom } from "@/design/canvasControls";
 import { useCompactControls } from "./useCompactControls";
+import { undoKeyStateFrom } from "./undoKeys";
 
 /**
  * moss/200: 폰에는 cmd+z 가 없다 — 보드 기록을 되돌리는 화면 단추.
@@ -16,7 +17,12 @@ import { useCompactControls } from "./useCompactControls";
 export function MobileUndoButton() {
   const t = useT();
   const compact = useCompactControls();
-  const hidden = useWorkspace((s) => s.penMode || !!s.editingId || !!s.expandedCardId);
+  // 키 경로와 같은 판정(undoKeyStateFrom) — 편집 중·펼친 창 id는 그 카드가 아직 있을 때만 센다.
+  // 다른 기기가 그 카드를 지우면 남은 id가 단추를 계속 숨기게 된다(웨이브 2 F2).
+  const hidden = useWorkspace((s) => {
+    const k = undoKeyStateFrom(s, null);
+    return k.penMode || k.editingId !== null || k.expandedCardId !== null;
+  });
   const canUndo = useSyncExternalStore(subscribeBoardUndoStacks, canUndoBoard, () => false);
   if (!compact || hidden) return null;
   const label = t("workspace.undo");
