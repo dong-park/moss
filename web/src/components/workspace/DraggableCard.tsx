@@ -127,6 +127,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const setExpandedCard = useWorkspace((s) => s.setExpandedCard);
   // FEAT-trash-drag: 독의 휴지통 위로 카드를 끌어 버리기 — 드롭 하이라이트 플래그.
   const setDropTargetTrash = useWorkspace((s) => s.setDropTargetTrash);
+  // finder-folders N8: 탭이나 Finder 안 캔버스 위로 카드를 끌어 그 캔버스로 옮기기.
+  const moveCardsToCanvas = useWorkspace((s) => s.moveCardsToCanvas);
+  const setDropTargetCanvas = useWorkspace((s) => s.setDropTargetCanvas);
   // FEAT-frame-feel T2/T4: 넣기 강조 대상 판과, 흔들리는 판 — 휘발 상태.
   const setDropTargetFrame = useWorkspace((s) => s.setDropTargetFrame);
   const setWobbleFrame = useWorkspace((s) => s.setWobbleFrame);
@@ -393,6 +396,21 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       return false;
     };
 
+    // finder-folders N8: 커서 아래 탭·Finder 안 캔버스(data-canvas-drop-board-id). 지금 캔버스는 뺀다.
+    let hoveredCanvasId: string | null = null;
+    const findCanvasUnder = (clientX: number, clientY: number): string | null => {
+      const els = document.elementsFromPoint(clientX, clientY);
+      for (const el of els) {
+        const host = (el as HTMLElement).closest?.(
+          "[data-canvas-drop-board-id]",
+        ) as HTMLElement | null;
+        if (!host) continue;
+        const id = host.dataset.canvasDropBoardId ?? null;
+        return id && id !== useWorkspace.getState().currentBoardId ? id : null;
+      }
+      return null;
+    };
+
     // FEAT-drag-tilt: 안착 중 다시 잡으면 옛 스프링을 멈추고 기울기 상태를 비운다.
     // 안 비우면 단순 클릭(드래그 없음)일 때 카드가 흔들리던 각도 그대로 굳는다.
     if (settleAnimRef.current) {
@@ -652,7 +670,13 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         hoveredTrash = trash;
         setDropTargetTrash(trash);
       }
-      if (trash) {
+      // finder-folders N8: 탭·Finder 캔버스 탐지도 세 드래그 모드 공통. 휴지통이 먼저다.
+      const canvasId = trash ? null : findCanvasUnder(ev.clientX, ev.clientY);
+      if (canvasId !== hoveredCanvasId) {
+        hoveredCanvasId = canvasId;
+        setDropTargetCanvas(canvasId);
+      }
+      if (trash || canvasId) {
         if (hoveredFrameId !== null) {
           hoveredFrameId = null;
           setDropTargetFrame(null);
@@ -674,8 +698,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       } else {
         moveCard(card.id, d.originX + dx / s, d.originY + dy / s);
         // FEAT-frame-feel T2(AC-3·4): 놓으면 속하게 될 판을 매 이동 계산한다(소속 판정과
-        // 같은 함수). 휴지통 위면 강조를 끈다. D2: 메모 한 장만.
-        const nextFrameId = trash ? null : computeDropTargetFrameId(card.id);
+        // 같은 함수). 휴지통·탭·Finder 캔버스 위면 강조를 끈다. D2: 메모 한 장만.
+        const overOther = trash || canvasId !== null;
+        const nextFrameId = overOther ? null : computeDropTargetFrameId(card.id);
         if (nextFrameId !== hoveredFrameId) {
           hoveredFrameId = nextFrameId;
           setDropTargetFrame(nextFrameId);
@@ -684,7 +709,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     };
 
     /**
-     * 카드를 대상 요소 중심으로 빨아들인 뒤 commit을 실행한다 — 휴지통 드롭 모션. WAAPI 미지원(jsdom 등)·요소 없음이면 모션 없이 즉시.
+     * 카드를 대상 요소 중심으로 빨아들인 뒤 commit을 실행한다 — 휴지통 드롭·캔버스 옮기기가 공유하는 모션. WAAPI 미지원(jsdom 등)·요소 없음이면 모션 없이 즉시.
      * lift 상태는 모션이 그대로 이어받고, 카드는 commit으로 언마운트되므로 여기서
      * setDragging(null)을 미리 부르지 않는다. 240ms 동안 같은 카드를 다시 잡는 경우는
      * 지원하지 않는다 — 옛 완료 콜백이 새 드래그의 lift·기울기를 푼다(FEAT-drag-tilt 이전부터).
@@ -763,6 +788,38 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       );
     };
 
+    /**
+     * finder-folders N8: 탭·Finder 안 캔버스 위에서 놓았을 때 — 흡수 모션 후 그 캔버스로 옮긴다.
+     * 다중이면 놓은 순간의 선택을 고정한다(runTrash와 같다). 옮기지 못하면(거부·실패) 끈 자리를
+     * 일반 드롭처럼 문서에 쓴다 — 드래그 중엔 좌표를 문서에 안 쓰기 때문이다.
+     */
+    const runCanvasMove = (targetBoardId: string, multi: boolean, group: UndoGroupToken | null) => {
+      const ids = multi ? [...useWorkspace.getState().selectedIds] : [card.id];
+      flyInto(
+        document.querySelector<HTMLElement>(`[data-canvas-drop-board-id="${targetBoardId}"]`),
+        1.08,
+        async () => {
+          let ok = false;
+          try {
+            ok = await moveCardsToCanvas(ids, targetBoardId);
+          } finally {
+            if (!ok) {
+              // 판을 끌었으면 따라온 멤버도 함께 쓴다.
+              const picked = new Set(ids);
+              commitMove(
+                useWorkspace
+                  .getState()
+                  .cards.filter((c) => picked.has(c.id) || (c.frameId && picked.has(c.frameId)))
+                  .map((c) => c.id),
+              );
+            }
+          }
+        },
+        () => setDropTargetCanvas(null),
+        group,
+      );
+    };
+
     /** FEAT-frame-feel T3: 소속이 새로 이 판으로 바뀐 메모에 "착" 모션. reduced-motion 제외. */
     const snapMemo = (id: string) => {
       const target = useWorkspace.getState().cards.find((c) => c.id === id);
@@ -779,8 +836,11 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     const onUp = (cancelled = false) => {
       touchDragRef.current = undefined;
       // Interruption retains the current position as one undoable move, but never
-      // executes a destructive trash drop.
-      if (cancelled) hoveredTrash = false;
+      // executes a destructive trash or canvas-move drop.
+      if (cancelled) {
+        hoveredCanvasId = null;
+        hoveredTrash = false;
+      }
       const d = dragRef.current;
       dragRef.current = null;
       dragListenersRef.current = null;
@@ -806,6 +866,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       }
       // 드래그하지 않은 단순 클릭 — 정리할 lift 없음.
       if (!d || !d.moved) {
+        setDropTargetCanvas(null);
         setDropTargetTrash(false);
         setDropTargetFrame(null);
         // 한 번 누르기는 선택까지다(2026-09-22 사용자 결정). 선택한 채로 글자를
@@ -823,6 +884,16 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         runTrash(d.multi, group);
         return;
       }
+      // finder-folders N8: 탭·Finder 안 캔버스 위에서 놓았으면 그 캔버스로 옮긴다(다중 선택 포함).
+      if (hoveredCanvasId) {
+        const target = hoveredCanvasId;
+        hoveredCanvasId = null;
+        setDropTargetTrash(false);
+        setDropTargetFrame(null);
+        if (willWobble) endWobble();
+        runCanvasMove(target, d.multi, group);
+        return;
+      }
       // 일반 드롭 — lift 해제(스프링 안착).
       // FEAT-drag-tilt T3: 동적 기울기 중이었으면 현재 각도에서 스프링으로 0도 안착.
       // FEAT-frame-feel T4: 판이었으면 멤버들이 스프링으로 흔들리다 선다.
@@ -831,6 +902,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       if (willWobble) settleWobble();
       setDropTargetTrash(false);
       setDropTargetFrame(null);
+      setDropTargetCanvas(null);
       hoveredFrameId = null;
 
       // n3 D4: 드래그가 끝난 지금 좌표를 Y.Doc에 한 번 쓴다(드래그 중엔 안 씀).

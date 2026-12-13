@@ -328,6 +328,7 @@ function FinderWindowBody() {
     : { left: `calc(50% - ${WINDOW_W / 2}px)`, top: `max(24px, calc(50% - ${WINDOW_H / 2 + 40}px))` };
 
   /* ─ 사이드바 트리 ─ */
+  const canvasDropId = useWorkspace((s) => s.dropTargetCanvasId);
   const toggle = (id: string) => {
     const open = isExpanded(id);
     const without = (prev: Set<string>) => {
@@ -346,10 +347,12 @@ function FinderWindowBody() {
         role="treeitem"
         aria-selected={sameItem(selected, { kind: "board", id: b.id })}
         data-finder-tree-board={b.id}
+        data-canvas-drop-board-id={b.id}
+        data-canvas-drop={canvasDropId === b.id ? "true" : undefined}
         {...dragProps({ kind: "board", id: b.id })}
         onClick={() => selectBoardFromTree(b)}
         onDoubleClick={() => openItem({ kind: "board", id: b.id })}
-        className="flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 text-[13px] text-white/85 hover:bg-white/5"
+        className="flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 text-[13px] text-white/85 hover:bg-white/5 data-[canvas-drop=true]:bg-[#0a84ff]/50"
         style={{ paddingLeft: 8 + depth * 14 + 14 }}
       >
         <CanvasGlyph system={b.id === SYSTEM_BOARD_ID || b.isSystem} small />
@@ -693,12 +696,16 @@ function FinderIcon({
   drop?: Record<string, unknown>;
   children: React.ReactNode;
 }) {
+  // finder-folders N8: 캔버스 카드를 끌어 이 캔버스 위에 떨구면 그 캔버스로 옮긴다.
+  const canvasDrop = useWorkspace((s) => item.kind === "board" && s.dropTargetCanvasId === item.id);
   return (
     <div
       role="option"
       aria-selected={selected}
       aria-label={name}
       data-finder-item={`${item.kind}:${item.id}`}
+      data-canvas-drop-board-id={item.kind === "board" ? item.id : undefined}
+      data-canvas-drop={canvasDrop ? "true" : undefined}
       {...drag}
       {...drop}
       onClick={(e) => {
@@ -709,7 +716,7 @@ function FinderIcon({
         e.stopPropagation();
         if (!renaming) onOpen();
       }}
-      className="group flex cursor-default flex-col items-center gap-1 rounded-lg p-1.5 text-center data-[drop-target=true]:bg-[#0a84ff]/40"
+      className="group flex cursor-default flex-col items-center gap-1 rounded-lg p-1.5 text-center data-[drop-target=true]:bg-[#0a84ff]/40 data-[canvas-drop=true]:bg-[#0a84ff]/40"
     >
       <span
         className={`flex h-14 w-16 items-center justify-center rounded-md ${selected ? "bg-white/15" : ""}`}
