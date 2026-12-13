@@ -15,8 +15,8 @@ describe("zoomTier", () => {
     expect(zoomTier(0.39)).toBe("far");
     expect(zoomTier(MIN_SCALE)).toBe("far");
   });
-  it("최소 줌은 25%", () => {
-    expect(MIN_SCALE).toBe(0.25);
+  it("최소 줌은 2%", () => {
+    expect(MIN_SCALE).toBe(0.02);
   });
 });
 

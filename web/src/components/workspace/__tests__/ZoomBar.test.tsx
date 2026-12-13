@@ -6,7 +6,7 @@ import { ZoomBar } from "@/components/workspace/ZoomBar";
 import { zoomBottom } from "@/design/canvasControls";
 
 /**
- * FEAT-canvas-initial-view AC-4: 줌 바의 −는 최소 줌(PZ-2: 25%)에서, +는 110%에서 비활성화된다.
+ * 줌 바의 −는 최소 줌 2%에서, +는 최대 줌 25600%에서 비활성화된다.
  */
 function wrap() {
   return render(
@@ -54,7 +54,7 @@ describe("ZoomBar — 줌 한계", () => {
     expect(btn("확대").disabled).toBe(false);
   });
 
-  it("110%에서 +가 비활성, −는 활성", () => {
+  it("최대 줌에서 +가 비활성, −는 활성", () => {
     useWorkspace.setState({ viewport: { x: 0, y: 0, scale: MAX_SCALE } });
     wrap();
     expect(btn("확대").disabled).toBe(true);
@@ -68,8 +68,15 @@ describe("ZoomBar — 줌 한계", () => {
     expect(useWorkspace.getState().viewport.scale).toBeCloseTo(0.833, 3);
   });
 
-  it("28%에서 − 한 번 → 25%에 멈춘다", () => {
-    useWorkspace.setState({ viewport: { x: 0, y: 0, scale: 0.28 } });
+  it("100%에서 + 한 번 → 120% (110%에서 막히지 않는다)", () => {
+    useWorkspace.setState({ viewport: { x: 0, y: 0, scale: 1 } });
+    wrap();
+    fireEvent.click(btn("확대"));
+    expect(useWorkspace.getState().viewport.scale).toBeCloseTo(1.2, 3);
+  });
+
+  it("2.2%에서 − 한 번 → 2%에 멈춘다", () => {
+    useWorkspace.setState({ viewport: { x: 0, y: 0, scale: 0.022 } });
     wrap();
     fireEvent.click(btn("축소"));
     expect(useWorkspace.getState().viewport.scale).toBe(MIN_SCALE);

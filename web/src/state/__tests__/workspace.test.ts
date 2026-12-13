@@ -5,6 +5,7 @@ import {
   CAPTURE_TOOLS,
   CARD_MAX_HEIGHT,
   CARD_MIN_HEIGHT,
+  FIT_MIN_SCALE,
   MAX_SCALE,
   MIN_SCALE,
   PHOTO_DEFAULT_WIDTH,
@@ -568,7 +569,7 @@ describe("FEAT-boards · 보드 store", () => {
   it("setCurrentBoard — 한계 밖 viewport는 범위로 clamp (AC-5)", async () => {
     const idA = await useWorkspace.getState().createBoard("A");
     await waitFade();
-    useWorkspace.setState({ viewport: { x: 100, y: 200, scale: 3 } });
+    useWorkspace.setState({ viewport: { x: 100, y: 200, scale: 300 } });
 
     const idB = await useWorkspace.getState().createBoard("B");
     await waitFade();
@@ -764,22 +765,27 @@ describe("FEAT-templates · createBoardFromTemplate", () => {
   });
 });
 
-describe("FEAT-canvas-initial-view — 줌 한계 50~110%", () => {
-  it("setScale·zoomAt이 0.5 아래와 1.1 위를 자른다 (AC-3)", () => {
+describe("줌 한계 — 피그마처럼 2~25600%", () => {
+  it("손으로 줌하는 범위는 2%에서 25600%다", () => {
+    expect(MIN_SCALE).toBe(0.02);
+    expect(MAX_SCALE).toBe(256);
+  });
+
+  it("setScale·zoomAt이 2% 아래와 25600% 위를 자른다", () => {
     useWorkspace.setState({ viewport: { x: 0, y: 0, scale: 1 } });
 
-    useWorkspace.getState().setScale(0.1);
+    useWorkspace.getState().setScale(0.001);
     expect(useWorkspace.getState().viewport.scale).toBe(MIN_SCALE);
-    useWorkspace.getState().setScale(5);
+    useWorkspace.getState().setScale(1000);
     expect(useWorkspace.getState().viewport.scale).toBe(MAX_SCALE);
 
-    useWorkspace.getState().zoomAt(0.1, 100, 100);
+    useWorkspace.getState().zoomAt(1e-6, 100, 100);
     expect(useWorkspace.getState().viewport.scale).toBe(MIN_SCALE);
-    useWorkspace.getState().zoomAt(10, 100, 100);
+    useWorkspace.getState().zoomAt(1e6, 100, 100);
     expect(useWorkspace.getState().viewport.scale).toBe(MAX_SCALE);
   });
 
-  it("fitToCards — 넓게 흩어진 메모도 0.8 밑으로 내려가지 않는다 (AC-1)", () => {
+  it("fitToCards — 넓게 흩어진 메모도 자동 맞춤 하한 25% 밑으로 내려가지 않는다 (AC-1)", () => {
     useWorkspace.setState({
       cards: [
         { id: "a", kind: "text", x: 0, y: 0, width: 240, content: "" },
@@ -787,7 +793,7 @@ describe("FEAT-canvas-initial-view — 줌 한계 50~110%", () => {
       ],
     });
     useWorkspace.getState().fitToCards({ width: 1000, height: 800 });
-    expect(useWorkspace.getState().viewport.scale).toBe(MIN_SCALE);
+    expect(useWorkspace.getState().viewport.scale).toBe(FIT_MIN_SCALE);
   });
 });
 

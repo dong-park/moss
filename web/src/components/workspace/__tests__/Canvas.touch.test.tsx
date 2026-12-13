@@ -33,7 +33,7 @@ it("pans empty canvas, pinches around the measured centroid and rebases after li
   pointer(root, "pointerdown", 2, 230, 120);
   pointer(window, "pointermove", 2, 250, 120);
   const v = useWorkspace.getState().viewport;
-  expect(v.scale).toBeCloseTo(1.1); // existing upper zoom bound
+  expect(v.scale).toBeCloseTo(1.2); // fingers 100px -> 120px apart, no longer capped at 110%
   expect((190 - 20 - v.x) / v.scale).toBeCloseTo(130);
   pointer(window, "pointerup", 2, 250, 120);
   pointer(window, "pointermove", 1, 135, 125);

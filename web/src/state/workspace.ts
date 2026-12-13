@@ -389,7 +389,10 @@ export interface NewWallStroke {
   createdAt?: number;
 }
 
-export const MIN_SCALE = 0.25;
+/** 손으로 줌하는 범위. 피그마와 같은 2%~25600%다. */
+export const MIN_SCALE = 0.02;
+/** 전체 보기·첫 화면 자동 맞춤은 25% 밑으로 줄이지 않는다. 메모가 점처럼 보이지 않게 한다. */
+export const FIT_MIN_SCALE = 0.25;
 
 export type ZoomTier = "near" | "mid" | "far";
 export function zoomTier(scale: number): ZoomTier {
@@ -397,7 +400,7 @@ export function zoomTier(scale: number): ZoomTier {
   if (scale >= 0.4) return "mid";
   return "far";
 }
-export const MAX_SCALE = 1.1;
+export const MAX_SCALE = 256;
 
 /** 카드 리사이즈 한계. SPEC AC-3. */
 export const CARD_MIN_WIDTH = 120;
@@ -5339,7 +5342,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     });
   },
 
-  // Explicit overview may zoom below MIN_SCALE; automatic fitting stays unchanged.
   fitAllCards: ({ width, height, insets = canvasControlInsets(width, height), contentOnly = false }) => {
     if (get().desktopMode) return;
     const w = width - insets.left - insets.right;
@@ -5408,7 +5410,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const PAD = 80;
     const boxW = maxX - minX + PAD * 2;
     const boxH = maxY - minY + PAD * 2;
-    const scale = clamp(Math.min(w / boxW, h / boxH), MIN_SCALE, 1);
+    const scale = clamp(Math.min(w / boxW, h / boxH), FIT_MIN_SCALE, 1);
 
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
