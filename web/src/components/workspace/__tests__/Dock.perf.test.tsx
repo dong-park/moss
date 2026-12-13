@@ -25,7 +25,12 @@ beforeEach(() => {
     this: HTMLElement,
   ) {
     const order = ["메모판", "메모", "할 일", "링크", "사진", "텍스트", "인덱스", "폴더", "휴지통"];
-    const i = order.indexOf(this.getAttribute("aria-label") ?? "");
+    const label = this.getAttribute("aria-label") ?? "";
+    // 마카도 확대·이름표를 받는 독 아이콘이다 — 실제처럼 독 왼쪽 밖 제 자리에 둔다(Dock.test RECTS와 같다).
+    if (label === "마카") {
+      return { left: -80, right: -8, top: 0, bottom: 56, width: 72, height: 56, x: -80, y: 0, toJSON: () => ({}) } as DOMRect;
+    }
+    const i = order.indexOf(label);
     const left = i < 0 ? 0 : i * 48;
     const width = i < 0 ? 260 : 40;
     return {
