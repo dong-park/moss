@@ -37,7 +37,7 @@ beforeEach(async () => {
 afterEach(async () => {
   cleanup();
   vi.useRealTimers();
-  useFinder.setState({ open: false, position: null });
+  useFinder.setState({ open: false, position: null, startFolder: null });
   useWorkspace.getState().clearFolderUndo();
   await resetDB();
   useStorage.setState({ initialized: false, settings: null, quota: null });
@@ -79,6 +79,14 @@ function longPress(el: Element) {
 }
 
 describe("모바일 Finder", () => {
+  it("N11 · openFinderAt 으로 열면 그 폴더에서 시작한다", async () => {
+    const { inv } = await seed();
+    useFinder.getState().openFinderAt(inv);
+    renderFinder();
+    await waitFor(() => expect(title()).toBe("청첩장"));
+    expect(useFinder.getState().startFolder).toBeNull();
+  });
+
   it("화면 전체를 덮는 목록에서 폴더 3단을 한 단계씩 들어갔다가 ‹ 로 나온다", async () => {
     await seed();
     useFinder.getState().openFinder();
