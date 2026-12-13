@@ -137,7 +137,7 @@ export function CanvasTabs({
                   data-canvas-drop={canvasDropId === board.id ? "true" : undefined}
                   className={[
                     "group flex h-8 max-w-48 shrink-0 items-center rounded-md border text-sm transition-colors",
-                    "data-[canvas-drop=true]:border-accent-lime data-[canvas-drop=true]:ring-2 data-[canvas-drop=true]:ring-accent-lime/60",
+                    "data-[canvas-drop=true]:border-accent-lime data-[canvas-drop=true]:bg-accent-lime/30 data-[canvas-drop=true]:ring-2 data-[canvas-drop=true]:ring-accent-lime/60",
                     active
                       ? "border-border bg-bg font-semibold text-text shadow-card"
                       : "border-transparent text-text-muted hover:bg-panel hover:text-text",
