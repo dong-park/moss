@@ -330,3 +330,28 @@ it("the visible move handle drags only the selected note immediately and keeps u
   pressUndo();
   expect(note(id)).toMatchObject({ x: 100, y: 100 });
 });
+it("tapping empty canvas clears card and wall-stroke selection; a pan or connect tap keeps it", () => {
+  useWorkspace.setState({ cards: [{ id: "a", kind: "text", x: 0, y: 0, width: 240, content: "" }] });
+  const { root, container } = mount();
+  const el = container.querySelector('[data-card-id="a"]')!;
+  pointer(el, "pointerdown", 1, 50, 50);
+  pointer(window, "pointerup", 1, 50, 50);
+  expect(useWorkspace.getState().selectedIds).toEqual(["a"]);
+  // A drag past 8px is a pan, not a tap.
+  pointer(root, "pointerdown", 1, 300, 300);
+  pointer(window, "pointermove", 1, 320, 300);
+  pointer(window, "pointerup", 1, 320, 300);
+  expect(useWorkspace.getState().selectedIds).toEqual(["a"]);
+  // A pinch is not a tap either, even after the second finger lifts.
+  pointer(root, "pointerdown", 1, 300, 300);
+  pointer(root, "pointerdown", 2, 340, 300);
+  pointer(window, "pointerup", 2, 340, 300);
+  pointer(window, "pointerup", 1, 300, 300);
+  expect(useWorkspace.getState().selectedIds).toEqual(["a"]);
+  useWorkspace.getState().selectWallStrokes(["s1"]);
+  pointer(root, "pointerdown", 1, 300, 300);
+  pointer(window, "pointermove", 1, 304, 303);
+  pointer(window, "pointerup", 1, 304, 303);
+  expect(useWorkspace.getState().selectedIds).toEqual([]);
+  expect(useWorkspace.getState().selectedWallStrokeIds ?? []).toEqual([]);
+});
