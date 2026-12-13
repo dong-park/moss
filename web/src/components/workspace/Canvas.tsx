@@ -934,7 +934,9 @@ export function Canvas() {
       onDrop={onCanvasDrop}
       className={`relative h-full overflow-clip ${desktopMode ? "bg-transparent" : "bg-bg"} ${cursorClass}`}
       style={{
-        touchAction: heldTool ? "none" : "manipulation",
+        // moss/150: 판 위 팬·핀치는 useTouchCanvas 가 받는다. manipulation 이면 브라우저가 가져가
+        // pointercancel 뒤 페이지 전체(머리줄·도크)를 확대한다. 카드 안 스크롤 상자는 스크롤 컨테이너라 영향이 없다.
+        touchAction: "none",
         ...(heldTool ? { cursor: heldToolCursor(heldTool) } : {}),
       }}
     >
