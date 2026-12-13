@@ -341,7 +341,8 @@
     "canvasTabs": {
       "label": "열린 캔버스",
       "close": "{name} 닫기",
-      "openMenu": "캔버스 열기·새 캔버스"
+      "openMenu": "캔버스 열기·새 캔버스",
+      "openFinder": "Finder 열기"
     },
     "memoColor": {
       "menu": "색",
@@ -377,7 +378,8 @@
       "height": "높이",
       "smaller": "줄이기",
       "larger": "늘리기",
-      "invalidSize": "0보다 큰 크기를 입력해 주세요"
+      "invalidSize": "0보다 큰 크기를 입력해 주세요",
+      "moveToCanvas": "다른 캔버스로 옮기기"
     },
     "wallHint": "마카를 집거나, 아무 데나 두 번 눌러 포스트잇",
     "memoSearch": {
@@ -1032,6 +1034,17 @@
     "deleteCancel": "취소",
     "deleteConfirm": "지우기",
     "folderDeleted": "폴더를 지웠어요",
-    "undo": "되돌리기"
+    "undo": "되돌리기",
+    "mobile": {
+      "backTo": "뒤로 {name}",
+      "create": "새로 만들기",
+      "more": "{name} 메뉴",
+      "open": "열기",
+      "move": "옮기기…",
+      "moveTitle": "옮길 곳 고르기",
+      "moveHere": "여기로 옮기기",
+      "toCanvasTitle": "다른 캔버스로 옮기기",
+      "currentCanvas": "지금 캔버스"
+    }
   }
 }

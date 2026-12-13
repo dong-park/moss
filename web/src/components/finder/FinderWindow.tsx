@@ -25,6 +25,8 @@ import {
 } from "./finderModel";
 import { useFinder } from "./finderStore";
 import { isCommitEnter } from "@/components/workspace/ime";
+import { useCompactControls } from "@/components/workspace/useCompactControls";
+import { MobileFinder } from "./MobileFinder";
 
 /**
  * finder-folders N6: 캔버스 위에 뜨는 Finder 창(설계 `spec/finder-folders.md` 「Finder 창」).
@@ -48,7 +50,7 @@ function clampPosition(x: number, y: number): { x: number; y: number } {
   return { x: Math.min(Math.max(x, 120 - WINDOW_W), maxX), y: Math.min(Math.max(y, 0), maxY) };
 }
 
-function messageOf(err: unknown): string {
+export function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
@@ -57,8 +59,10 @@ const sameItem = (a: FinderItem | null, b: FinderItem | null) =>
 
 export function FinderWindow() {
   const open = useFinder((s) => s.open);
+  // finder-folders N10: 좁은 화면은 화면 전체를 덮는 목록(iOS 파일 앱)으로 연다.
+  const compact = useCompactControls();
   if (!open) return null;
-  return <FinderWindowBody />;
+  return compact ? <MobileFinder /> : <FinderWindowBody />;
 }
 
 function FinderWindowBody() {
@@ -811,7 +815,7 @@ function ToolbarButton({
   );
 }
 
-function SharedBadge({ label }: { label: string }) {
+export function SharedBadge({ label }: { label: string }) {
   return (
     <span className="shrink-0 rounded bg-[#2f6f3a] px-1 text-[10px] leading-4 text-[#b7f0c0]" data-finder-shared-badge>
       {label}
@@ -819,7 +823,7 @@ function SharedBadge({ label }: { label: string }) {
   );
 }
 
-function FolderGlyph({ small, plus }: { small?: boolean; plus?: boolean }) {
+export function FolderGlyph({ small, plus }: { small?: boolean; plus?: boolean }) {
   const w = small ? 16 : 56;
   const h = small ? 13 : 44;
   return (
@@ -831,7 +835,7 @@ function FolderGlyph({ small, plus }: { small?: boolean; plus?: boolean }) {
   );
 }
 
-function CanvasGlyph({ small, system, plus }: { small?: boolean; system?: boolean; plus?: boolean }) {
+export function CanvasGlyph({ small, system, plus }: { small?: boolean; system?: boolean; plus?: boolean }) {
   const s = small ? 15 : 50;
   return (
     <svg width={s} height={s} viewBox="0 0 50 50" aria-hidden="true">
@@ -846,7 +850,7 @@ function CanvasGlyph({ small, system, plus }: { small?: boolean; system?: boolea
   );
 }
 
-function FolderDeleteDialog({
+export function FolderDeleteDialog({
   folder,
   onClose,
   onConfirm,
