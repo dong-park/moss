@@ -7,7 +7,7 @@ import { normalizeBoardId } from "@/state/boardIds";
 import { boardSavePhase, retryBoardSave, useSaveFeedback } from "@/state/saveFeedback";
 
 /** Shared by the board and expanded memo. Connectivity is never a durable server acknowledgement. */
-export function SaveFeedback({ explainClose = false, compactSaved = false }: { explainClose?: boolean; compactSaved?: boolean }) {
+export function SaveFeedback({ problemsOnly = false, compactSaved = false }: { problemsOnly?: boolean; compactSaved?: boolean }) {
   const t = useT();
   const boardId = useWorkspace((s) => s.currentBoardId);
   const board = useSaveFeedback((s) => s.boards[normalizeBoardId(boardId)]);
@@ -23,6 +23,12 @@ export function SaveFeedback({ explainClose = false, compactSaved = false }: { e
   const sharingLabel = error ? t("saveFeedback.syncError") : status === "connected"
     ? t("saveFeedback.syncConnected") : status === "connecting"
       ? t("saveFeedback.syncConnecting") : t("saveFeedback.syncDisconnected");
+  const documentFailed = !!board?.document?.failed.length;
+  const mirrorFailed = Object.entries(board ?? {}).some(
+    ([key, resource]) => key !== "document" && resource.failed.length > 0,
+  );
+  // 펼친 메모는 저장이 잘못됐을 때만 띄운다 — 평소의 "저장됨" 줄은 글 위를 가린다.
+  if (problemsOnly && phase !== "error" && !documentFailed && !mirrorFailed) return null;
   const inlineSaved = compactSaved && phase !== "error";
   const isQuiet =
     compactSaved &&
@@ -40,14 +46,12 @@ export function SaveFeedback({ explainClose = false, compactSaved = false }: { e
             }`
       }
     >
-      {explainClose && <span>{t("saveFeedback.autosaveClose")}</span>}
       <span role="status" aria-live="polite" aria-atomic="true">
         {compactSaved && phase === "saved" && <span aria-hidden="true" className="sm:hidden">✓</span>}
         <span className={compactSaved && phase === "saved" ? "sr-only sm:not-sr-only" : undefined}>{localLabel}</span>
       </span>
-      {!!board?.document?.failed.length && <span>{t("saveFeedback.documentError")}</span>}
-      {Object.entries(board ?? {}).some(([key, resource]) => key !== "document" && resource.failed.length > 0)
-        && <span>{t("saveFeedback.mirrorError")}</span>}
+      {documentFailed && <span>{t("saveFeedback.documentError")}</span>}
+      {mirrorFailed && <span>{t("saveFeedback.mirrorError")}</span>}
       {phase === "error" && <button type="button" className="min-h-11 shrink-0 cursor-pointer rounded px-2 underline"
         onClick={() => void retryBoardSave(boardId)}>{t("saveFeedback.retry")}</button>}
       {shared && (
