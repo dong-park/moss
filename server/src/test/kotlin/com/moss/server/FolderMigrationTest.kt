@@ -71,8 +71,9 @@ class FolderMigrationTest {
                 rows(dataSource, "select folder_id || '|' || role from folder_members order by role"),
             )
             assertEquals(listOf("S", "S"), rows(dataSource, "select board_id from members"))
+            // 옛 서버로 되돌려도 /me/boards 가 읽는 칸이다. 지우는 일은 다음 릴리스가 한다.
             assertEquals(
-                0,
+                1,
                 rows(dataSource, "select column_name from information_schema.columns where table_schema = '$schema' and table_name = 'boards' and column_name = 'parent_id'").size,
             )
 

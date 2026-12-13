@@ -75,6 +75,6 @@ join folders f on f.id = 'f-' || i.board_id
 on conflict do nothing;
 delete from invites i using folders f where f.id = 'f-' || i.board_id;
 
--- 캔버스 밑 캔버스는 없다. 보드끼리의 부모 관계를 지운다.
-drop index if exists boards_parent_id_idx;
-alter table boards drop column parent_id;
+-- 캔버스 밑 캔버스는 없다. 새 코드는 boards.parent_id 를 읽지도 쓰지도 않는다.
+-- 칸은 남긴다. 배포를 되돌리면 옛 server(/me/boards)와 옛 sync(권한 확인)가 이 칸을 읽는다.
+-- 지우는 일은 이 릴리스가 운영에 자리 잡은 뒤 다음 마이그레이션이 한다.
