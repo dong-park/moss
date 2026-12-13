@@ -46,16 +46,21 @@ export class McpToolError extends Error {
 export interface McpBoardInfo {
   id: string;
   name: string;
-  /** Parent board id for a board nested inside a shared board, otherwise null. */
-  parentId: string | null;
-  /** Caller's role on the shared root this board belongs to. */
+  /** Folder the canvas sits in, or null at root. */
+  folderId: string | null;
+  /**
+   * Names of the folders the caller can open on the way to this canvas, outermost shared folder first.
+   * Empty when the canvas is at root or is shared alone (folders the caller cannot open stay hidden).
+   */
+  folderPath: string[];
+  /** Caller's role: the canvas's own member row, else the nearest folder member row above it. */
   role: string;
 }
 
 /** Database-backed lookups the read tools need. */
 export interface McpBoardSource {
   /**
-   * Boards the user is a member of, including boards nested inside them, by name.
+   * Canvases the user is a member of, including canvases inside shared folders, by name.
    * At most one more than `MAX_LISTED_BOARDS`, so callers can tell the list was cut.
    */
   listBoards(userId: string): Promise<McpBoardInfo[]>;
