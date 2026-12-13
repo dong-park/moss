@@ -529,3 +529,24 @@ body:has([data-mobile-more-open="true"]) [data-canvas-control="zoom"][data-compa
     visibility: hidden;
   }
 }
+
+/* moss/180: 터치 화면(손가락)에서 머리줄·탭줄·도크·줌 막대·간편모드 단추의 누르는 자리는 44×44 이상이다.
+ * 글자·아이콘 크기는 두고 상자만 넓힌다. 넓힌 상자는 자리를 차지하므로 옆 단추와 겹치지 않고 간격이 벌어진다.
+ * 숨은 탭 닫기(✕, 너비 0)는 그대로 숨긴다 — 고른 탭의 ✕만 넓힌다. */
+@media (pointer: coarse) {
+  [data-workspace-editor-header] :is(button, a[href], [role="tab"]):not([data-tab-close="hidden"]),
+  [data-canvas-control="dock"] button,
+  [data-canvas-control="zoom"] button,
+  [data-simple-toggle] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  [data-canvas-tab-wrap] {
+    min-height: 44px;
+  }
+  /* 머리줄 캡슐이 44 단추를 담고도 모바일 탭 줄(top 60px) 위에서 끝나게 위아래 여백을 줄인다. */
+  [data-workspace-editor-header][data-testid="workspace-controls"] {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
