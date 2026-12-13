@@ -258,7 +258,7 @@ async function runSyncMyBoards(): Promise<void> {
   const storage = useStorage.getState();
   if (!storage.initialized) await storage.init();
   // 폴더가 먼저다 — 공유 폴더 안 캔버스가 들어갈 자리가 있어야 한다.
-  if (folderList) await applyServerFolders(folderList, session.user.id);
+  const folderRenames = folderList ? await applyServerFolders(folderList, session.user.id) : [];
   const localBoards = await storage.loadBoards();
   const localIds = new Set(localBoards.map((b) => b.id));
   const serverIds = new Set(summaries.map((s) => s.id));
@@ -268,8 +268,22 @@ async function runSyncMyBoards(): Promise<void> {
 
   const pending = readPendingMoves(session.user.id);
   const retryMoves: { id: string; from: string | null; to: string | null }[] = [];
+  const renames: { id: string; name: string; folderId?: string }[] = [];
   for (const summary of summaries) {
     if (hidden.has(summary.id)) continue;
+    if (localIds.has(summary.id) && !pending.has(summary.id)) {
+      // moss/130: 옮기기를 다시 알릴 캔버스는 그 호출이 이름도 올린다.
+      const local = localBoards.find((b) => b.id === summary.id);
+      if (local) {
+        const merge = mergeSharedName(local, summary.name, {
+          remote: local.remote === true,
+          canPush: summary.folderId != null || summary.role === "owner",
+        });
+        if (merge === "push") renames.push({ id: summary.id, name: local.name, folderId: summary.folderId ?? undefined });
+        else if (merge === "adopt") await storage.saveBoard({ id: summary.id, name: summary.name, serverName: summary.name });
+        else if (merge === "record") await storage.saveBoard({ id: summary.id, serverName: summary.name });
+      }
+    }
     if (!localIds.has(summary.id)) {
       await saveRemoteBoard(summary);
     } else if (pending.has(summary.id)) {
@@ -305,6 +319,8 @@ async function runSyncMyBoards(): Promise<void> {
   if (folderList) await dropGoneRemoteFolders(folderList, session.user.id, serverIds);
   for (const id of pending) if (!serverIds.has(id)) forgetPendingMove(session.user.id, id); // 서버에 없으면 알릴 것도 없다.
   for (const move of retryMoves) await syncMovedBoard(move.id, move.from, move.to);
+  for (const r of folderRenames) await pushFolderName(session, r.id, r.name, r.parentId);
+  for (const r of renames) await pushBoardName(session, r.id, r.name, r.folderId);
 
   const fresh = await storage.loadBoards();
   useWorkspace.setState({ boards: fresh, folders: await storage.loadFolders() });
@@ -317,11 +333,12 @@ async function runSyncMyBoards(): Promise<void> {
  * (`remote`)으로 만든다. 있는 폴더는 공유 정보를 새로 쓰고, 공유 폴더 안 폴더면 서버의 부모를 따른다.
  * 공유 꼭대기는 서버가 내 트리의 자리를 모르니 로컬 부모를 그대로 둔다.
  */
-async function applyServerFolders(list: FolderSummary[], userId: string): Promise<void> {
+async function applyServerFolders(list: FolderSummary[], userId: string): Promise<FolderRename[]> {
   const db = getDB();
   const local = new Map((await db.folders.toArray()).map((f) => [f.id, f]));
   const now = Date.now();
   const rows: Folder[] = [];
+  const renames: FolderRename[] = [];
   for (const f of list) {
     const share: FolderShare = {
       role: f.role,
@@ -337,6 +354,7 @@ async function applyServerFolders(list: FolderSummary[], userId: string): Promis
         parentFolderId: f.parentId ?? null,
         remote: true,
         share,
+        serverName: f.name,
         createdAt: now,
         updatedAt: now,
       });
@@ -349,10 +367,116 @@ async function applyServerFolders(list: FolderSummary[], userId: string): Promis
     // 공유 폴더 안에 내가 만든 폴더는 편집자로 내려와도 내 원본이라 그대로 둔다 — 원격 사본이 되면
     // 공유가 끝날 때 dropGoneRemoteFolders 가 지운다.
     if (!f.parentId && f.role !== "owner") next.remote = true;
-    if (next.remote) next.name = f.name;
+    // moss/130: 이름은 서버와 마지막으로 맞춘 이름(serverName)으로 누가 바꿨는지 가른다.
+    // 공유 꼭대기는 소유자만 바꿀 수 있다 — 받은 꼭대기는 늘 서버 이름을 따른다.
+    const merge = mergeSharedName(next, f.name, {
+      remote: next.remote === true,
+      canPush: f.parentId != null || f.role === "owner",
+    });
+    if (merge === "adopt") {
+      next.name = f.name;
+      next.serverName = f.name;
+    } else if (merge === "record") {
+      next.serverName = f.name;
+    } else if (merge === "push") {
+      renames.push({ id: f.id, name: next.name, parentId: f.parentId ?? undefined });
+    }
     rows.push(next);
   }
   if (rows.length > 0) await db.folders.bulkPut(rows);
+  return renames;
+}
+
+interface FolderRename {
+  id: string;
+  name: string;
+  parentId?: string;
+}
+
+/**
+ * moss/130: 공유 캔버스·폴더 이름을 서버 이름과 맞추는 방법을 고른다.
+ * serverName 은 이 기기가 서버와 마지막으로 맞춘 이름이다.
+ *
+ * - same: 이미 같다 · record: 같은데 serverName 만 적는다
+ * - adopt: 다른 멤버(다른 기기)가 바꿨다 — 서버 이름을 따른다
+ * - push: 이 기기에서 바꿨는데 서버에 못 올렸다 — 로컬 이름을 올린다. 둘 다 바뀌었으면 이 기기 것이 이긴다.
+ *
+ * serverName 이 없는 옛 행은 원격 사본이면 서버를, 내 원본이면 로컬을 믿는다 — 이름을 서버에 올리지
+ * 않던 때(moss/110)에 바꾼 원본 이름을 서버의 옛 이름으로 덮지 않는다.
+ * canPush 가 아니면(서버가 거절할 사람) 늘 서버 이름을 따른다.
+ */
+export function mergeSharedName(
+  local: { name: string; serverName?: string },
+  server: string,
+  opts: { remote: boolean; canPush: boolean },
+): "same" | "record" | "adopt" | "push" {
+  if (local.name === server) return local.serverName === server ? "same" : "record";
+  if (!opts.canPush) return "adopt";
+  if (local.serverName === undefined) return opts.remote ? "adopt" : "push";
+  return local.name === local.serverName ? "adopt" : "push";
+}
+
+/** moss/130: 캔버스 이름을 서버에 올린다. 서버는 같은 자리로 다시 공유하면 이름만 바꾼다. 실패는 삼킨다. */
+async function pushBoardName(session: AuthSession, boardId: string, name: string, folderId?: string): Promise<void> {
+  try {
+    const res = await deps.api.share(boardId, name, session.accessToken, folderId);
+    const now = await getDB().boards.get(boardId);
+    // 올리는 동안 또 바꿨으면 serverName 만 적는다 — 다음 동기화가 새 이름을 올린다.
+    if (now) await useStorage.getState().saveBoard({ id: boardId, serverName: res.name });
+  } catch {
+    // 403·오프라인 — serverName 이 그대로라 다음 syncMyBoards가 다시 올린다.
+  }
+}
+
+/** moss/130: 폴더 이름을 서버에 올린다. 공유 폴더 안 폴더는 그 부모 id 와 함께 보낸다. 실패는 삼킨다. */
+async function pushFolderName(session: AuthSession, folderId: string, name: string, parentId?: string): Promise<void> {
+  try {
+    const res = await deps.folderApi.shareFolder(folderId, name, session.accessToken, parentId);
+    const db = getDB();
+    const now = await db.folders.get(folderId);
+    if (now) await db.folders.put({ ...now, serverName: res.name });
+  } catch {
+    // 403·오프라인 — 다음 syncMyBoards가 다시 올린다.
+  }
+}
+
+/**
+ * moss/130: 캔버스 이름을 바꾼 뒤 부른다. 서버에 있는 캔버스면 바뀐 이름을 올려 다른 멤버의 Finder·
+ * `/me/boards` 에 보이게 한다. 공유 폴더 안이면 그 폴더 id 로 보낸다(서버가 이름만 바꾼다).
+ * 서버에 아직 없는 캔버스는 부르지 않는다 — 올릴 때 지금 이름으로 올라간다.
+ */
+export async function syncRenamedBoard(boardId: string): Promise<void> {
+  if (useShare.getState().byBoard[boardId]?.status !== "shared") return;
+  let session;
+  try {
+    session = await useAuth.getState().ensureSession();
+  } catch {
+    return;
+  }
+  const db = getDB();
+  const board = await db.boards.get(boardId);
+  if (!board) return;
+  const folderId = board.folderId && sharedFolderOf(await db.folders.toArray(), board.folderId) ? board.folderId : undefined;
+  await pushBoardName(session, boardId, board.name, folderId);
+}
+
+/**
+ * moss/130: 폴더 이름을 바꾼 뒤 부른다. 서버 공유 줄에 있는 폴더면 바뀐 이름을 올린다.
+ * 받은 공유 꼭대기는 소유자만 바꿀 수 있어 부르지 않는다 — 다음 동기화가 서버 이름으로 돌린다.
+ */
+export async function syncRenamedFolder(folderId: string): Promise<void> {
+  const db = getDB();
+  const folder = await db.folders.get(folderId);
+  if (!folder?.share) return;
+  if (folder.share.top && folder.share.role !== "owner") return;
+  let session;
+  try {
+    session = await useAuth.getState().ensureSession();
+  } catch {
+    return;
+  }
+  const parentId = folder.share.top ? undefined : (folder.parentFolderId ?? undefined);
+  await pushFolderName(session, folderId, folder.name, parentId);
 }
 
 /**
@@ -536,6 +660,7 @@ async function saveRemoteBoard(summary: BoardSummary): Promise<void> {
   await useStorage.getState().saveBoard({
     id: summary.id,
     name: summary.name,
+    serverName: summary.name,
     remote: true,
     folderId: summary.folderId ?? null,
   });

@@ -3268,6 +3268,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await writeBoardToDoc(id);
     const boards = await storage.loadBoards();
     set({ boards });
+    // moss/130: 서버에 있는 캔버스면 바뀐 이름을 올린다 — 다른 멤버의 Finder 에도 보인다.
+    void import("./membership")
+      .then((m) => m.syncRenamedBoard(id))
+      .catch(() => {
+        /* 다음 syncMyBoards가 다시 올린다 */
+      });
   },
 
   setWallMaterial: async (boardId, id) => {
@@ -5105,6 +5111,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     await storage.saveFolder({ id, name: name.trim() });
     set({ folders: await storage.loadFolders() });
+    // moss/130: 공유 폴더면 바뀐 이름을 올린다 — 다른 멤버의 「공유받은 폴더」 이름도 바뀐다.
+    void import("./membership")
+      .then((m) => m.syncRenamedFolder(id))
+      .catch(() => {
+        /* 다음 syncMyBoards가 다시 올린다 */
+      });
   },
 
   moveFolder: async (id, parentFolderId) => {
