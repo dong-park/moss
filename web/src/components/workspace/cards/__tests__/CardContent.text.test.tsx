@@ -86,9 +86,15 @@ describe("TextCardContent · UX", () => {
     expect(input.style.fontFamily).toContain("--font-memo-hand");
   });
 
-  it("제목이 비면 안내 글씨를 보여준다 — 누를 자리", () => {
-    renderCard("text", { content: "", editing: false });
-    expect(screen.getByText("무슨 생각이 드나요?")).toBeTruthy();
+  it("제목이 비면 앞면은 비어 있다 — 안내 글씨도 없다", () => {
+    const { container } = renderCard("text", { content: "", editing: false });
+    expect(screen.queryByText("무슨 생각이 드나요?")).toBeNull();
+    expect(container.querySelector("[data-memo-front-title]")!.textContent).toBe("");
+  });
+
+  it("제목이 빈 채 고치기로 들어가도 안내 글씨가 없다", () => {
+    renderCard("text", { content: "", editing: true });
+    expect((screen.getByLabelText("메모 제목") as HTMLInputElement).placeholder).toBe("");
   });
 
   it("Esc — 카드 컨테이너 onKeyDown이 onCommitEdit 호출", () => {

@@ -9,19 +9,18 @@ afterEach(() => {
   useSaveFeedback.setState({ boards: {} });
   useCollab.setState({ boardId: null, status: "idle", error: null });
 });
-it("board and memo show the same state, autosave-close explanation, and accessible retry", async () => {
+it("board and memo show the same failure and accessible retry; the memo hides once saved", async () => {
   useWorkspace.setState({ currentBoardId: "a" });
   let retry = () => Promise.resolve();
   const perform = vi.fn(async () => { beginSave("a", "document", retry).success(); });
   retry = perform;
   beginSave("a", "document", retry).failure();
-  render(<I18nProvider locale="ko"><SaveFeedback /><SaveFeedback explainClose /></I18nProvider>);
+  render(<I18nProvider locale="ko"><SaveFeedback /><SaveFeedback problemsOnly /></I18nProvider>);
   expect(screen.getAllByRole("status").map((el) => el.textContent)).toEqual([
     "이 기기 저장 실패 · 내용을 유지하고 있어요", "이 기기 저장 실패 · 내용을 유지하고 있어요",
   ]);
-  expect(screen.getByText("자동 저장 · 닫아도 변경 유지")).toBeTruthy();
   await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "저장 재시도" })[1]));
-  expect(screen.getAllByText("이 기기에 저장됨")).toHaveLength(2);
+  expect(screen.getAllByText("이 기기에 저장됨")).toHaveLength(1);
 });
 it("connected sharing never marks pending local storage saved or claims server durability", () => {
   useWorkspace.setState({ currentBoardId: "a" });

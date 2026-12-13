@@ -1,5 +1,6 @@
 "use client";
 
+import { PhotoGlyph } from "./cards/photo/Content";
 import {
   TEXTBOX_NEW_HEIGHT,
   aspectForKind,
@@ -85,8 +86,8 @@ export function DockDragPreview() {
           className="flex items-center justify-center rounded-[6px] border border-dashed border-border bg-panel"
           style={{ width: w, height: w }}
         >
-          <span className="rounded-full border border-border bg-bg px-3 py-1.5 text-xs text-text-soft">
-            {t("cards.photo.pick")}
+          <span className="text-text-faint">
+            <PhotoGlyph />
           </span>
         </div>
       ) : (

@@ -18,6 +18,7 @@ let originalStorage: PropertyDescriptor | undefined;
 
 /** 아이콘별 가짜 화면 좌표 — hover 확대 거리 계산 테스트용. 80px 간격으로 배치. */
 const RECTS: Record<string, { left: number; width: number }> = {
+  마카: { left: -80, width: 72 },
   메모판: { left: 0, width: 72 },
   메모: { left: 80, width: 72 },
   파일함: { left: 160, width: 72 },
@@ -199,7 +200,11 @@ describe("AC-1: 독 버튼 (펜·시그널스 임시 숨김 + 휴지통)", () =>
       "폴더",
       "휴지통",
     ]);
-    expect(toolbar.querySelectorAll(":scope > [aria-hidden]")).toHaveLength(0);
+    // 만드는 도구와 폴더·휴지통 사이에만 구분선이 하나 있다.
+    const separators = toolbar.querySelectorAll(":scope > [aria-hidden]");
+    expect(separators).toHaveLength(1);
+    expect(separators[0].hasAttribute("data-dock-separator")).toBe(true);
+    expect(separators[0].nextElementSibling?.getAttribute("aria-label")).toBe("폴더");
   });
 
   it("FEAT-trash: 휴지통 버튼을 누르면 패널 열림 상태가 된다", () => {
@@ -295,6 +300,18 @@ describe("AC-2: 독 확대", () => {
     expect(neighborWidth).toBeLessThan(72);
     // 가운데가 가장 크다.
     expect(widthOf(memoBtn)).toBeGreaterThan(neighborWidth);
+  });
+
+  it("마카 트레이도 다른 버튼처럼 커서 밑에서 72px로 커지고 이름표가 뜬다", async () => {
+    mockRects();
+    renderDock();
+    const dock = screen.getByRole("toolbar");
+    const marker = screen.getByLabelText("마카");
+    fireEvent.mouseEnter(dock);
+    // 마카 버튼 중심(-80+36=-44)에 마우스.
+    fireEvent.mouseMove(dock, { clientX: -44 });
+    await waitFor(() => expect(Math.abs(parseFloat(marker.style.width) - 72)).toBeLessThan(1));
+    expect(marker.querySelector("[data-dock-label]")?.textContent).toBe("마카");
   });
 
   it("마우스가 독을 벗어나면 40px로 돌아온다(200ms 이내)", async () => {

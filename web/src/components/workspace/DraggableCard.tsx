@@ -367,7 +367,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     // 다중선택 중이고 자기가 포함되어 있으면 묶음 드래그 시작 (Figma 스타일).
     // mouseup 시 이동 없었으면 단일 선택으로 환원.
     const ids = useWorkspace.getState().selectedIds;
-    const wasInMulti = ids.length > 1 && ids.includes(card.id);
+    // 함께 고른 벽 획이 있으면 카드 한 장이어도 묶음 드래그다 — 획도 같이 옮긴다.
+    const wasInMulti =
+      ids.includes(card.id) && (ids.length > 1 || useWorkspace.getState().selectedWallStrokeIds.length > 0);
     if (!wasInMulti) {
       selectOne(card.id);
     }
@@ -889,6 +891,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         setDropTargetTrash(false);
         setDropTargetFrame(null);
         if (willWobble) endWobble();
+        // 함께 끈 벽 획·판 소속 획은 놓인 자리로 저장한다(카드만 휴지통으로 간다).
+        useWorkspace.getState().commitStrokeMoves();
         runTrash(d.multi, group);
         return;
       }
@@ -899,6 +903,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         setDropTargetTrash(false);
         setDropTargetFrame(null);
         if (willWobble) endWobble();
+        useWorkspace.getState().commitStrokeMoves();
         runCanvasMove(target, d.multi, group);
         return;
       }

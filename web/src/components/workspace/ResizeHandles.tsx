@@ -22,7 +22,7 @@ const HANDLES: { dir: HandleDir; cursor: string; hitStyle: React.CSSProperties }
     hitStyle: { ...resizeHitStyle(dir), zIndex: dir.length === 2 ? 31 : 30 },
   }));
 
-/** 변 강조 선 — 카드 변 바로 안쪽에 붙는다(잘리는 카드에서도 보인다). 올리면 진하고 두꺼워진다. */
+/** 변 강조 선 — 카드 변 바로 안쪽에 붙는다. 평소엔 숨고 그 변에 올렸을 때만 보인다(선택 테두리와 겹쳐 줄이 둘로 보였다). */
 function EdgeLine({ dir }: { dir: HandleDir }) {
   const horizontal = dir === "n" || dir === "s";
   const at: React.CSSProperties =
@@ -32,7 +32,7 @@ function EdgeLine({ dir }: { dir: HandleDir }) {
     <span
       aria-hidden
       data-resize-edge-line={dir}
-      className={`pointer-events-none absolute rounded-full bg-accent-blue opacity-40 transition-all group-hover/edge:opacity-100 ${
+      className={`pointer-events-none absolute rounded-full bg-accent-blue opacity-0 transition-all group-hover/edge:opacity-100 ${
         horizontal ? "left-0 right-0 h-0.5 group-hover/edge:h-1" : "bottom-0 top-0 w-0.5 group-hover/edge:w-1"
       }`}
       style={at}

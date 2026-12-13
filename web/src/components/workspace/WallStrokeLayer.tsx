@@ -1,5 +1,6 @@
 "use client";
 
+import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
 import {
   memo,
   useEffect,
@@ -72,6 +73,9 @@ interface MoveSession {
   startY: number;
   ids: string[];
   active: boolean;
+  /** 함께 고른 카드가 있으면 스토어에서 카드·획을 실제로 옮긴다(미리보기 대신). */
+  withCards: boolean;
+  applied: Point;
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -413,18 +417,19 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
   const selectionBounds = useMemo(() => unionBounds(selectedStrokes), [selectedStrokes]);
 
   const abandonMove = (): boolean => {
-    if (!moveRef.current) return false;
+    const m = moveRef.current;
+    if (!m) return false;
     moveRef.current = null;
+    if (m.withCards && (m.applied.x !== 0 || m.applied.y !== 0)) {
+      useWorkspace.getState().moveSelectedBy(-m.applied.x, -m.applied.y);
+    }
     setMoveDelta(null);
     return true;
   };
 
   // 마카·천을 집거나(묶음이 풀린다) 묶음이 비면 진행 중이던 옮기기는 없던 일이다.
   useEffect(() => {
-    if (moveRef.current && (heldTool !== null || selectedStrokes.length === 0)) {
-      moveRef.current = null;
-      setMoveDelta(null);
-    }
+    if (moveRef.current && (heldTool !== null || selectedStrokes.length === 0)) abandonMove();
   }, [heldTool, selectedStrokes.length]);
 
   const onSelectionPointerDown = (e: React.PointerEvent<SVGRectElement>) => {
@@ -440,6 +445,8 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
       startY: e.clientY,
       ids: selectedStrokes.map((s) => s.id),
       active: false,
+      withCards: useWorkspace.getState().selectedIds.length > 0,
+      applied: { x: 0, y: 0 },
     };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
@@ -457,7 +464,13 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
       if (Math.hypot(e.clientX - m.startX, e.clientY - m.startY) < WALL_MOVE_THRESHOLD_PX) return;
       m.active = true;
     }
-    setMoveDelta(moveOffset(m, e.clientX, e.clientY));
+    const d = moveOffset(m, e.clientX, e.clientY);
+    if (m.withCards) {
+      useWorkspace.getState().moveSelectedBy(d.x - m.applied.x, d.y - m.applied.y);
+      m.applied = d;
+      return;
+    }
+    setMoveDelta(d);
   };
 
   const onSelectionPointerUp = (e: React.PointerEvent<SVGRectElement>) => {
@@ -467,8 +480,17 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
     setMoveDelta(null);
     if (!m.active) return;
     const d = moveOffset(m, e.clientX, e.clientY);
+    const ws = useWorkspace.getState();
+    if (m.withCards) {
+      // 카드와 획을 같은 만큼 옮겼다 — 놓을 때 한 번에 저장해 ⌘Z 한 번으로 되돌린다.
+      ws.moveSelectedBy(d.x - m.applied.x, d.y - m.applied.y);
+      const group = beginUndoGroup();
+      ws.commitMove(ws.selectedIds);
+      endUndoGroup(group);
+      return;
+    }
     // 놓은 순간 한 번만 저장한다. 그 사이 지워진 획은 되살리지 않는다.
-    useWorkspace.getState().moveWallStrokes(m.ids, d.x, d.y);
+    ws.moveWallStrokes(m.ids, d.x, d.y);
   };
 
   const onSelectionPointerCancel = (e: React.PointerEvent<SVGRectElement>) => {

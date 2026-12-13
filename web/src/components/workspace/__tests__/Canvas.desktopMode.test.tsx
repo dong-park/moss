@@ -504,40 +504,6 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
     expect(useWorkspace.getState().viewport.scale).toBeGreaterThan(1);
   });
 
-  it("desktopMode에서는 카드 선택 시 왼쪽 상단 개인정보·AI 허용 컨트롤을 숨기고, 일반 모드에서는 유지한다", async () => {
-    const sampleCard: Card = {
-      id: "card-privacy-1",
-      kind: "text",
-      x: 200,
-      y: 200,
-      width: 240,
-      height: 180,
-      content: "메모",
-      lastVisitedAt: 1,
-    };
-    useWorkspace.setState({
-      desktopMode: true,
-      simpleMode: true,
-      cards: [sampleCard],
-      selectedIds: ["card-privacy-1"],
-      editingId: null,
-    });
-    const { container, rerender } = await renderCanvas();
-    expect(container.querySelector('[data-canvas-control="privacy"]')).toBeNull();
-
-    act(() => {
-      useWorkspace.setState({ desktopMode: false, simpleMode: false });
-    });
-    rerender(
-      <TooltipProvider>
-        <I18nProvider locale="ko">
-          <Canvas />
-        </I18nProvider>
-      </TooltipProvider>,
-    );
-    expect(container.querySelector('[data-canvas-control="privacy"]')).toBeTruthy();
-  });
-
   it("desktopMode에서 투두 카드는 사이드 점박이(연결점·리사이즈 점)를 숨기고 가운데 항목을 잡아 드래그 이동할 수 있다", async () => {
     const todoCard: Card = {
       id: "card-todo-drag",

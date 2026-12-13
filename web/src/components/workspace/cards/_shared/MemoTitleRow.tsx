@@ -22,6 +22,9 @@ import {
   MEMO_TITLE_ROW_HEIGHT,
 } from "./memoLayout";
 
+// .moss-md 가 글자 크기를 정하므로 인라인으로 이긴다.
+const MEMO_TITLE_FONT_PX = 24;
+
 export function MemoTitleRow({
   title,
   editable = false,
@@ -74,7 +77,8 @@ export function MemoTitleRow({
   const style: React.CSSProperties = front
     ? // globals.css 의 `*:focus-visible` 링이 층 밖이라 focus-visible:outline-none 보다 이긴다.
       { ...frontFont, width: "100%", height: "1.3em", padding: 0, outline: "none" }
-    : { width: MEMO_CONTENT_WIDTH, height: MEMO_TITLE_ROW_HEIGHT, padding: "0 9px" };
+    : // 창의 제목 줄도 포커스 링을 끈다 — 본문 위에 테두리 상자처럼 보였다(2026-12-14 사용자 결정).
+      { width: MEMO_CONTENT_WIDTH, height: MEMO_TITLE_ROW_HEIGHT, padding: "0 9px", outline: "none", fontSize: MEMO_TITLE_FONT_PX };
 
   // AC-2: 컬럼 변형(창)은 빈 제목 줄을 그리지 않는다. 가운데 변형(앞면)은 빈
   // 메모도 흐린 안내 글씨를 보여준다 — 누를 자리가 있어야 제목을 만들 수 있다.
@@ -105,7 +109,7 @@ export function MemoTitleRow({
     return (
       <div
         className={[
-          `moss-md select-none overflow-hidden whitespace-nowrap text-ellipsis text-[15px] font-bold ${styles.title}`,
+          `moss-md select-none overflow-hidden whitespace-nowrap text-ellipsis font-bold ${styles.title}`,
           title ? "text-text" : "text-text-faint",
         ].join(" ")}
         style={style}
@@ -123,7 +127,7 @@ export function MemoTitleRow({
       data-memo-title-input
       className={[
         "moss-md w-full border-none bg-transparent text-text outline-none placeholder:text-text-faint",
-        front ? "" : `font-bold text-[15px] ${styles.title}`,
+        front ? "" : `font-bold ${styles.title}`,
         // 앞면은 포커스 링을 끈다 — globals.css의 `*:focus-visible` 라임 outline이
         // 카드 폭을 꽉 채운 줄 위아래로 초록 선 두 개로 보인다(좌우는 카드가 자름).
         // 깜빡이는 커서가 이미 "여기 치면 된다"를 말한다(2026-09-22 사용자 결정).

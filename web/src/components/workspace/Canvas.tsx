@@ -14,7 +14,6 @@ import { useT } from "@/i18n/Provider";
 import { useTouchCanvas } from "./touchCanvas";
 import { DraggableCard } from "./DraggableCard";
 import { MobileCardActions } from "./MobileCardActions";
-import { CardPrivacyControl } from "./CardPrivacyControl";
 import {
   DragGhostLayer,
   RemoteCursorsLayer,
@@ -46,6 +45,7 @@ import {
   type WallInput,
 } from "./WallStrokeLayer";
 import { wallStrokesTouching } from "./wallStrokeHit";
+import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
 import { strokeOwnerOf } from "@/state/marker/strokeOwner";
 import { MemoSearchLayer } from "./MemoSearchLayer";
 import { TrashPanel } from "./TrashPanel";
@@ -105,6 +105,7 @@ export function canScrollInFixedCard(target: EventTarget | null, deltaY: number)
   return false;
 }
 const MARQUEE_THRESHOLD = 4; // px — 박스로 인식할 최소 드래그 거리
+const STROKE_CLICK_TOLERANCE_PX = 6; // 화면 px — 가는 획도 누를 수 있는 여유
 
 interface Marquee {
   startX: number;
@@ -508,6 +509,18 @@ export function Canvas() {
       }
       if (editingId) return;
       if (isTyping()) return;
+      // 고른 벽 획은 Delete·Backspace로 지운다. 함께 고른 카드도 같이 — ⌘Z 한 번에 둘 다 돌아온다.
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        useWorkspace.getState().selectedWallStrokeIds.length > 0
+      ) {
+        e.preventDefault();
+        const group = beginUndoGroup();
+        useWorkspace.getState().deleteSelectedWallStrokes();
+        if (selectedIds.length > 0) removeSelected();
+        endUndoGroup(group);
+        return;
+      }
       // FEAT-connectors: 선 선택 중엔 Delete로 삭제, Esc로 선택 해제 (AC-5).
       const selectedConnectionId = useWorkspace.getState().selectedConnectionId;
       if (selectedConnectionId) {
@@ -657,6 +670,38 @@ export function Canvas() {
     const wx = (e.clientX - rect.left - v.x) / v.scale;
     const wy = (e.clientY - rect.top - v.y) / v.scale;
     addCardAt("text", wx, wy);
+  };
+
+  /* ─ 빈 손으로 벽 획을 누르면 그 획 하나를 고른다 — 카드처럼(shift 등이면 더한다).
+   * 메모판 위 획도 판보다 먼저 잡는다. 다른 카드 위는 카드가 이긴다. ─ */
+  const onMouseDownCapture = (e: React.MouseEvent) => {
+    if (e.button !== 0 || spaceDown) return;
+    const ws = useWorkspace.getState();
+    if (ws.heldTool || ws.wallStrokes.length === 0) return;
+    const target = e.target as Element;
+    if (target !== e.currentTarget) {
+      const cardId = target.closest<HTMLElement>("[data-card-id]")?.dataset.cardId;
+      if (!cardId || ws.cards.find((c) => c.id === cardId)?.kind !== "frame") return;
+    }
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const v = ws.viewport;
+    const bx = (e.clientX - rect.left - v.x) / v.scale;
+    const by = (e.clientY - rect.top - v.y) / v.scale;
+    const tol = STROKE_CLICK_TOLERANCE_PX / v.scale;
+    const under = wallStrokesTouching(ws.wallStrokes, {
+      left: bx - tol,
+      top: by - tol,
+      right: bx + tol,
+      bottom: by + tol,
+    });
+    const top = under[under.length - 1];
+    if (!top) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    if (!additive) clearSelection();
+    ws.selectWallStrokes(additive ? [...ws.selectedWallStrokeIds, top] : [top]);
   };
 
   /* ─ 빈 캔버스 좌클릭 → rubber-band 박스 시작 (modifier 없으면 선택 치환, 있으면 합집합) ─ */
@@ -921,6 +966,7 @@ export function Canvas() {
       data-canvas-root="true"
       data-desktop-mode={desktopMode ? "true" : undefined}
       data-space-pan={spaceDown || undefined}
+      onMouseDownCapture={onMouseDownCapture}
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
@@ -972,7 +1018,6 @@ export function Canvas() {
         <RemoteCursorsLayer />
       </div>
 
-      {!desktopMode && <CardPrivacyControl />}
       {/* 040: 2장 이상 고르면 선택 묶음 위 정렬 막대. */}
       <AlignBar />
       {!desktopMode && isWallEmpty(cards, wallStrokeCount) && (

@@ -255,6 +255,96 @@ describe("빈 벽을 끌어 상자로 벽 획을 고른다 (T17)", () => {
   });
 });
 
+describe("빈 손으로 벽 획을 누르면 그 획을 고른다 (N5)", () => {
+  const click = (root: Element, x: number, y: number, mods = {}) => {
+    fireEvent.mouseDown(root, { button: 0, clientX: x, clientY: y, ...mods });
+    fireEvent.mouseUp(window, { clientX: x, clientY: y, ...mods });
+  };
+
+  it("획 위를 누르면 그 획 하나만 골라지고 카드 선택은 풀린다", async () => {
+    const { root } = await mountCanvas();
+    const { under, far } = seed();
+    act(() => useWorkspace.setState({ selectedIds: ["x"] }));
+    click(root, 260, 142);
+    expect(picked()).toEqual([under.id]);
+    expect(useWorkspace.getState().selectedIds).toEqual([]);
+    expect(selectionRect(root)).toBeTruthy();
+    click(root, 730, 520, { shiftKey: true });
+    expect(picked().sort()).toEqual([under.id, far.id].sort());
+  });
+
+  it("획에서 먼 빈 벽을 누르면 묶음이 풀린다", async () => {
+    const { root } = await mountCanvas();
+    const { under } = seed();
+    click(root, 260, 141);
+    expect(picked()).toEqual([under.id]);
+    click(root, 500, 300);
+    expect(picked()).toEqual([]);
+  });
+
+  it("메모판 위의 획도 판보다 먼저 골라진다", async () => {
+    const { root } = await mountCanvas();
+    const frameId = useWorkspace.getState().addFrameAt(150, 60);
+    act(() => useWorkspace.setState({ editingId: null, selectedIds: [] }));
+    const { under } = seed();
+    expect(under.frameId).toBe(frameId);
+    const frameEl = root.querySelector(`[data-card-id="${frameId}"]`)!;
+    fireEvent.mouseDown(frameEl, { button: 0, clientX: 260, clientY: 140 });
+    fireEvent.mouseUp(window, { clientX: 260, clientY: 140 });
+    expect(picked()).toEqual([under.id]);
+    expect(useWorkspace.getState().selectedIds).toEqual([]);
+  });
+
+  it("마카를 든 동안 누르기는 고르기가 아니다", async () => {
+    const { root } = await mountCanvas();
+    seed();
+    act(() => useWorkspace.getState().holdMarker("red"));
+    click(root, 260, 140);
+    expect(picked()).toEqual([]);
+  });
+});
+
+describe("고른 벽 획을 Backspace·Delete로 지운다", () => {
+  it("고른 획만 화면과 문서에서 지워지고 묶음이 풀린다. ⌘Z로 돌아온다", async () => {
+    const { root } = await mountCanvas();
+    const { title, under, far } = seed();
+    marquee(root, [150, 60], [360, 170]);
+    expect(picked()).toHaveLength(2);
+    await new Promise((r) => setTimeout(r, 600));
+    fireEvent.keyDown(window, { key: "Backspace" });
+    expect(strokes().map((s) => s.id)).toEqual([far.id]);
+    expect(picked()).toEqual([]);
+    const doc = getActiveBoardDoc()!.doc;
+    expect(readStrokes(doc).map((s) => s.id)).toEqual([far.id]);
+    fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true });
+    expect(strokes().map((s) => s.id).sort()).toEqual([title.id, under.id, far.id].sort());
+  });
+
+  it("함께 고른 카드도 같이 지워진다", async () => {
+    const { root } = await mountCanvas();
+    const { far } = seed();
+    const card = useWorkspace.getState().addCardAt("text", 900, 100);
+    act(() => useWorkspace.setState({ editingId: null }));
+    marquee(root, [650, 450], [800, 600]);
+    act(() => useWorkspace.setState({ selectedIds: [card] }));
+    fireEvent.keyDown(window, { key: "Backspace" });
+    expect(strokes().find((s) => s.id === far.id)).toBeUndefined();
+    expect(useWorkspace.getState().cards.find((c) => c.id === card)).toBeUndefined();
+  });
+
+  it("Delete도 같다. 마카를 든 동안은 지우지 않는다", async () => {
+    const { root } = await mountCanvas();
+    const { far } = seed();
+    marquee(root, [650, 450], [800, 600]);
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(strokes().find((s) => s.id === far.id)).toBeUndefined();
+    marquee(root, [150, 60], [360, 170]);
+    act(() => useWorkspace.getState().holdMarker("red"));
+    fireEvent.keyDown(window, { key: "Backspace" });
+    expect(strokes()).toHaveLength(2);
+  });
+});
+
 describe("고른 벽 획을 끌어 옮긴다 (T18)", () => {
   it("끄는 동안 미리보기로 따라오고, 놓으면 모든 점이 같은 dx·dy만큼 옮겨져 한 번 저장된다", async () => {
     const { root } = await mountCanvas();
@@ -298,6 +388,32 @@ describe("고른 벽 획을 끌어 옮긴다 (T18)", () => {
       moveTransformOf(world, title.id),
     ).toBeNull();
     expect(picked()).toHaveLength(2);
+  });
+
+  it("함께 고른 카드도 획 묶음을 끄는 만큼 같이 옮겨진다 (N4)", async () => {
+    const { root } = await mountCanvas();
+    const { title, under } = seed();
+    const card = useWorkspace.getState().addCardAt("text", 600, 100);
+    useWorkspace.setState({ editingId: null });
+    const x0 = useWorkspace.getState().cards.find((c) => c.id === card)!.x;
+    marquee(root, [150, 60], [360, 170]);
+    act(() => useWorkspace.setState({ selectedIds: [card] }));
+    const orig = title.points.map((p) => ({ ...p }));
+    const moveSpy = vi.spyOn(useWorkspace.getState(), "moveWallStrokes");
+    moveSpy.mockClear();
+    const rect = selectionRect(root)!;
+    pointer(rect, "pointerDown", { clientX: 260, clientY: 120 });
+    pointer(rect, "pointerMove", { clientX: 290, clientY: 140 });
+    pointer(rect, "pointerMove", { clientX: 320, clientY: 160 });
+    // 끄는 동안 카드도 따라온다.
+    expect(useWorkspace.getState().cards.find((c) => c.id === card)!.x).toBe(x0 + 60);
+    pointer(rect, "pointerUp", { clientX: 320, clientY: 160 });
+    expect(moveSpy).not.toHaveBeenCalled();
+    expect(strokes().find((s) => s.id === title.id)!.points).toEqual(orig.map((p) => ({ x: p.x + 60, y: p.y + 40 })));
+    expect(strokes().find((s) => s.id === under.id)!.points[0]).toEqual({ x: 250, y: 180 });
+    expect(useWorkspace.getState().cards.find((c) => c.id === card)!.x).toBe(x0 + 60);
+    const doc = getActiveBoardDoc()!.doc;
+    expect(readStrokes(doc).find((s) => s.id === title.id)!.points[0]).toEqual({ x: 260, y: 140 });
   });
 
   it("실경로: 놓은 자리가 Y.Doc에 남고 새로고침해도 옮긴 자리에 있다", async () => {

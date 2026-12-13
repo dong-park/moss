@@ -3,7 +3,7 @@ import type { ResizeDirection } from "./cardSizing";
 
 /**
  * 카드 둘레의 잡는 칸 좌표 — 크기 조절 칸(ResizeHandles)과 연결점 칸(ConnectionHandles)이
- * 같은 숫자를 쓴다. 연결점 칸은 크기 조절 칸 바깥에 둬서 두 칸이 겹치지 않는다(spec 020).
+ * 같은 숫자를 쓴다. 연결점 칸은 크기 조절 칸 안쪽에 둬서 두 칸이 겹치지 않는다(spec 020).
  * 단위는 월드 px(카드 좌표)다.
  */
 export const CORNER_HIT = 20;
@@ -11,14 +11,10 @@ export const EDGE_HIT_THICKNESS = 16;
 export const CORNER_OUTSET = CORNER_HIT / 2;
 export const EDGE_OUTSET = EDGE_HIT_THICKNESS / 2;
 
-/** 연결점 칸의 변 방향 폭. */
-export const DOT_HIT = 24;
-/** 변에서 연결점 칸 바깥 끝까지 거리. */
-export const DOT_REACH = 28;
-/** 변에서 연결점 동그라미 중심까지 거리. */
-export const DOT_CENTER = 16;
-/** 크기 조절 칸이 떠 있을 때 연결점 칸이 시작하는 거리. */
-export const RESIZE_OUTSET = Math.max(EDGE_OUTSET, CORNER_OUTSET);
+/** 연결점 칸 한 변의 길이(정사각). */
+export const DOT_HIT = 20;
+/** 변에서 카드 안쪽으로 연결점 동그라미 중심까지 거리. 크기 조절 칸(변에서 안쪽 EDGE_OUTSET)과 겹치지 않는다. */
+export const DOT_INSET = EDGE_OUTSET + DOT_HIT / 2;
 
 export interface Box {
   left: number;
@@ -65,24 +61,12 @@ export function resolveHitStyle(s: HitStyle, w: number, h: number): Box {
   return { left, top, width, height };
 }
 
-/**
- * 변 가운데 바깥 연결점 칸 — 카드 기준 상자. 카드에서 연결점으로 옮기는 길에 빈틈이 없도록
- * 카드 변(크기 조절 칸이 있으면 그 바깥 끝)에서 바로 시작한다.
- */
-export function dotHitBox(side: ConnectionSide, w: number, h: number, resizing = false): Box {
-  const inner = resizing ? RESIZE_OUTSET : 0;
-  const depth = DOT_REACH - inner;
+/** 변 가운데에서 카드 안쪽으로 DOT_INSET 들어온 연결점 칸 — 카드 기준 상자. */
+export function dotHitBox(side: ConnectionSide, w: number, h: number): Box {
   const half = DOT_HIT / 2;
-  switch (side) {
-    case "top":
-      return { left: w / 2 - half, top: -DOT_REACH, width: DOT_HIT, height: depth };
-    case "bottom":
-      return { left: w / 2 - half, top: h + inner, width: DOT_HIT, height: depth };
-    case "left":
-      return { left: -DOT_REACH, top: h / 2 - half, width: depth, height: DOT_HIT };
-    case "right":
-      return { left: w + inner, top: h / 2 - half, width: depth, height: DOT_HIT };
-  }
+  const cx = side === "left" ? DOT_INSET : side === "right" ? w - DOT_INSET : w / 2;
+  const cy = side === "top" ? DOT_INSET : side === "bottom" ? h - DOT_INSET : h / 2;
+  return { left: cx - half, top: cy - half, width: DOT_HIT, height: DOT_HIT };
 }
 
 /** 두 상자가 넓이를 갖고 겹치는가(변만 닿으면 겹침이 아니다). */

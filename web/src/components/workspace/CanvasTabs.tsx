@@ -9,6 +9,7 @@ import { useCanvasTabs } from "@/state/canvasTabs";
 import { useExportStore } from "@/state/exportStore";
 import type { Board } from "@/state/db/schema";
 import { BoardPicker } from "./BoardPicker";
+import { CanvasGlyph } from "@/components/finder/glyphs";
 import { isCommitEnter, useImeSafeBlur } from "./ime";
 
 /**
@@ -132,12 +133,22 @@ export function CanvasTabs({
   });
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div
+      data-canvas-tabs-panel={touch ? undefined : "true"}
+      className={touch ? "flex min-w-0 items-center gap-1" : "flex h-10 min-w-0 items-center gap-0.5 rounded-[14px] px-1"}
+      style={touch ? undefined : {
+        // 아래 독과 같은 반투명 유리.
+        background: "linear-gradient(rgba(255,255,255,0.86), rgba(255,255,255,0.7))",
+        backdropFilter: "blur(24px) saturate(180%)",
+        WebkitBackdropFilter: "blur(24px) saturate(180%)",
+        boxShadow: "inset 0 0 0 0.5px rgba(255,255,255,0.8), inset 0 1px 0 rgba(255,255,255,0.9), 0 0 0 0.5px rgba(0,0,0,0.12), 0 8px 24px rgba(20,30,60,0.12)",
+      }}
+    >
       <div
         ref={listRef}
         role="tablist"
         aria-label={t("workspace.canvasTabs.label")}
-        className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+        className={`flex min-w-0 items-center overflow-x-auto [scrollbar-width:none] ${touch ? "gap-1" : "gap-0.5"}`}
       >
         {visible.map((board) => {
           const active = board.id === currentBoardId;
@@ -150,12 +161,16 @@ export function CanvasTabs({
                   data-canvas-drop-board-id={board.id}
                   data-canvas-drop={canvasDropId === board.id ? "true" : undefined}
                   className={[
-                    touch ? "group flex h-11 max-w-44 shrink-0 bg-bg/90" : "group flex h-8 max-w-48 shrink-0",
+                    touch ? "group flex h-11 max-w-44 shrink-0 bg-bg/90" : "group flex h-7 max-w-48 shrink-0",
                     "items-center rounded-md border text-sm transition-colors",
                     "data-[canvas-drop=true]:border-accent-lime data-[canvas-drop=true]:bg-accent-lime/30 data-[canvas-drop=true]:ring-2 data-[canvas-drop=true]:ring-accent-lime/60",
-                    active
-                      ? "border-border bg-bg font-semibold text-text shadow-card"
-                      : "border-transparent text-text-muted hover:bg-panel hover:text-text",
+                    !touch
+                      ? active
+                        ? "border-transparent bg-white font-semibold text-text shadow-[0_0_0_0.5px_rgba(0,0,0,0.1),0_1px_3px_rgba(20,30,60,0.12)]"
+                        : "border-transparent text-text-muted hover:bg-black/[0.04] hover:text-text"
+                      : active
+                        ? "border-border bg-bg font-semibold text-text shadow-card"
+                        : "border-transparent text-text-muted hover:bg-panel hover:text-text",
                   ].join(" ")}
                 >
                   {editingId === board.id ? (
@@ -188,7 +203,7 @@ export function CanvasTabs({
                       title={label}
                       className="flex min-w-0 cursor-pointer items-center gap-1.5 py-1 pl-2.5 pr-1.5"
                     >
-                      <span aria-hidden className="text-xs">🖼</span>
+                      <CanvasGlyph small system={board.id === SYSTEM_BOARD_ID || board.isSystem} />
                       <span className="truncate">{label}</span>
                     </button>
                   )}
