@@ -56,6 +56,7 @@ import {
   isActiveBoard,
   docKeyForBoard,
   destroyBoardDocs,
+  scheduleInactiveClose,
 } from "./ydoc/activeDoc";
 import {
   putNote as putNoteDoc,
@@ -63,6 +64,7 @@ import {
   updateNoteFields,
   deleteNote as deleteNoteDoc,
   deleteConnection as deleteConnectionDoc,
+  putConnection as putConnectionDoc,
   putBoard as putBoardDoc,
   notesMap,
   connectionsMap,
@@ -1142,6 +1144,17 @@ interface WorkspaceState {
    * 그 서브 보드의 parentBoardId를 targetBoardId로 reparent한다.
    */
   moveCardToBoard: (cardId: string, targetBoardId: CurrentBoardId) => Promise<void>;
+  /**
+   * finder-folders N8: 카드(여러 장)를 다른 캔버스로 옮긴다 — 탭이나 Finder 안 캔버스에 떨굴 때.
+   * 도착 캔버스의 보이는 영역 가운데에 서로의 배치를 지켜 놓는다. 판을 옮기면 그 판 위 메모도
+   * 함께 간다. 함께 옮긴 카드끼리의 연결선은 같이 가고, 남는 카드와 이어진 선은 끊는다.
+   * 출발 캔버스의 지우기가 기록 1단계라 cmd+z 한 번에 되돌린다(도착 쪽도 함께 치운다).
+   * 옮겼으면 true.
+   */
+  moveCardsToCanvas: (cardIds: string[], targetBoardId: string) => Promise<boolean>;
+  /** finder-folders N8: 카드 드래그 중 커서 아래 탭·Finder 캔버스 id — 드롭 강조용. transient. */
+  dropTargetCanvasId: string | null;
+  setDropTargetCanvas: (id: string | null) => void;
   /** 함 카드 cascade 삭제를 5초간 되돌릴 스냅샷 (없으면 null). UI 토스트가 구독. */
   pendingSubcanvasUndo: PendingSubcanvasUndo | null;
   /** 스냅샷의 모든 row를 re-put하고 함 카드를 뷰에 되살린다. */
@@ -2096,6 +2109,115 @@ function reopenEditGroup(): void {
   syncEditGroup();
 }
 
+/* ─────────── finder-folders N8: 카드를 다른 캔버스로 ─────────── */
+
+/**
+ * 다른 캔버스로 옮긴 단계 meta. 출발 문서의 지우기는 기록 장치가 되돌리고, 도착 문서 쪽은
+ * 단계가 적용된 직후(applyUndoStep) 이 meta로 맞춘다 — 되돌리면 도착에서 지우고, 다시 실행하면
+ * 도착에 다시 쓴다. 기록 장치가 반대편 단계로 meta를 옮겨 싣는다(undo.ts stack-item-added).
+ */
+type CanvasMoveStep = {
+  toBoardId: string;
+  /** 도착 캔버스에 놓은 메모 — 새 좌표·판 소속. */
+  notes: SharedNote[];
+  /** 함께 간 연결선. */
+  connections: Connection[];
+};
+const CANVAS_MOVE_META = "moss-canvas-move";
+
+function readCanvasMoveStep(item: UndoStackItem): CanvasMoveStep | null {
+  return (item.meta.get(CANVAS_MOVE_META) as CanvasMoveStep | undefined) ?? null;
+}
+
+/**
+ * 다른 캔버스로 떠난 연결선 id. 다시 실행이 출발 문서에서 지운 선은 연결선 미러 반영이 미러 행을
+ * 지우려 한다 — 그 선은 도착 캔버스에 살아 있으므로 미러 행을 남긴다(미러에는 보드 칸이 없다).
+ */
+const connectionsMovedAway = new Set<string>();
+
+/**
+ * 도착 캔버스의 보이는 영역 가운데(world 좌표). 그 캔버스를 이번에 본 적 있으면 기억한 화면,
+ * 처음이면 열 때 카드에 맞추므로(fitToCards) 그 캔버스 메모들의 가운데, 빈 캔버스면 처음 화면이다.
+ */
+function canvasDropCenter(targetBoardId: string, targetDoc: Y.Doc): { x: number; y: number } {
+  const st = useWorkspace.getState();
+  const { sx, sy } = viewportCenterScreenPoint();
+  const saved = st.desktopMode ? { x: 0, y: 0, scale: 1 } : st.viewportByBoard[targetBoardId];
+  if (saved) return { x: (sx - saved.x) / saved.scale, y: (sy - saved.y) / saved.scale };
+  const others = readNotes(targetDoc);
+  if (others.length > 0) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of others) {
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + (n.width ?? 0));
+      maxY = Math.max(maxY, n.y + (n.height ?? 0));
+    }
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  }
+  return { x: sx, y: sy };
+}
+
+/** 이미 연 도착 문서에 쓴다. 비활성이면 탭 사이로 방송하고 짧은 TTL 뒤 닫는다. */
+function writeCanvasMoveTarget(boardId: string, doc: Y.Doc, write: (doc: Y.Doc) => void): void {
+  if (isActiveBoard(boardId)) {
+    write(doc);
+    return;
+  }
+  broadcastDocWrite(docKeyForBoard(boardId), doc, () => write(doc));
+  scheduleInactiveClose(boardId);
+}
+
+/**
+ * 단계가 적용된 직후 도착 캔버스를 맞춘다. 되돌리기: 도착 문서에서 그 메모와 선을 지운다(출발
+ * 문서에 다시 나타난 메모의 미러는 관찰자가 출발 보드로 쓴다). 다시 실행: 출발 문서에서 지우기
+ * 직전 값(pre)에 도착 좌표를 얹어 도착 문서와 미러에 다시 쓴다.
+ */
+function applyCanvasMoveStep(
+  step: CanvasMoveStep,
+  direction: UndoDirection,
+  pre: PreTransaction | null,
+): void {
+  if (direction === "undo") {
+    void writeToBoardDoc(step.toBoardId, (doc) => {
+      transactLocal(doc, () => {
+        for (const n of step.notes) notesMap(doc).delete(n.id);
+        for (const c of step.connections) connectionsMap(doc).delete(c.id);
+      }, UNTRACKED_ORIGIN);
+    }).catch(() => {
+      /* 도착 문서를 못 열었다 — 출발 쪽은 이미 되살아났다 */
+    });
+    return;
+  }
+  for (const c of step.connections) connectionsMovedAway.add(c.id);
+  const notes: SharedNote[] = step.notes.map((n) => {
+    const latest = pre?.notes?.get(n.id);
+    return latest
+      ? { ...latest, boardId: step.toBoardId, x: n.x, y: n.y, frameId: n.frameId }
+      : n;
+  });
+  const conns = step.connections.map((c) => pre?.connections.get(c.id) ?? c);
+  for (const n of notes) setSharedSnapshot(n.id, n);
+  void (async () => {
+    try {
+      await writeToBoardDoc(step.toBoardId, (doc) => {
+        for (const n of notes) putNoteDoc(doc, n, UNTRACKED_ORIGIN);
+        for (const c of conns) putConnectionDoc(doc, c, UNTRACKED_ORIGIN);
+      });
+      const storage = useStorage.getState();
+      await Promise.all(
+        notes.map((n) =>
+          storage.saveNote({ id: n.id, boardId: step.toBoardId, x: n.x, y: n.y, frameId: n.frameId }),
+        ),
+      );
+      if (conns.length > 0) await trackConnectionMirrorWrite(getDB().connections.bulkPut(conns).then(() => undefined));
+      notifyNoteChanges();
+    } catch {
+      /* 도착 문서를 못 열었다 */
+    }
+  })();
+}
+
 /* ─────────── cmd-z-undo n5: 되돌리기와 휴지통·미러 ───────────
  *
  * 메모는 보드, 휴지통, 기록 보관 가운데 한 곳에만 있다(스펙 「상태 모델」). 관찰자는 이 탭의
@@ -2190,6 +2312,15 @@ function applyUndoStep(item: Parameters<typeof readTrashStep>[0], direction: Und
   undoTouched = null;
   const doc = getActiveBoardDoc()?.doc;
   if (!doc) return;
+  // finder-folders N8: 다른 캔버스로 옮긴 단계 — 떠난 메모는 기록 보관이 아니고 도착 캔버스에 있다.
+  const canvasMove = readCanvasMoveStep(item);
+  const leftIds = new Set(canvasMove && direction === "redo" ? canvasMove.notes.map((n) => n.id) : []);
+  const leftConnIds = new Set(
+    canvasMove && direction === "redo" ? canvasMove.connections.map((c) => c.id) : [],
+  );
+  if (canvasMove) {
+    applyCanvasMoveStep(canvasMove, direction, touched && touched.doc === doc ? touched.pre : null);
+  }
   if (touched && touched.doc === doc) {
     const now = Date.now();
     const boardId = useWorkspace.getState().currentBoardId;
@@ -2208,6 +2339,7 @@ function applyUndoStep(item: Parameters<typeof readTrashStep>[0], direction: Und
     const put: Note[] = [];
     const archive: string[] = [];
     for (const [id, lastVisitedAt] of touched.vanished) {
+      if (leftIds.has(id)) continue;
       const entry = entries.find((e) => e.note.id === id);
       if (!entry || trashActionFor(entry, direction) !== "put") {
         archive.push(id);
@@ -2224,7 +2356,7 @@ function applyUndoStep(item: Parameters<typeof readTrashStep>[0], direction: Und
     }
     // W4-2: 이 적용이 문서에서 지운 연결선 전부를 판정한다. 살리기가 2단계로 갈려 카드 단계를
     // 먼저 되돌렸어도, 다음 적용이 지운 선은 끝 메모가 휴지통에 있어 연결선 휴지통에 들어간다.
-    const connections = vanishedConnections(doc, touched.pre);
+    const connections = vanishedConnections(doc, touched.pre).filter((c) => !leftConnIds.has(c.id));
     if (put.length > 0 || archive.length > 0 || connections.length > 0) {
       void enqueueTrashJob(async () => {
         await applyUndoTrash(doc, { put, archive, connections });
@@ -2441,7 +2573,12 @@ function bindActiveDocReflection(doc: Y.Doc, storageBoardId: string | null): voi
       for (const id of ids) {
         const conn = readConnection(doc, id);
         // 원격에서 사라진 연결선은 미러에서도 지운다 — 남으면 새로고침 후 부활한다.
-        if (conn) puts.push(conn);
+        if (conn) {
+          connectionsMovedAway.delete(id);
+          puts.push(conn);
+        }
+        // finder-folders N8: 다른 캔버스로 떠난 선은 그 캔버스에 살아 있다 — 미러 행을 남긴다.
+        else if (connectionsMovedAway.delete(id)) continue;
         else deletes.push(id);
       }
       // 2바퀴(W4-6): 휴지통이 이긴다 — 연결선 휴지통에 있는 선은 미러에 쓰지 않는다. 다른 탭이
@@ -3127,6 +3264,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   dockDrag: null,
   subcanvasCounts: {},
   dropTargetFunnelId: null,
+  dropTargetCanvasId: null,
   dropTargetCrumbId: null,
   dropTargetTrash: false,
   dropTargetFrameId: null,
@@ -5185,6 +5323,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   /* ─────────── FEAT-subcanvas ─────────── */
 
   setDropTargetFunnel: (id) => set({ dropTargetFunnelId: id }),
+  setDropTargetCanvas: (id) => {
+    if (get().dropTargetCanvasId !== id) set({ dropTargetCanvasId: id });
+  },
   setDropTargetCrumb: (id) => set({ dropTargetCrumbId: id }),
   setDropTargetTrash: (v) => set({ dropTargetTrash: v }),
   setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
@@ -5409,6 +5550,139 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       set({ boards });
       // finder-folders N5: 서버는 캔버스 밑 캔버스를 받지 않는다 — 부모 변경은 이 기기에만 남는다.
     }
+  },
+
+  moveCardsToCanvas: async (cardIds, targetBoardId) => {
+    const fromBoardId = get().currentBoardId;
+    if (!targetBoardId || targetBoardId === fromBoardId) return false;
+    if (!get().boards.some((b) => b.id === targetBoardId)) return false;
+    // 문서 쓰기는 await 뒤라 지금 문맥 origin을 잡아 둔다(cmd-z-undo n4).
+    const origin = currentWriteOrigin();
+    const cards = get().cards;
+    const byId = new Map(cards.map((c) => [c.id, c] as const));
+    // 함 카드(파일함)는 옮기지 않는다 — N9에서 사라지고, 캔버스 밑 캔버스를 만들 수 있다.
+    const picked = new Set(cardIds.filter((id) => byId.has(id) && byId.get(id)!.kind !== "board"));
+    for (const c of cards) {
+      if (c.frameId && picked.has(c.frameId) && c.kind !== "board") picked.add(c.id);
+    }
+    if (picked.size === 0) return false;
+    const ids = [...picked];
+
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    // moveCardToBoard와 같은 디바운스 경쟁 — 남은 미러 쓰기를 내보내고 진행 중 쓰기를 기다린다.
+    await Promise.all(ids.map((id) => flushCard(id)));
+    await persistSettled(ids);
+
+    const toHandle = getOrOpenBoardDoc(targetBoardId);
+    try {
+      await toHandle.whenLoaded;
+    } catch (err) {
+      discardBoardDocByKey(docKeyForBoard(targetBoardId));
+      throw err;
+    }
+    const fromDoc = getActiveBoardDoc()?.doc;
+    if (!fromDoc || get().currentBoardId !== fromBoardId || !isActiveBoard(fromBoardId)) {
+      if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
+      return false;
+    }
+
+    const sources: SharedNote[] = [];
+    for (const id of ids) {
+      const shared = readNote(fromDoc, id) ?? ((await getDB().notes.get(id)) as SharedNote | undefined);
+      if (shared) sources.push(shared);
+    }
+    if (sources.length === 0) {
+      if (!isActiveBoard(targetBoardId)) closeBoardDoc(targetBoardId);
+      return false;
+    }
+
+    // 도착 캔버스의 보이는 영역 가운데로 — 옮기는 묶음의 가운데를 거기에 맞춘다.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of sources) {
+      const c = byId.get(n.id);
+      const w = c?.width ?? n.width ?? 0;
+      const h = c?.height ?? n.height ?? 0;
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + w);
+      maxY = Math.max(maxY, n.y + h);
+    }
+    const center = canvasDropCenter(targetBoardId, toHandle.doc);
+    const dx = Math.round(center.x - (minX + maxX) / 2);
+    const dy = Math.round(center.y - (minY + maxY) / 2);
+    const now = Date.now();
+    const moved: SharedNote[] = sources.map((n) => ({
+      ...n,
+      boardId: targetBoardId,
+      x: n.x + dx,
+      y: n.y + dy,
+      // 함께 간 판에만 소속이 남는다. 다른 캔버스로 나가면 판 소속은 풀린다.
+      frameId: n.frameId && picked.has(n.frameId) ? n.frameId : undefined,
+      updatedAt: now,
+    }));
+    const allConns = readConnections(fromDoc);
+    const inner = allConns.filter((c) => picked.has(c.sourceNoteId) && picked.has(c.targetNoteId));
+    const innerIds = new Set(inner.map((c) => c.id));
+    const touching = allConns.filter((c) => picked.has(c.sourceNoteId) || picked.has(c.targetNoteId));
+    const severed = touching.filter((c) => !innerIds.has(c.id));
+
+    // 1) 도착 문서에 먼저 쓴다(n23 P1-8: 원본에서 먼저 지우면 실패 때 유실된다). 기록 밖이다.
+    writeCanvasMoveTarget(targetBoardId, toHandle.doc, (doc) => {
+      for (const n of moved) putNoteDoc(doc, n, UNTRACKED_ORIGIN);
+      for (const c of inner) putConnectionDoc(doc, c, UNTRACKED_ORIGIN);
+    });
+
+    // 2) 출발 문서에서 지운다 — 기록하는 쓰기 한 트랜잭션. 드래그 묶음 안이면 그 단계에 합쳐진다.
+    openUndoStep(origin);
+    const { item } = captureUndoStep(() =>
+      transactLocal(
+        fromDoc,
+        () => {
+          for (const n of sources) notesMap(fromDoc).delete(n.id);
+          for (const c of touching) connectionsMap(fromDoc).delete(c.id);
+        },
+        origin,
+      ),
+    );
+    if (item) {
+      const step: CanvasMoveStep = {
+        toBoardId: targetBoardId,
+        notes: moved,
+        connections: inner,
+      };
+      item.meta.set(CANVAS_MOVE_META, step);
+    }
+    for (const n of moved) {
+      forgetSharedSnapshot(n.id);
+      setSharedSnapshot(n.id, n);
+    }
+
+    const movedIds = new Set(sources.map((n) => n.id));
+    const touchingIds = new Set(touching.map((c) => c.id));
+    set((s) => ({
+      cards: s.cards.filter((c) => !movedIds.has(c.id)),
+      connections: s.connections.filter((c) => !touchingIds.has(c.id)),
+      selectedIds: s.selectedIds.filter((x) => !movedIds.has(x)),
+      selectedConnectionId:
+        s.selectedConnectionId && touchingIds.has(s.selectedConnectionId) ? null : s.selectedConnectionId,
+      editingId: s.editingId && movedIds.has(s.editingId) ? null : s.editingId,
+      expandedCardId: s.expandedCardId && movedIds.has(s.expandedCardId) ? null : s.expandedCardId,
+      dropTargetCanvasId: null,
+      dropTargetTrash: false,
+    }));
+
+    // 3) 미러 — 메모는 도착 보드로, 끊은 선은 지운다. 함께 간 선의 미러 행은 그대로다(보드 칸이 없다).
+    await Promise.all(
+      moved.map((n) =>
+        storage.saveNote({ id: n.id, boardId: targetBoardId, x: n.x, y: n.y, frameId: n.frameId, updatedAt: now }),
+      ),
+    );
+    if (severed.length > 0) {
+      await trackConnectionMirrorWrite(getDB().connections.bulkDelete(severed.map((c) => c.id)));
+    }
+    notifyNoteChanges();
+    return true;
   },
 
   undoSubcanvasRemove: async () => {
