@@ -217,4 +217,35 @@ describe("Finder 창", () => {
     await waitFor(() => expect(useWorkspace.getState().boards.some((b) => b.folderId === id)).toBe(true));
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
   });
+  it("창이 포커스를 쥐고 Delete 가 아래 캔버스로 새지 않는다", async () => {
+    await useWorkspace.getState().createFolder("여행");
+    useFinder.getState().openFinder();
+    renderFinder();
+    const win = screen.getByRole("dialog", { name: "Finder" });
+    expect(document.activeElement).toBe(win);
+    const spy = vi.fn();
+    window.addEventListener("keydown", spy);
+    fireEvent.mouseDown(items().getByRole("option", { name: "여행" }));
+    fireEvent.click(items().getByRole("option", { name: "여행" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Delete" });
+    window.removeEventListener("keydown", spy);
+    expect(spy).not.toHaveBeenCalled();
+    expect(await screen.findByText("폴더를 지울까요?")).toBeTruthy();
+  });
+
+  it("사이드바에서 다른 폴더의 캔버스를 고르면 그 폴더를 열어 이름을 바꿀 수 있다", async () => {
+    const id = await useWorkspace.getState().createFolder("일");
+    await useStorage.getState().saveBoard({ id: "c9", name: "기획안", isSystem: false, folderId: id });
+    useWorkspace.setState({ boards: await useStorage.getState().loadBoards() });
+    useFinder.getState().openFinder();
+    renderFinder();
+    fireEvent.click(within(document.querySelector(`[data-finder-tree-folder="${id}"]`) as HTMLElement).getByRole("button"));
+    fireEvent.click(document.querySelector('[data-finder-tree-board="c9"]')!);
+    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("일");
+    fireEvent.click(screen.getByLabelText("이름 바꾸기"));
+    const input = await screen.findByLabelText("name");
+    fireEvent.change(input, { target: { value: "기획안 2" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(useWorkspace.getState().boards.find((b) => b.id === "c9")?.name).toBe("기획안 2"));
+  });
 });

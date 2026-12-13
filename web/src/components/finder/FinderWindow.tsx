@@ -261,6 +261,16 @@ function FinderWindowBody() {
     }
   };
 
+  /** 사이드바 캔버스를 고르면 그 캔버스가 든 폴더를 오른쪽에 연다 — 이름 바꾸기 입력칸이 오른쪽 목록에 뜬다. */
+  const selectBoardFromTree = (b: FinderBoard) => {
+    const folderId = b.folderId ?? null;
+    const visibleThere =
+      folderId === null ? childrenOf(data, null).boards.some((x) => x.id === b.id) : folders.some((f) => f.id === folderId);
+    if (visibleThere && folderId !== location) go(folderId);
+    setRenaming(null);
+    setSelected({ kind: "board", id: b.id });
+  };
+
   const openItem = (item: FinderItem) => {
     if (item.kind === "folder") {
       go(item.id);
@@ -272,6 +282,10 @@ function FinderWindowBody() {
 
   /* ─ 창 끌기 ─ */
   const windowRef = useRef<HTMLDivElement>(null);
+  // 창이 키보드 포커스를 쥔다 — Delete·Esc 가 아래 캔버스(선택된 메모 지우기)로 새지 않게.
+  useEffect(() => {
+    windowRef.current?.focus({ preventScroll: true });
+  }, []);
   const startWindowDrag = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button, input")) return;
@@ -333,7 +347,7 @@ function FinderWindowBody() {
         aria-selected={sameItem(selected, { kind: "board", id: b.id })}
         data-finder-tree-board={b.id}
         {...dragProps({ kind: "board", id: b.id })}
-        onClick={() => setSelected({ kind: "board", id: b.id })}
+        onClick={() => selectBoardFromTree(b)}
         onDoubleClick={() => openItem({ kind: "board", id: b.id })}
         className="flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 text-[13px] text-white/85 hover:bg-white/5"
         style={{ paddingLeft: 8 + depth * 14 + 14 }}
@@ -403,6 +417,10 @@ function FinderWindowBody() {
       aria-label={t("finder.title")}
       data-finder-window
       data-canvas-control="finder"
+      tabIndex={-1}
+      onMouseDown={(e) => {
+        if (!(e.target as HTMLElement).closest("input")) windowRef.current?.focus({ preventScroll: true });
+      }}
       onKeyDown={onKeyDown}
       onWheel={(e) => e.stopPropagation()}
       // 놓을 수 없는 곳(공유받은 항목 → root 트리 등)은 dragover 를 받지 않는다 — 창 전체에서 막지 않는다.
@@ -410,7 +428,7 @@ function FinderWindowBody() {
         setDragItem(null);
         setDropTarget(null);
       }}
-      className="fixed z-[41] flex select-none flex-col overflow-hidden rounded-xl border border-black/60 bg-[#1e1e1f]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+      className="fixed z-[41] flex select-none outline-none flex-col overflow-hidden rounded-xl border border-black/60 bg-[#1e1e1f]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.45)] backdrop-blur-xl"
       style={{ ...style, width: WINDOW_W, height: WINDOW_H, maxWidth: "calc(100vw - 16px)" }}
     >
       <div className="flex min-h-0 flex-1">
