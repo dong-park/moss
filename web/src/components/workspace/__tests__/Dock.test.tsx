@@ -199,7 +199,11 @@ describe("AC-1: 독 버튼 (펜·시그널스 임시 숨김 + 휴지통)", () =>
       "폴더",
       "휴지통",
     ]);
-    expect(toolbar.querySelectorAll(":scope > [aria-hidden]")).toHaveLength(0);
+    // 만드는 도구와 폴더·휴지통 사이에만 구분선이 하나 있다.
+    const separators = toolbar.querySelectorAll(":scope > [aria-hidden]");
+    expect(separators).toHaveLength(1);
+    expect(separators[0].hasAttribute("data-dock-separator")).toBe(true);
+    expect(separators[0].nextElementSibling?.getAttribute("aria-label")).toBe("폴더");
   });
 
   it("FEAT-trash: 휴지통 버튼을 누르면 패널 열림 상태가 된다", () => {

@@ -7,7 +7,7 @@ import { useTouchControls } from "./useTouchControls";
 import { useMobileCanvas, linkUrl } from "./mobileCanvas";
 import { MobileCardControls } from "./MobileCardControls";
 import styles from "./canvasControls.module.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   motion,
   useMotionValue,
@@ -463,8 +463,10 @@ export function Dock({
       <MarkerTray />
 
       {DOCK_ITEMS.filter((item) => item.draggable && (!compact || ["text", "todo", "photo"].includes(item.toolId))).map((item) => (
+        <Fragment key={item.toolId}>
+        {/* 만드는 도구와 성격이 다른 폴더·휴지통을 macOS 독처럼 구분선으로 나눈다. */}
+        {item.toolId === "board" && <div data-dock-separator className="mx-1.5 h-10 w-px shrink-0 self-center bg-black/15" aria-hidden />}
         <DockButton
-          key={item.toolId}
           item={item}
           label={LABELS[item.labelKey]}
           mouseX={mouseX}
@@ -486,6 +488,7 @@ export function Dock({
           onDrop={(toolId, x, y) => tryDrop(toolId, x, y)}
           onClick={() => createAtCenter(item.toolId)}
         />
+        </Fragment>
       ))}
 
       {compact && (
