@@ -319,8 +319,8 @@ async function runSyncMyBoards(): Promise<void> {
   if (folderList) await dropGoneRemoteFolders(folderList, session.user.id, serverIds);
   for (const id of pending) if (!serverIds.has(id)) forgetPendingMove(session.user.id, id); // 서버에 없으면 알릴 것도 없다.
   for (const move of retryMoves) await syncMovedBoard(move.id, move.from, move.to);
-  for (const r of folderRenames) await pushFolderName(session, r.id, r.name, r.parentId);
-  for (const r of renames) await pushBoardName(session, r.id, r.name, r.folderId);
+  for (const r of folderRenames) await pushFolderName(session, r.id, r.parentId);
+  for (const r of renames) await pushBoardName(session, r.id, r.folderId);
 
   const fresh = await storage.loadBoards();
   useWorkspace.setState({ boards: fresh, folders: await storage.loadFolders() });
@@ -416,28 +416,55 @@ export function mergeSharedName(
   return local.name === local.serverName ? "adopt" : "push";
 }
 
+/** moss/130: 서버에 올린 이름을 이 기기의 기준(serverName)으로 적는다. 행이 사라졌으면 두고 간다. */
+async function recordBoardServerName(boardId: string, name: string): Promise<void> {
+  if (await getDB().boards.get(boardId)) await useStorage.getState().saveBoard({ id: boardId, serverName: name });
+}
+
+/**
+ * moss/130: 같은 항목의 이름 올리기를 한 줄로 세운다. 연달아 바꿔도 앞 요청이 끝난 뒤 다음을 보내고,
+ * 보낼 때 지금 이름을 다시 읽는다 — 서버에 옛 이름이 나중에 닿아 남지 않는다.
+ */
+const namePushes = new Map<string, Promise<void>>();
+
+function queueNamePush(key: string, run: () => Promise<void>): Promise<void> {
+  const next = (namePushes.get(key) ?? Promise.resolve()).then(run, run);
+  namePushes.set(key, next);
+  void next.finally(() => {
+    if (namePushes.get(key) === next) namePushes.delete(key);
+  });
+  return next;
+}
+
 /** moss/130: 캔버스 이름을 서버에 올린다. 서버는 같은 자리로 다시 공유하면 이름만 바꾼다. 실패는 삼킨다. */
-async function pushBoardName(session: AuthSession, boardId: string, name: string, folderId?: string): Promise<void> {
-  try {
-    const res = await deps.api.share(boardId, name, session.accessToken, folderId);
-    const now = await getDB().boards.get(boardId);
-    // 올리는 동안 또 바꿨으면 serverName 만 적는다 — 다음 동기화가 새 이름을 올린다.
-    if (now) await useStorage.getState().saveBoard({ id: boardId, serverName: res.name });
-  } catch {
-    // 403·오프라인 — serverName 이 그대로라 다음 syncMyBoards가 다시 올린다.
-  }
+function pushBoardName(session: AuthSession, boardId: string, folderId?: string): Promise<void> {
+  return queueNamePush(`board:${boardId}`, async () => {
+    const board = await getDB().boards.get(boardId);
+    if (!board || board.name === board.serverName) return;
+    try {
+      const res = await deps.api.share(boardId, board.name, session.accessToken, folderId);
+      // 올리는 동안 또 바꿨으면 serverName 만 적는다 — 줄에 선 다음 올리기가 새 이름을 올린다.
+      await recordBoardServerName(boardId, res.name);
+    } catch {
+      // 403·오프라인 — serverName 이 그대로라 다음 syncMyBoards가 다시 올린다.
+    }
+  });
 }
 
 /** moss/130: 폴더 이름을 서버에 올린다. 공유 폴더 안 폴더는 그 부모 id 와 함께 보낸다. 실패는 삼킨다. */
-async function pushFolderName(session: AuthSession, folderId: string, name: string, parentId?: string): Promise<void> {
-  try {
-    const res = await deps.folderApi.shareFolder(folderId, name, session.accessToken, parentId);
+function pushFolderName(session: AuthSession, folderId: string, parentId?: string): Promise<void> {
+  return queueNamePush(`folder:${folderId}`, async () => {
     const db = getDB();
-    const now = await db.folders.get(folderId);
-    if (now) await db.folders.put({ ...now, serverName: res.name });
-  } catch {
-    // 403·오프라인 — 다음 syncMyBoards가 다시 올린다.
-  }
+    const folder = await db.folders.get(folderId);
+    if (!folder || folder.name === folder.serverName) return;
+    try {
+      const res = await deps.folderApi.shareFolder(folderId, folder.name, session.accessToken, parentId);
+      const now = await db.folders.get(folderId);
+      if (now) await db.folders.put({ ...now, serverName: res.name });
+    } catch {
+      // 403·오프라인 — 다음 syncMyBoards가 다시 올린다.
+    }
+  });
 }
 
 /**
@@ -457,7 +484,7 @@ export async function syncRenamedBoard(boardId: string): Promise<void> {
   const board = await db.boards.get(boardId);
   if (!board) return;
   const folderId = board.folderId && sharedFolderOf(await db.folders.toArray(), board.folderId) ? board.folderId : undefined;
-  await pushBoardName(session, boardId, board.name, folderId);
+  await pushBoardName(session, boardId, folderId);
 }
 
 /**
@@ -476,7 +503,7 @@ export async function syncRenamedFolder(folderId: string): Promise<void> {
     return;
   }
   const parentId = folder.share.top ? undefined : (folder.parentFolderId ?? undefined);
-  await pushFolderName(session, folderId, folder.name, parentId);
+  await pushFolderName(session, folderId, parentId);
 }
 
 /**
@@ -543,7 +570,7 @@ async function shareFolderTrees(
       if (!f.parentFolderId) break;
       try {
         const res = await deps.folderApi.shareFolder(f.id, f.name, session.accessToken, f.parentFolderId);
-        const next = { ...f, share: folderShareOf(res, session.user.id) };
+        const next = { ...f, share: folderShareOf(res, session.user.id), serverName: res.name };
         byId.set(f.id, next);
         await db.folders.put(next);
       } catch {
@@ -566,6 +593,7 @@ async function shareFolderTrees(
     const wasShared = useShare.getState().byBoard[board.id]?.status === "shared";
     try {
       const summary = await deps.api.share(board.id, board.name, session.accessToken, folderId);
+      await recordBoardServerName(board.id, summary.name);
       useShare.getState().restoreShared(board.id, summary.role);
       if (!wasShared) uploaded.push(board.id);
     } catch (err) {
@@ -604,7 +632,7 @@ export async function shareFolder(folderId: string): Promise<FolderSummary> {
   const inside = sharedFolderOf(folders, folder.parentFolderId);
   if (inside) throw new Error("이미 공유 중인 폴더 안에 있어요");
   const res = await deps.folderApi.shareFolder(folder.id, folder.name, session.accessToken);
-  await db.folders.put({ ...folder, share: folderShareOf(res, session.user.id) });
+  await db.folders.put({ ...folder, share: folderShareOf(res, session.user.id), serverName: res.name });
   await shareFolderTrees(session);
   useWorkspace.setState({
     folders: await storage.loadFolders(),
@@ -632,7 +660,7 @@ async function ensureFolderChain(session: AuthSession, folderId: string): Promis
     if (!f.parentFolderId) return false;
     try {
       const res = await deps.folderApi.shareFolder(f.id, f.name, session.accessToken, f.parentFolderId);
-      await db.folders.put({ ...f, share: folderShareOf(res, session.user.id) });
+      await db.folders.put({ ...f, share: folderShareOf(res, session.user.id), serverName: res.name });
     } catch {
       return false;
     }
@@ -970,6 +998,7 @@ export async function syncMovedBoard(
     try {
       const summary = await deps.api.share(boardId, board.name, session.accessToken, newFolderId);
       forgetPendingMove(userId, boardId);
+      await recordBoardServerName(boardId, summary.name);
       useShare.getState().restoreShared(boardId, summary.role);
       if (!wasShared || !fromShared) {
         deps.uploadDoc(boardId, session.accessToken).catch(() => {
@@ -1030,7 +1059,7 @@ export async function syncMovedFolder(
     if (!(await ensureFolderChain(session, newParentId))) return;
     try {
       const res = await deps.folderApi.shareFolder(folder.id, folder.name, session.accessToken, newParentId);
-      await db.folders.put({ ...folder, share: folderShareOf(res, session.user.id) });
+      await db.folders.put({ ...folder, share: folderShareOf(res, session.user.id), serverName: res.name });
     } catch {
       return; // 403·오프라인 — 다음 syncMyBoards가 다시 시도한다.
     }
