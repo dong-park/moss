@@ -6,6 +6,7 @@ import { useT } from "@/i18n/Provider";
 import { CollapseIcon, ExpandIcon } from "@/components/icons";
 import { zoomBottom } from "@/design/canvasControls";
 import { useCompactControls } from "./useCompactControls";
+import { mobileBarCard, mobileBarHidden } from "./mobileCanvas";
 import styles from "./canvasControls.module.css";
 
 /** 좌하단 구석 감지 크기(px, 화면 기준). 이 안에 포인터가 오면 단추가 보인다. */
@@ -23,7 +24,8 @@ export function SimpleModeToggle() {
   const simpleMode = useWorkspace((s) => s.simpleMode);
   const toggleSimpleMode = useWorkspace((s) => s.toggleSimpleMode);
   const compact = useCompactControls();
-  const selected = useWorkspace((s) => s.selectedIds.length > 0);
+  // 조작 바(MobileCardActions)가 뜨는 조건과 같다.
+  const barShown = useWorkspace((s) => !!mobileBarCard(s) && !mobileBarHidden(s));
   const [inCorner, setInCorner] = useState(false);
   const [focused, setFocused] = useState(false);
   // 포인터로 눌렀는지 — 키보드(Enter·Space)로는 pointerdown이 오지 않는다.
@@ -41,8 +43,8 @@ export function SimpleModeToggle() {
 
   const visible = inCorner || focused;
   // moss/190: 좁은 폭에서 카드를 고르면 아래 조작 바가 왼쪽 아래까지 넓어져 겹친다.
-  // 확대 바처럼 고른 동안은 비킨다 — 빈 곳을 눌러 고르기를 풀면 돌아온다.
-  if (compact && selected) return null;
+  // 확대 바처럼 바가 떠 있는 동안만 비킨다 — 빈 곳을 눌러 고르기를 풀면 돌아온다.
+  if (compact && barShown) return null;
   const label = simpleMode
     ? t("workspace.simpleMode.off")
     : t("workspace.simpleMode.on");

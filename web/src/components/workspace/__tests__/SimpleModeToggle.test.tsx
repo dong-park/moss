@@ -10,6 +10,10 @@ import { useWorkspace } from "@/state/workspace";
  * 숨은 동안에는 클릭이 통과해야 보드 조작을 막지 않는다(AC-9).
  */
 
+function card(id: string) {
+  return { id, kind: "text", x: 0, y: 0, w: 200, h: 200, content: "메모" } as never;
+}
+
 function view() {
   return render(
     <I18nProvider locale="ko">
@@ -31,7 +35,7 @@ function pointerAt(x: number, y: number) {
 const desktopWidth = window.innerWidth;
 
 beforeEach(() => {
-  useWorkspace.setState({ simpleMode: false, selectedIds: [] });
+  useWorkspace.setState({ simpleMode: false, selectedIds: [], cards: [], expandedCardId: null, editingId: null, penMode: false });
 });
 
 afterEach(() => {
@@ -108,15 +112,28 @@ describe("간편모드 단추", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
     const { container } = view();
     expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
-    act(() => useWorkspace.setState({ selectedIds: ["c1"] }));
+    act(() => useWorkspace.setState({ cards: [card("c1")], selectedIds: ["c1"] }));
     expect(container.querySelector("[data-simple-toggle]")).toBeNull();
     act(() => useWorkspace.setState({ selectedIds: [] }));
     expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
   });
 
+  // 리뷰 주의: 숨기는 조건은 바가 뜨는 조건(딱 한 장, 펼침·편집·펜 아님)과 같아야 한다.
+  it.each([
+    ["여럿 고름", { cards: [card("c1"), card("c2")], selectedIds: ["c1", "c2"] }],
+    ["펼쳐 편집 중", { cards: [card("c1")], selectedIds: ["c1"], expandedCardId: "c1" }],
+    ["제자리 편집 중", { cards: [card("c1")], selectedIds: ["c1"], editingId: "c1" }],
+    ["펜 모드", { cards: [card("c1")], selectedIds: ["c1"], penMode: true }],
+  ])("좁은 폭이라도 조작 바가 없을 때(%s)는 남는다", (_name, state) => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    const { container } = view();
+    act(() => useWorkspace.setState(state as never));
+    expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
+  });
+
   it("넓은 폭에서는 카드를 골라도 남는다", () => {
     const { container } = view();
-    act(() => useWorkspace.setState({ selectedIds: ["c1"] }));
+    act(() => useWorkspace.setState({ cards: [card("c1")], selectedIds: ["c1"] }));
     expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
   });
 });

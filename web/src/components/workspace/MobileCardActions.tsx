@@ -3,7 +3,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useWorkspace } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
-import { linkUrl, useMobileCanvas } from "./mobileCanvas";
+import { linkUrl, mobileBarCard, mobileBarHidden, useMobileCanvas } from "./mobileCanvas";
 import { useCompactControls } from "./useCompactControls";
 import { touchCardDrags, type TouchDrag } from "./touchCanvas";
 import { MobileCardControls } from "./MobileCardControls";
@@ -12,9 +12,9 @@ import { MobileCardControls } from "./MobileCardControls";
 export function MobileCardActions({ canvasRef }: { canvasRef: RefObject<HTMLDivElement | null> }) {
   const compact = useCompactControls();
   const t = useT();
-  const card = useWorkspace((s) => s.selectedIds.length === 1 ? s.cards.find((c) => c.id === s.selectedIds[0]) : undefined);
+  const card = useWorkspace(mobileBarCard);
   const busy = useMobileCanvas((s) => s.operation.kind !== "idle");
-  const hidden = useWorkspace((s) => !!s.expandedCardId || !!s.editingId || s.penMode);
+  const hidden = useWorkspace(mobileBarHidden);
   const drag = useRef<TouchDrag | undefined>(undefined);
   const pointerId = useRef<number | null>(null);
   useEffect(() => () => { drag.current?.cancel(); drag.current = undefined; pointerId.current = null; }, [card?.id, hidden, compact]);
