@@ -8,6 +8,7 @@ import { AuthRequestError, useAuth } from "@/state/auth";
 import { configureAuth, resetAuthDeps } from "@/state/auth/store";
 import type { AuthSession, BoardSummary } from "@/state/auth/types";
 import { getDB, resetDB, type Board } from "@/state/db/schema";
+import type { FolderApi } from "@/state/share";
 import {
   canCreateBoard,
   clearServerDeletes,
@@ -18,7 +19,6 @@ import {
   registerBoards,
   registerNewBoards,
   resetMembershipDeps,
-  shareSubBoards,
   syncMyBoards,
   unshareRemovedSubBoards,
 } from "@/state/membership";
@@ -81,9 +81,29 @@ let notified: string[];
 let uploadDoc: Mock<(boardId: string, accessToken: string) => Promise<void>>;
 let originalStorage: PropertyDescriptor | undefined;
 
+/** 공유 폴더 "shared" 하나를 서버가 알려 준다 — 그 안 캔버스는 동기화가 올린다. */
+const folderApi: FolderApi = {
+  myFolders: async () => [{ id: "shared", name: "공유", role: "owner", ownerName: "동환", parentId: null }],
+  shareFolder: async (id, name) => ({ id, name, role: "owner", ownerName: "동환", parentId: null }),
+  unshareFolder: async () => undefined,
+  reissueFolderInvite: async () => "ftok",
+};
+
+async function seedSharedFolder(): Promise<void> {
+  const now = Date.now();
+  await getDB().folders.put({
+    id: "shared",
+    name: "공유",
+    parentFolderId: null,
+    share: { role: "owner", ownerName: "동환", userId: "me", top: true },
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
 function install(api: ShareApi) {
   configureShare({ api, onBoardShared: vi.fn() });
-  configureMembership({ api, uploadDoc, notify: (m) => notified.push(m) });
+  configureMembership({ api, folderApi, uploadDoc, notify: (m) => notified.push(m) });
 }
 
 beforeEach(async () => {
@@ -312,11 +332,11 @@ describe("저장 상한(413)은 조용히 묻히지 않는다", () => {
       throw new AuthRequestError("보드 용량(500MB)을 넘었어요", 413, "too_large");
     });
     install(fakeApi({ share }));
-    await getDB().boards.bulkPut([makeBoard("parent"), makeBoard("box1", { parentBoardId: "parent" })]);
-    useShare.getState().restoreShared("parent", "owner");
+    await seedSharedFolder();
+    await getDB().boards.bulkPut([makeBoard("box1", { folderId: "shared" })]);
 
-    await shareSubBoards();
-    await shareSubBoards(); // 다음 동기화
+    await syncMyBoards();
+    await syncMyBoards(); // 다음 동기화
 
     expect(share).toHaveBeenCalledTimes(1);
     expect(notified).toEqual(["보드 용량(500MB)을 넘었어요. 서버에 올리지 못한 보드는 이 기기에만 있어요."]);
@@ -357,19 +377,18 @@ describe("저장 상한(413)은 조용히 묻히지 않는다", () => {
     expect(notified).toHaveLength(1);
   });
 
-  it("공유 보드 안 파일함이 413을 받으면 안내하고 그 파일함은 이 기기에만 둔다", async () => {
+  it("공유 폴더 안 캔버스가 413을 받으면 안내하고 그 캔버스는 이 기기에만 둔다", async () => {
     const share = vi.fn<ShareApi["share"]>(async () => {
       throw new AuthRequestError("보드는 100개까지 저장할 수 있어요", 413, "quota_exceeded");
     });
     install(fakeApi({ share }));
+    await seedSharedFolder();
     await getDB().boards.bulkPut([
-      makeBoard("parent"),
-      makeBoard("box1", { parentBoardId: "parent" }),
-      makeBoard("box2", { parentBoardId: "parent" }),
+      makeBoard("box1", { folderId: "shared" }),
+      makeBoard("box2", { folderId: "shared" }),
     ]);
-    useShare.getState().restoreShared("parent", "owner");
 
-    await shareSubBoards();
+    await syncMyBoards();
 
     expect(share).toHaveBeenCalledTimes(1); // 상한에 닿으면 나머지는 시도하지 않는다
     expect(notified).toEqual([LOCAL_ONLY_BOARDS]);
@@ -723,7 +742,7 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
       fakeApi({
         unshare,
         myBoards: vi.fn(async () =>
-          [...onServer].map((id) => (id === "child" ? { ...summary(id), parentId: "parent" } : summary(id))),
+          [...onServer].map((id) => (id === "child" ? { ...summary(id), folderId: "f-parent" } : summary(id))),
         ),
       }),
     );

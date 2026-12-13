@@ -14,10 +14,11 @@
 import { t } from "@/i18n";
 import { AuthRequestError, useAuth } from "./auth";
 import { uploadBoardDoc } from "./collab";
-import type { BoardSummary } from "./auth/types";
-import { getDB, type Board, type ServerDeleteMark } from "./db/schema";
+import type { AuthSession, BoardSummary, FolderSummary } from "./auth/types";
+import { getDB, type Board, type Folder, type FolderShare, type ServerDeleteMark } from "./db/schema";
+import { folderSubtreeIds, sharedFolderOf, unsharedChainUnder } from "./folders";
 import { useToasts } from "./notifications";
-import { realShareApi, type ShareApi } from "./share/api";
+import { realFolderApi, realShareApi, type FolderApi, type ShareApi } from "./share/api";
 import { askMemberDelete } from "./share/memberDeleteConfirm";
 import { reconcileDeviceShared, useShare } from "./share/store";
 import { useStorage } from "./storage";
@@ -36,6 +37,8 @@ import { UNTRACKED_ORIGIN } from "./ydoc/origin";
 
 export interface MembershipDeps {
   api: ShareApi;
+  /** finder-folders N5: 공유 폴더 API. */
+  folderApi: FolderApi;
   /** y-indexeddb 문서 삭제. 테스트는 디스크를 건드리지 않게 대체한다. */
   deleteDoc: (boardId: string) => Promise<void>;
   /**
@@ -53,6 +56,7 @@ export interface MembershipDeps {
 
 const defaultDeps: MembershipDeps = {
   api: realShareApi,
+  folderApi: realFolderApi,
   deleteDoc: (boardId) => deleteBoardDoc(boardId),
   uploadDoc: (boardId, accessToken) => uploadBoardDoc(boardId, accessToken),
   notify: (message) => {
@@ -72,6 +76,7 @@ export function resetMembershipDeps(): void {
   notified.clear();
   tooLargeBoards.clear();
   removing.clear();
+  syncing = null;
 }
 
 /** 같은 보드의 해제 알림을 한 번만 띄운다 (AC-13 "한 번"). */
@@ -230,11 +235,26 @@ export async function leaveBoard(boardId: string): Promise<void> {
   await removeBoardFromList(boardId);
 }
 
+/** 지금 도는 syncMyBoards. 앱 시작과 Finder 열기가 겹치면 하나만 돈다. */
+let syncing: Promise<void> | null = null;
+
 /**
- * `GET /me/boards`로 이 계정의 공유 보드를 이 기기에 연다 (D13·AC-17).
- * 로그인 안 한 기기는 네트워크 0건(AC-1), 서버에서 사라진 공유 보드는 정리한다.
+ * `GET /me/folders`·`GET /me/boards`로 이 계정의 공유 폴더와 공유 보드를 이 기기에 연다 (D13·AC-17).
+ * 로그인 안 한 기기는 네트워크 0건(AC-1), 서버에서 사라진 공유 폴더·보드는 정리한다.
+ *
+ * finder-folders N5: 앱을 열 때(CollabSession)와 Finder 를 열 때(N6) 부른다 — 다른 멤버가 공유 폴더를
+ * 정리한 결과는 실시간이 아니라 이때 받는다. 이미 돌고 있으면 그 실행을 기다린다.
  */
-export async function syncMyBoards(): Promise<void> {
+export function syncMyBoards(): Promise<void> {
+  if (!syncing) {
+    syncing = runSyncMyBoards().finally(() => {
+      syncing = null;
+    });
+  }
+  return syncing;
+}
+
+async function runSyncMyBoards(): Promise<void> {
   let session;
   try {
     session = await useAuth.getState().ensureSession();
@@ -247,14 +267,22 @@ export async function syncMyBoards(): Promise<void> {
   reconcileDeviceShared(session.user.id);
 
   let summaries: BoardSummary[];
+  let folderList: FolderSummary[] | null;
   try {
     summaries = await deps.api.myBoards(session.accessToken);
   } catch {
     return; // 오프라인·5xx — 다음 기회에 다시 시도한다.
   }
+  try {
+    folderList = await deps.folderApi.myFolders(session.accessToken);
+  } catch {
+    folderList = null; // 폴더 목록을 못 받으면 폴더는 건드리지 않는다 — 지울 근거가 없다.
+  }
 
   const storage = useStorage.getState();
   if (!storage.initialized) await storage.init();
+  // 폴더가 먼저다 — 공유 폴더 안 캔버스가 들어갈 자리가 있어야 한다.
+  if (folderList) await applyServerFolders(folderList, session.user.id);
   const localBoards = await storage.loadBoards();
   const localIds = new Set(localBoards.map((b) => b.id));
   const serverIds = new Set(summaries.map((s) => s.id));
@@ -266,6 +294,12 @@ export async function syncMyBoards(): Promise<void> {
     if (hidden.has(summary.id)) continue;
     if (!localIds.has(summary.id)) {
       await saveRemoteBoard(summary);
+    } else if (summary.folderId) {
+      // 다른 멤버가 공유 폴더 안에서 옮겼으면 따라간다. 서버의 null 은 "따로 공유"라 내 폴더 자리를 지우지 않는다.
+      const local = localBoards.find((b) => b.id === summary.id);
+      if ((local?.folderId ?? null) !== summary.folderId) {
+        await storage.saveBoard({ id: summary.id, folderId: summary.folderId });
+      }
     }
     useShare.getState().restoreShared(summary.id, summary.role);
   }
@@ -286,83 +320,227 @@ export async function syncMyBoards(): Promise<void> {
     }
   }
 
+  if (folderList) await dropGoneRemoteFolders(folderList, session.user.id, serverIds);
+
   const fresh = await storage.loadBoards();
-  useWorkspace.setState({ boards: fresh });
-  await shareSubBoards();
+  useWorkspace.setState({ boards: fresh, folders: await storage.loadFolders() });
+  await shareFolderTrees(session, new Map(summaries.map((s) => [s.id, s.folderId ?? null])));
   await registerNewBoards();
 }
 
-/** 원격 사본 행을 만든다. 공유 루트는 홈 아래 입구 카드를, 파일함은 부모 아래에 둔다. */
+/**
+ * finder-folders N5: `/me/folders` 를 로컬 폴더 목록에 맞춘다. 이 기기에 없는 폴더는 원격 사본
+ * (`remote`)으로 만든다. 있는 폴더는 공유 정보를 새로 쓰고, 공유 폴더 안 폴더면 서버의 부모를 따른다.
+ * 공유 꼭대기는 서버가 내 트리의 자리를 모르니 로컬 부모를 그대로 둔다.
+ */
+async function applyServerFolders(list: FolderSummary[], userId: string): Promise<void> {
+  const db = getDB();
+  const local = new Map((await db.folders.toArray()).map((f) => [f.id, f]));
+  const now = Date.now();
+  const rows: Folder[] = [];
+  for (const f of list) {
+    const share: FolderShare = {
+      role: f.role,
+      ownerName: f.ownerName,
+      userId,
+      top: !f.parentId,
+    };
+    const prev = local.get(f.id);
+    if (!prev) {
+      rows.push({
+        id: f.id,
+        name: f.name,
+        parentFolderId: f.parentId ?? null,
+        remote: true,
+        share,
+        createdAt: now,
+        updatedAt: now,
+      });
+      continue;
+    }
+    const next: Folder = { ...prev, share };
+    if (f.parentId) next.parentFolderId = f.parentId;
+    if (prev.remote) next.name = f.name;
+    rows.push(next);
+  }
+  if (rows.length > 0) await db.folders.bulkPut(rows);
+}
+
+/**
+ * finder-folders N5: 이 계정의 서버 목록에서 사라진 공유 폴더를 정리한다. 원격 사본 폴더는 지우고,
+ * 그 안에 남은 원격 사본 캔버스도 지운다. 내 기기 원본 폴더는 남기고 공유 정보만 뗀다.
+ * 다른 계정이 받은 폴더는 건드리지 않는다.
+ */
+async function dropGoneRemoteFolders(
+  list: FolderSummary[],
+  userId: string,
+  serverBoardIds: Set<string>,
+): Promise<void> {
+  const db = getDB();
+  const onServer = new Set(list.map((f) => f.id));
+  const gone = (await db.folders.toArray()).filter(
+    (f) => f.share?.userId === userId && !onServer.has(f.id),
+  );
+  if (gone.length === 0) return;
+  const goneRemote = gone.filter((f) => f.remote).map((f) => f.id);
+  if (goneRemote.length > 0) {
+    const leftovers = (await db.boards.where("folderId").anyOf(goneRemote).toArray()).filter(
+      (b) => b.remote && !serverBoardIds.has(b.id),
+    );
+    for (const board of leftovers) {
+      await purgeLocalBoardCopy(board.id);
+      useShare.getState().forgetBoard(board.id);
+    }
+    await db.folders.bulkDelete(goneRemote);
+  }
+  const unshared = gone.filter((f) => !f.remote).map(withoutShare);
+  if (unshared.length > 0) await db.folders.bulkPut(unshared);
+}
+
+/** 공유 정보를 뗀 폴더 행. */
+function withoutShare(folder: Folder): Folder {
+  const next = { ...folder };
+  delete next.share;
+  return next;
+}
+
+/** 폴더 공유 정보로 쓴다. 서버 응답 한 줄 → 로컬 행. */
+function folderShareOf(summary: FolderSummary, userId: string): FolderShare {
+  return { role: summary.role, ownerName: summary.ownerName, userId, top: !summary.parentId };
+}
+
+/**
+ * finder-folders N5 (옛 shareSubBoards 자리): 공유 폴더 줄 안에 있지만 아직 서버에 없는 폴더와 캔버스를
+ * 올린다. 폴더는 부모가 먼저 올라가게 위에서부터, 캔버스는 그 폴더 id 와 함께 올린다. 새로 올린 캔버스는
+ * 내용도 한 번 올린다 — 안 열어도 다른 멤버가 본다.
+ *
+ * serverFolderOf: `/me/boards`가 알려 준 캔버스별 서버 폴더(없으면 null). 받은 값이 이미 같은 폴더면
+ * 건너뛴다. 모르는 캔버스는 올려 본다 — 서버는 같은 폴더면 아무것도 바꾸지 않는다.
+ */
+async function shareFolderTrees(
+  session: AuthSession,
+  serverFolderOf?: Map<string, string | null>,
+): Promise<void> {
+  const db = getDB();
+  const folders = await db.folders.toArray();
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  // 폴더: 공유 줄 아래 서버에 없는 폴더를 위에서부터.
+  for (const leaf of folders) {
+    for (const f of unsharedChainUnder([...byId.values()], leaf.id)) {
+      if (!f.parentFolderId) break;
+      try {
+        const res = await deps.folderApi.shareFolder(f.id, f.name, session.accessToken, f.parentFolderId);
+        const next = { ...f, share: folderShareOf(res, session.user.id) };
+        byId.set(f.id, next);
+        await db.folders.put(next);
+      } catch {
+        break; // 오프라인·권한 없음 — 아래 폴더도 못 올린다. 다음 동기화가 다시 시도한다.
+      }
+    }
+  }
+  // 캔버스: 공유 줄 안에 있고 서버 폴더가 다른 것.
+  const all = [...byId.values()];
+  const boards = (await db.boards.toArray()).filter(
+    // 원격 사본은 서버가 이미 안다 — 옮기면 syncMovedBoard가 올린다.
+    (b) =>
+      !b.isSystem && !b.remote && b.id !== SYSTEM_BOARD_ID && b.folderId && sharedFolderOf(all, b.folderId),
+  );
+  const uploaded: string[] = [];
+  for (const board of boards) {
+    const folderId = board.folderId as string;
+    if (serverFolderOf?.get(board.id) === folderId) continue;
+    if (tooLargeBoards.has(board.id)) continue;
+    const wasShared = useShare.getState().byBoard[board.id]?.status === "shared";
+    try {
+      const summary = await deps.api.share(board.id, board.name, session.accessToken, folderId);
+      useShare.getState().restoreShared(board.id, summary.role);
+      if (!wasShared) uploaded.push(board.id);
+    } catch (err) {
+      if (isQuotaExceeded(err)) {
+        notifyLocalOnly(board.id, err.message);
+        break;
+      }
+      if (isBoardTooLarge(err)) skipTooLargeBoard(board.id, err);
+      // 403(따로 공유 중)·오프라인 — 이 캔버스는 이 기기 자리에만 있다. 다음 동기화가 다시 본다.
+    }
+  }
+  await Promise.all(
+    uploaded.map((id) =>
+      deps.uploadDoc(id, session.accessToken).catch(() => {
+        /* 업로드 실패는 치명적이지 않다 — 그 보드를 열면 sync가 올린다 */
+      }),
+    ),
+  );
+  if (byId.size > 0) useWorkspace.setState({ folders: await useStorage.getState().loadFolders() });
+}
+
+/**
+ * finder-folders N5: 내 폴더를 공유 꼭대기로 연다. 안의 폴더와 캔버스도 함께 서버에 올린다.
+ * 서버 응답을 돌려준다. 로그인 안 함·서버 거절은 그대로 던진다 — 화면(N6)이 안내한다.
+ * 공유받은 폴더나 이미 공유 줄 안에 있는 폴더는 따로 열지 않는다.
+ */
+export async function shareFolder(folderId: string): Promise<FolderSummary> {
+  const session = await useAuth.getState().ensureSession();
+  const storage = useStorage.getState();
+  if (!storage.initialized) await storage.init();
+  const db = getDB();
+  const folders = await db.folders.toArray();
+  const folder = folders.find((f) => f.id === folderId);
+  if (!folder) throw new Error(`없는 폴더입니다: ${folderId}`);
+  if (folder.remote) throw new Error("공유받은 폴더는 다시 공유할 수 없어요");
+  const inside = sharedFolderOf(folders, folder.parentFolderId);
+  if (inside) throw new Error("이미 공유 중인 폴더 안에 있어요");
+  const res = await deps.folderApi.shareFolder(folder.id, folder.name, session.accessToken);
+  await db.folders.put({ ...folder, share: folderShareOf(res, session.user.id) });
+  await shareFolderTrees(session);
+  useWorkspace.setState({
+    folders: await storage.loadFolders(),
+    boards: await storage.loadBoards(),
+  });
+  return res;
+}
+
+/** 공유 폴더 줄 아래 서버에 없는 폴더를 위에서부터 올린다. 하나라도 못 올리면 false. */
+async function ensureFolderChain(session: AuthSession, folderId: string): Promise<boolean> {
+  const db = getDB();
+  for (const f of unsharedChainUnder(await db.folders.toArray(), folderId)) {
+    if (!f.parentFolderId) return false;
+    try {
+      const res = await deps.folderApi.shareFolder(f.id, f.name, session.accessToken, f.parentFolderId);
+      await db.folders.put({ ...f, share: folderShareOf(res, session.user.id) });
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 공유 폴더 줄에서 빠져 서버 사본이 지워진 캔버스를 혼자 쓰는 보드로 되돌린다. 로그인한 사용자의 보드는
+ * 모두 서버에 둔다(remote-mcp n1) — 고르기를 끝낸 계정이면 따로 저장한 보드로 다시 올린다.
+ */
+async function returnToSolo(boardIds: string[]): Promise<void> {
+  for (const id of boardIds) useShare.getState().setLocal(id);
+  const userId = useAuth.getState().user?.id;
+  if (!userId || boardIds.length === 0) return;
+  if (useStorage.getState().settings?.serverStoreSince?.[userId] == null) return;
+  await registerBoards(boardIds);
+}
+
+/**
+ * 원격 사본 행을 만든다. 공유 폴더 안 캔버스는 그 폴더에 두고, 따로 공유받은 캔버스는
+ * 홈 아래 입구 카드를 만든다(입구 카드는 N9가 Finder 로 대신한다).
+ */
 async function saveRemoteBoard(summary: BoardSummary): Promise<void> {
   const storage = useStorage.getState();
   await storage.saveBoard({
     id: summary.id,
     name: summary.name,
     remote: true,
-    parentBoardId: summary.parentId ?? SYSTEM_BOARD_ID,
+    folderId: summary.folderId ?? null,
+    parentBoardId: summary.folderId ? null : SYSTEM_BOARD_ID,
   });
-  if (!summary.parentId) await ensureSystemBoardCard(summary.id);
-}
-
-/**
- * 공유 보드 안 파일함을 서버에 올린다 (spec/share-subboards.md).
- * 부모는 공유 중인데 자기는 아직인 로컬 보드를 parentId와 함께 등록한다.
- * 등록된 보드가 다시 부모가 되므로 더 늘지 않을 때까지 돈다.
- * 등록한 파일함은 내용도 함께 서버로 올린다 — 안 열어도 다른 멤버가 본다.
- */
-export async function shareSubBoards(): Promise<void> {
-  let session;
-  try {
-    session = await useAuth.getState().ensureSession();
-  } catch {
-    return;
-  }
-  const storage = useStorage.getState();
-  if (!storage.initialized) await storage.init();
-  const boards = await storage.loadBoards();
-  const registered: string[] = [];
-  for (let progressed = true; progressed; ) {
-    progressed = false;
-    const byBoard = useShare.getState().byBoard;
-    for (const board of boards) {
-      if (!board.parentBoardId || byBoard[board.id]?.status === "shared") continue;
-      if (byBoard[board.parentBoardId]?.status !== "shared") continue;
-      if (tooLargeBoards.has(board.id)) continue;
-      try {
-        const summary = await deps.api.share(
-          board.id,
-          board.name,
-          session.accessToken,
-          board.parentBoardId,
-        );
-        useShare.getState().restoreShared(board.id, summary.role);
-        registered.push(board.id);
-        progressed = true;
-      } catch (err) {
-        // 저장 상한(413) — 이 파일함은 이 기기에만 남는다. 안내하고 더 시도하지 않는다.
-        if (isQuotaExceeded(err)) {
-          notifyLocalOnly(board.id, err.message);
-          progressed = false;
-          break;
-        }
-        // 크기 초과(413 too_large) — 이 파일함은 이 기기에만 남고 같은 세션에서 다시 올리지 않는다.
-        if (isBoardTooLarge(err)) {
-          skipTooLargeBoard(board.id, err);
-          continue;
-        }
-        // 오프라인·권한 없음 — 다음 동기화 때 다시 시도한다.
-      }
-    }
-  }
-  // 등록만으로는 내용이 안 올라간다 — 각 파일함을 한 번 sync에 붙여 로컬 Y.Doc을
-  // 서버로 민다. 실패는 삼킨다: 다음 동기화·그 보드를 열 때 다시 기회가 있다.
-  await Promise.all(
-    registered.map((id) =>
-      deps.uploadDoc(id, session.accessToken).catch(() => {
-        /* 업로드 실패는 치명적이지 않다 */
-      }),
-    ),
-  );
+  if (!summary.folderId) await ensureSystemBoardCard(summary.id);
 }
 
 /**
@@ -552,7 +730,6 @@ async function settleServerDeletes(
   const marks = await loadMarks(session.user.id);
   if (marks.length === 0) return hidden;
   const onServer = new Map(summaries.map((s) => [s.id, s]));
-  const markedIds = new Set(marks.map((m) => m.boardId));
   const gone: string[] = [];
   for (const mark of marks) {
     const id = mark.boardId;
@@ -564,9 +741,8 @@ async function settleServerDeletes(
     if (localIds.has(id)) continue;
     hidden.add(id);
     if (inUndoWindow(id)) continue;
-    // 부모도 지웠으면 부모를 지울 때 서버가 같이 지운다.
-    if (summary.parentId && markedIds.has(summary.parentId)) continue;
-    if (!summary.parentId) {
+    // 공유 폴더 안 캔버스는 폴더 멤버 누구나 지울 수 있다 — 따로 공유한 캔버스만 멤버를 다시 본다.
+    if (!summary.folderId) {
       const check = await checkMembers(id, mark, session);
       if (check === "normal") hidden.delete(id); // 승인 없이 생긴 멤버 — 멤버 모르게 지우지 않는다.
       if (check !== "ok") continue;
@@ -637,17 +813,28 @@ function isTopLevel(board: Board): boolean {
 }
 
 /**
- * 움직인 파일함의 서버 parent_id를 로컬 부모 변경에 맞춘다 (spec/share-subboards.md "미룬 것").
+ * finder-folders N5: 캔버스를 다른 폴더로 옮긴 뒤 서버 공유를 맞춘다. 로컬 옮기기가 끝난 뒤 부른다.
  *
- * - 새 부모가 공유 중이면 새 parentId로 다시 등록한다 — 서버가 parent_id를 바꾼다.
- * - 공유 밖으로 나갔으면(새 부모가 공유 아님) 서버에서 이 파일함과 자손을 지우고
- *   로컬에선 혼자 쓰는 보드로 되돌린다. 서버 DELETE 계약은 부모 체인 멤버면 허용한다.
+ * - 도착 폴더가 공유 폴더 줄 안이면 그 폴더 id로 올린다 — 서버가 폴더를 바꾸고 그 멤버에게 연다.
+ *   도착 줄에 아직 서버에 없는 폴더가 있으면 먼저 올린다.
+ * - 공유 폴더 줄 밖으로 나갔으면 서버에서 지워 그 멤버에게 닫는다. 혼자 쓰는 보드로 되돌린다.
+ * - 둘 다 공유 줄 밖이면 네트워크를 부르지 않는다.
+ * 실패(오프라인·권한 없음)는 삼킨다 — 다음 syncMyBoards가 공유 줄 안의 것을 다시 올린다.
  */
-export async function syncMovedBoard(boardId: string, newParentId: string): Promise<void> {
-  const share = useShare.getState();
-  const newParentShared = share.byBoard[newParentId]?.status === "shared";
-  const selfShared = share.byBoard[boardId]?.status === "shared";
-  if (!newParentShared && !selfShared) return;
+export async function syncMovedBoard(
+  boardId: string,
+  oldFolderId: string | null,
+  newFolderId: string | null,
+): Promise<void> {
+  const storage = useStorage.getState();
+  if (!storage.initialized) await storage.init();
+  const db = getDB();
+  const folders = await db.folders.toArray();
+  const toShared = sharedFolderOf(folders, newFolderId) !== null;
+  const fromShared = sharedFolderOf(folders, oldFolderId) !== null;
+  if (!toShared && !fromShared) return;
+  const board = await db.boards.get(boardId);
+  if (!board) return;
 
   let session;
   try {
@@ -656,39 +843,89 @@ export async function syncMovedBoard(boardId: string, newParentId: string): Prom
     return;
   }
 
-  const storage = useStorage.getState();
-  if (!storage.initialized) await storage.init();
-  const board = (await storage.loadBoards()).find((b) => b.id === boardId);
-  if (!board) return;
-
-  if (newParentShared) {
+  if (toShared && newFolderId) {
+    if (!(await ensureFolderChain(session, newFolderId))) return;
+    const wasShared = useShare.getState().byBoard[boardId]?.status === "shared";
     try {
-      const summary = await deps.api.share(
-        boardId,
-        board.name,
-        session.accessToken,
-        newParentId,
-      );
+      const summary = await deps.api.share(boardId, board.name, session.accessToken, newFolderId);
       useShare.getState().restoreShared(boardId, summary.role);
-      // 혼자 쓰던 파일함을 공유 안으로 들였으면 내용도 올린다 — shareSubBoards는 이미 shared라 건너뛴다.
-      if (!selfShared) {
+      if (!wasShared || !fromShared) {
         deps.uploadDoc(boardId, session.accessToken).catch(() => {
           /* 다음에 이 보드를 열면 sync가 올린다 */
         });
       }
     } catch {
-      // 오프라인·권한 없음 — 다음 syncMyBoards의 shareSubBoards가 다시 시도한다.
+      // 403(따로 공유 중)·오프라인 — 다음 syncMyBoards가 다시 시도한다.
     }
     return;
   }
 
-  // 공유 밖으로 나갔다 — 서버에서 이 파일함과 자손을 지우고 혼자 쓰기로 되돌린다.
+  // 공유 폴더 밖으로 나갔다 — 서버 사본을 지워 폴더 멤버에게 닫는다.
   try {
     await deps.api.unshare(boardId, session.accessToken);
-  } catch {
-    // 오프라인·권한 없음 — 다음 기회에 정리한다.
+  } catch (err) {
+    if (!(err instanceof AuthRequestError && err.status === 404)) return; // 다음 기회에 다시 본다.
   }
-  useShare.getState().setLocal(boardId);
+  await returnToSolo([boardId]);
+}
+
+/**
+ * finder-folders N5: 폴더를 옮긴 뒤 서버 공유를 맞춘다. 로컬 옮기기가 끝난 뒤 부른다.
+ *
+ * - 도착 부모가 공유 폴더 줄 안이면 그 부모 id로 올리고, 안의 폴더·캔버스 가운데 서버에 없는 것을 올린다.
+ * - 공유 폴더 안 폴더가 공유 줄 밖으로 나갔으면 서버에서 지운다(서버가 아래 폴더·캔버스까지 지운다).
+ *   로컬은 아래 폴더의 공유 정보를 떼고 캔버스를 혼자 쓰는 보드로 되돌린다.
+ * - 따로 공유를 연 꼭대기 폴더는 내 트리 안에서 자리만 바뀐다 — 서버는 그 자리를 모른다.
+ */
+export async function syncMovedFolder(
+  folderId: string,
+  oldParentId: string | null,
+  newParentId: string | null,
+): Promise<void> {
+  const storage = useStorage.getState();
+  if (!storage.initialized) await storage.init();
+  const db = getDB();
+  const folders = await db.folders.toArray();
+  const folder = folders.find((f) => f.id === folderId);
+  if (!folder || folder.share?.top) return;
+  const toShared = sharedFolderOf(folders, newParentId) !== null;
+  const fromShared = folder.share != null || sharedFolderOf(folders, oldParentId) !== null;
+  if (!toShared && !fromShared) return;
+
+  let session;
+  try {
+    session = await useAuth.getState().ensureSession();
+  } catch {
+    return;
+  }
+
+  if (toShared && newParentId) {
+    if (!(await ensureFolderChain(session, newParentId))) return;
+    try {
+      const res = await deps.folderApi.shareFolder(folder.id, folder.name, session.accessToken, newParentId);
+      await db.folders.put({ ...folder, share: folderShareOf(res, session.user.id) });
+    } catch {
+      return; // 403·오프라인 — 다음 syncMyBoards가 다시 시도한다.
+    }
+    await shareFolderTrees(session);
+    return;
+  }
+
+  if (folder.share) {
+    try {
+      await deps.folderApi.unshareFolder(folder.id, session.accessToken);
+    } catch (err) {
+      if (!(err instanceof AuthRequestError && err.status === 404)) return;
+    }
+  }
+  const subtree = folderSubtreeIds(await db.folders.toArray(), [folder.id]);
+  const subFolders = (await db.folders.bulkGet(subtree)).filter((f): f is Folder => f != null);
+  await db.folders.bulkPut(subFolders.map(withoutShare));
+  const boards = await db.boards.where("folderId").anyOf(subtree).toArray();
+  await returnToSolo(
+    boards.filter((b) => useShare.getState().byBoard[b.id]?.status === "shared").map((b) => b.id),
+  );
+  useWorkspace.setState({ folders: await storage.loadFolders() });
 }
 
 /**
@@ -711,24 +948,20 @@ export async function openSharedBoard(boardId: string): Promise<BoardSummary | n
   if (!storage.initialized) await storage.init();
   const local = await storage.loadBoards();
   if (!local.some((b) => b.id === summary.id)) {
-    // 파일함이면 부모 보드도 이 기기에 있어야 브레드크럼이 이어진다 — 없는 조상부터 연다.
-    const chain: BoardSummary[] = [];
-    for (let cur: BoardSummary | undefined = summary; cur; ) {
-      chain.unshift(cur);
-      const parentId: string | null | undefined = cur.parentId;
-      cur = parentId && !local.some((b) => b.id === parentId)
-        ? summaries.find((s) => s.id === parentId)
-        : undefined;
+    // 공유 폴더 안 캔버스면 그 폴더 줄도 이 기기에 있어야 Finder 에 자리가 생긴다.
+    if (summary.folderId) {
+      try {
+        await applyServerFolders(await deps.folderApi.myFolders(session.accessToken), session.user.id);
+      } catch {
+        /* 폴더를 못 받아도 캔버스는 연다 — 다음 syncMyBoards가 폴더를 채운다 */
+      }
     }
-    for (const s of chain) {
-      await saveRemoteBoard(s);
-      useShare.getState().restoreShared(s.id, s.role);
-    }
+    await saveRemoteBoard(summary);
   }
   useShare.getState().restoreShared(summary.id, summary.role);
 
   const fresh = await storage.loadBoards();
-  useWorkspace.setState({ boards: fresh });
+  useWorkspace.setState({ boards: fresh, folders: await storage.loadFolders() });
   return summary;
 }
 /* ── remote-mcp n1: 로그인한 사용자의 보드는 모두 서버에 저장한다 ─────────────────── */
@@ -799,17 +1032,22 @@ export async function canCreateBoard(): Promise<boolean> {
   return true;
 }
 
-/** 이 기기에만 있는 최상위 보드. 파일함은 부모를 따라 올라가므로 고르는 대상이 아니다. */
+/**
+ * 이 기기에만 있는 최상위 보드. 파일함은 부모를 따라 올라가므로 고르는 대상이 아니다.
+ * 공유 폴더 줄 안의 캔버스도 아니다 — 따로 저장하면 그 폴더에 넣지 못한다. 폴더 공유가 올린다.
+ */
 export async function listUploadCandidates(): Promise<Board[]> {
   const storage = useStorage.getState();
   if (!storage.initialized) await storage.init();
   const byBoard = useShare.getState().byBoard;
+  const folders = await getDB().folders.toArray();
   return (await storage.loadBoards()).filter(
     (b) =>
       !b.isSystem &&
       !b.remote &&
       (!b.parentBoardId || b.parentBoardId === SYSTEM_BOARD_ID) &&
-      byBoard[b.id]?.status !== "shared",
+      byBoard[b.id]?.status !== "shared" &&
+      !sharedFolderOf(folders, b.folderId),
   );
 }
 

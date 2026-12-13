@@ -59,3 +59,47 @@ export function wouldCreateFolderCycle(
   }
   return false;
 }
+
+/**
+ * finder-folders N5: folderId 폴더부터 위로 올라가며 처음 만난 서버 공유 폴더(share 가 있는 폴더).
+ * 그 폴더가 공유 폴더 줄 안에 있다는 뜻이다. root(null)거나 줄 위에 공유 폴더가 없으면 null.
+ */
+export function sharedFolderOf<F extends Pick<Folder, "id" | "parentFolderId" | "share">>(
+  folders: readonly F[],
+  folderId: string | null | undefined,
+): F | null {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const seen = new Set<string>();
+  let cur: string | null = folderId ?? null;
+  while (cur !== null && !seen.has(cur)) {
+    seen.add(cur);
+    const f = byId.get(cur);
+    if (!f) return null;
+    if (f.share) return f;
+    cur = f.parentFolderId ?? null;
+  }
+  return null;
+}
+
+/**
+ * finder-folders N5: folderId 까지의 폴더 줄 가운데 서버 공유 폴더 아래에 있지만 아직 서버에 없는
+ * 폴더들. 위에서 아래 순서다 — 이 순서로 올리면 부모가 늘 먼저 서버에 있다. 공유 줄 밖이면 [].
+ */
+export function unsharedChainUnder<F extends Pick<Folder, "id" | "parentFolderId" | "share">>(
+  folders: readonly F[],
+  folderId: string | null | undefined,
+): F[] {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const chain: F[] = [];
+  const seen = new Set<string>();
+  let cur: string | null = folderId ?? null;
+  while (cur !== null && !seen.has(cur)) {
+    seen.add(cur);
+    const f = byId.get(cur);
+    if (!f) return [];
+    if (f.share) return chain.reverse();
+    chain.push(f);
+    cur = f.parentFolderId ?? null;
+  }
+  return [];
+}

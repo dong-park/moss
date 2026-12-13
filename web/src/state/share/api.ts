@@ -5,12 +5,16 @@
  * 모듈 로드 시점에 fetch하지 않는다.
  */
 import { apiBaseUrl, AuthRequestError, type BoardSummary } from "@/state/auth";
+import type { FolderSummary } from "@/state/auth/types";
 import { readErrorBody } from "@/state/auth/api";
 import type { BoardMember, BoardToken, ServerUsage } from "./types";
 
 export interface ShareApi {
-  /** POST /boards/{id}/share — 이 보드만 서버에 올린다 (AC-4). */
-  share(boardId: string, name: string, accessToken: string, parentId?: string): Promise<BoardSummary>;
+  /**
+   * POST /boards/{id}/share — 이 보드만 서버에 올린다 (AC-4).
+   * finder-folders N5: folderId 가 있으면 그 공유 폴더 안 캔버스로 넣거나 옮긴다.
+   */
+  share(boardId: string, name: string, accessToken: string, folderId?: string): Promise<BoardSummary>;
   /** POST /boards/{id}/token — Hocuspocus 접속용 보드 토큰 (AC-11). 멤버만. */
   boardToken(boardId: string, accessToken: string): Promise<BoardToken>;
   /** DELETE /boards/{id}/share — 소유자가 공유를 해제한다 (AC-13). */
@@ -52,12 +56,12 @@ async function request<T>({ method, path, accessToken, body }: RequestInit_): Pr
 }
 
 export const realShareApi: ShareApi = {
-  share: (boardId, name, accessToken, parentId) =>
+  share: (boardId, name, accessToken, folderId) =>
     request<BoardSummary>({
       method: "POST",
       path: `/boards/${encodeURIComponent(boardId)}/share`,
       accessToken,
-      body: parentId ? { name, parentId } : { name },
+      body: folderId ? { name, folderId } : { name },
     }),
 
   boardToken: (boardId, accessToken) =>
@@ -97,4 +101,47 @@ export const realShareApi: ShareApi = {
     request<BoardSummary[]>({ method: "GET", path: "/me/boards", accessToken }),
 
   usage: (accessToken) => request<ServerUsage>({ method: "GET", path: "/me/usage", accessToken }),
+};
+
+/**
+ * finder-folders N5: 공유 폴더 API (server FolderRoutes). ShareApi 와 따로 둔다 —
+ * 보드 공유만 쓰는 곳과 그 테스트 대역은 바뀌지 않는다.
+ */
+export interface FolderApi {
+  /** GET /me/folders — 이 계정이 볼 수 있는 공유 폴더 전부(내가 연 것 포함). */
+  myFolders(accessToken: string): Promise<FolderSummary[]>;
+  /**
+   * POST /folders/{id}/share — parentId 가 없으면 공유 꼭대기로 연다(소유자만).
+   * 있으면 그 공유 폴더 안에 넣거나 옮긴다(폴더 줄 멤버면 편집자도).
+   */
+  shareFolder(folderId: string, name: string, accessToken: string, parentId?: string): Promise<FolderSummary>;
+  /** DELETE /folders/{id}/share — 서버가 아래 폴더·캔버스까지 지운다. */
+  unshareFolder(folderId: string, accessToken: string): Promise<void>;
+  /** POST /folders/{id}/invites — 공유 꼭대기의 초대 링크를 (다시) 만든다. */
+  reissueFolderInvite(folderId: string, accessToken: string): Promise<string>;
+}
+
+export const realFolderApi: FolderApi = {
+  myFolders: (accessToken) =>
+    request<FolderSummary[]>({ method: "GET", path: "/me/folders", accessToken }),
+
+  shareFolder: (folderId, name, accessToken, parentId) =>
+    request<FolderSummary>({
+      method: "POST",
+      path: `/folders/${encodeURIComponent(folderId)}/share`,
+      accessToken,
+      body: parentId ? { name, parentId } : { name },
+    }),
+
+  unshareFolder: (folderId, accessToken) =>
+    request<void>({ method: "DELETE", path: `/folders/${encodeURIComponent(folderId)}/share`, accessToken }),
+
+  reissueFolderInvite: async (folderId, accessToken) => {
+    const res = await request<{ inviteToken: string }>({
+      method: "POST",
+      path: `/folders/${encodeURIComponent(folderId)}/invites`,
+      accessToken,
+    });
+    return res.inviteToken;
+  },
 };
