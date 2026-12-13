@@ -46,6 +46,8 @@ export function CanvasTabs({
   const tabIds = useCanvasTabs((s) => s.ids);
   const openTab = useCanvasTabs((s) => s.open);
   const closeTab = useCanvasTabs((s) => s.close);
+  // finder-folders N8: 카드를 끌어 탭 위에 떨구면 그 캔버스로 옮긴다 — 끄는 중 강조.
+  const canvasDropId = useWorkspace((s) => s.dropTargetCanvasId);
 
   // 지금 연 캔버스는 늘 탭으로 있다 — Finder·검색·주소 어디서 열었든.
   useEffect(() => {
@@ -131,8 +133,11 @@ export function CanvasTabs({
               <ContextMenu.Trigger asChild>
                 <div
                   data-canvas-tab-wrap
+                  data-canvas-drop-board-id={board.id}
+                  data-canvas-drop={canvasDropId === board.id ? "true" : undefined}
                   className={[
                     "group flex h-8 max-w-48 shrink-0 items-center rounded-md border text-sm transition-colors",
+                    "data-[canvas-drop=true]:border-accent-lime data-[canvas-drop=true]:ring-2 data-[canvas-drop=true]:ring-accent-lime/60",
                     active
                       ? "border-border bg-bg font-semibold text-text shadow-card"
                       : "border-transparent text-text-muted hover:bg-panel hover:text-text",
