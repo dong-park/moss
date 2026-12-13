@@ -49,7 +49,7 @@ import {
   isSystemBoardNote,
   normalizeBoardId,
 } from "@/state/boardIds";
-import { folderSubtreeIds } from "@/state/folders";
+import { folderSubtreeIds, orphanedItems } from "@/state/folders";
 
 /**
  * n1: 시스템 보드 주소의 메모를 고르는 필터. 마이그레이션 전 레거시 행(boardId=null)도
@@ -150,6 +150,11 @@ interface StorageState {
   loadFolders: () => Promise<Folder[]>;
   /** finder-folders N1: 폴더 행 만들기·고치기. 사이클 검사는 부르는 쪽(workspace)이 한다. */
   saveFolder: (patch: Partial<Folder> & { id: string }) => Promise<Folder>;
+  /**
+   * moss/140: 부모가 사라진 내 폴더·캔버스를 root 로 올린다(앱 열 때·공유 정보 받을 때).
+   * 올린 것이 있으면 true.
+   */
+  liftOrphans: () => Promise<boolean>;
   /**
    * finder-folders N1: 폴더와 그 아래 폴더·캔버스·메모·연결선·임베딩 행을 함께 지운다.
    * 기본 캔버스(SYSTEM_BOARD_ID)는 지우지 않고 root로 돌려놓는다. OPFS 첨부는 남긴다 —
@@ -734,6 +739,20 @@ export const useStorage = create<StorageState>((set, get) => ({
         : { name: "", parentFolderId: null, createdAt: now, updatedAt: now, ...patch };
       await db.folders.put(next);
       return next;
+    });
+  },
+
+  liftOrphans: async () => {
+    const db = getDB();
+    return db.transaction("rw", db.folders, db.boards, async () => {
+      const { folderIds, boardIds } = orphanedItems(await db.folders.toArray(), await db.boards.toArray());
+      if (folderIds.length === 0 && boardIds.length === 0) return false;
+      const now = Date.now();
+      if (folderIds.length > 0) {
+        await db.folders.where("id").anyOf(folderIds).modify({ parentFolderId: null, updatedAt: now });
+      }
+      if (boardIds.length > 0) await db.boards.where("id").anyOf(boardIds).modify({ folderId: null });
+      return true;
     });
   },
 

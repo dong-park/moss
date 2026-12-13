@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { FolderPicker, useFinderData } from "@/components/finder/MobileFinder";
 import { useWorkspace } from "@/state/workspace";
+import { notifyCanvasMoveFailed } from "@/state/canvasEdit";
 import { useT } from "@/i18n/Provider";
 import { layout } from "@/design/tokens";
 import { linkUrl, reconcileMobileOperation, useMobileCanvas } from "./mobileCanvas";
@@ -80,8 +81,11 @@ function CanvasPicker({ cardId, onDone }: { cardId: string; onDone: () => void }
       onCancel={onDone}
       onPickCanvas={(boardId) => {
         onDone();
-        void useWorkspace.getState().moveCardsToCanvas([cardId], boardId).catch(() => {
-          /* 도착 캔버스를 열지 못했다 — 카드는 제자리에 남는다 */
+        // moss/140: 실패는 삼키지 않는다 — 알리고 카드는 출발에 남는다.
+        // 도착을 못 열면 moveCardsToCanvas 가 알리고 false 를 준다. 그 밖에 던진 것도 알린다.
+        void useWorkspace.getState().moveCardsToCanvas([cardId], boardId).catch((err: unknown) => {
+          console.warn("[CanvasPicker] 옮기기 실패", err);
+          notifyCanvasMoveFailed();
         });
       }}
     />

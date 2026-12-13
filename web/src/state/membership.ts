@@ -317,6 +317,8 @@ async function runSyncMyBoards(): Promise<void> {
   }
 
   if (folderList) await dropGoneRemoteFolders(folderList, session.user.id, serverIds);
+  // moss/140: 공유가 끝나 원격 사본 부모가 지워졌으면 그 안의 내 폴더·캔버스를 root 로 올린다.
+  await storage.liftOrphans();
   for (const id of pending) if (!serverIds.has(id)) forgetPendingMove(session.user.id, id); // 서버에 없으면 알릴 것도 없다.
   for (const move of retryMoves) await syncMovedBoard(move.id, move.from, move.to);
   for (const r of folderRenames) await pushFolderName(session, r.id, r.parentId);

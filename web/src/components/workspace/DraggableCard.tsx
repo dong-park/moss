@@ -37,6 +37,7 @@ import { useT } from "@/i18n/Provider";
 import { nextTiltAngle } from "./dragTilt";
 import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { beginUndoGroup, endUndoGroup, type UndoGroupToken } from "@/state/ydoc/undo";
+import { canEditCanvas, notifyCanvasViewOnly } from "@/state/canvasEdit";
 
 const DRAG_THRESHOLD = 3; // px — 이 거리 넘으면 드래그로 인식
 
@@ -397,8 +398,10 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     };
 
     // finder-folders N8: 커서 아래 탭·Finder 안 캔버스(data-canvas-drop-board-id). 지금 캔버스는 뺀다.
+    // moss/140: 출발이나 도착이 보기 전용이면 강조하지 않고(hoveredCanvasId 없음) 놓을 때 안내만 한다.
     let hoveredCanvasId: string | null = null;
-    const findCanvasUnder = (clientX: number, clientY: number): string | null => {
+    let hoveredBlockedCanvas = false;
+    const findCanvasUnder = (clientX: number, clientY: number): { id: string; editable: boolean } | null => {
       const els = document.elementsFromPoint(clientX, clientY);
       for (const el of els) {
         const host = (el as HTMLElement).closest?.(
@@ -406,7 +409,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         ) as HTMLElement | null;
         if (!host) continue;
         const id = host.dataset.canvasDropBoardId ?? null;
-        return id && id !== useWorkspace.getState().currentBoardId ? id : null;
+        const from = useWorkspace.getState().currentBoardId;
+        if (!id || id === from) return null;
+        return { id, editable: canEditCanvas(from) && canEditCanvas(id) };
       }
       return null;
     };
@@ -671,7 +676,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         setDropTargetTrash(trash);
       }
       // finder-folders N8: 탭·Finder 캔버스 탐지도 세 드래그 모드 공통. 휴지통이 먼저다.
-      const canvasId = trash ? null : findCanvasUnder(ev.clientX, ev.clientY);
+      const canvasHit = trash ? null : findCanvasUnder(ev.clientX, ev.clientY);
+      const canvasId = canvasHit?.editable ? canvasHit.id : null;
+      hoveredBlockedCanvas = canvasHit !== null && !canvasHit.editable;
       if (canvasId !== hoveredCanvasId) {
         hoveredCanvasId = canvasId;
         setDropTargetCanvas(canvasId);
@@ -839,6 +846,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       // executes a destructive trash or canvas-move drop.
       if (cancelled) {
         hoveredCanvasId = null;
+        hoveredBlockedCanvas = false;
         hoveredTrash = false;
       }
       const d = dragRef.current;
@@ -893,6 +901,11 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         if (willWobble) endWobble();
         runCanvasMove(target, d.multi, group);
         return;
+      }
+      // moss/140: 보기 전용 캔버스 위에서 놓았다 — 옮기지 않고 안내한 뒤 제자리 드롭이다.
+      if (hoveredBlockedCanvas) {
+        hoveredBlockedCanvas = false;
+        notifyCanvasViewOnly();
       }
       // 일반 드롭 — lift 해제(스프링 안착).
       // FEAT-drag-tilt T3: 동적 기울기 중이었으면 현재 각도에서 스프링으로 0도 안착.

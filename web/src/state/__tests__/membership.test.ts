@@ -23,6 +23,7 @@ import {
   unshareRemovedBoards,
 } from "@/state/membership";
 import { receivedTopOf } from "@/state/folders";
+import { childrenOf } from "@/components/finder/finderModel";
 import { useShare } from "@/state/share";
 import type { BoardMember, FolderApi, ShareApi } from "@/state/share";
 import { resetShareStore, restoreSharedFromDevice } from "@/state/share/store";
@@ -578,6 +579,47 @@ describe("finder-folders N5 · 공유받은 폴더를 받아 온다", () => {
     await syncMyBoards();
     expect(await getDB().folders.get("fW")).toBeUndefined();
     expect(await getDB().folders.get("mineSub")).toMatchObject({ name: "내 하위" });
+  });
+
+  it("moss/140 · 공유가 끝나면 내 하위 폴더와 그 안 캔버스는 root 로 올라와 Finder root 에 보인다", async () => {
+    await useStorage.getState().init();
+    const now = Date.now();
+    await getDB().folders.put({ id: "mineSub", name: "내 하위", parentFolderId: "fW", createdAt: now, updatedAt: now });
+    await getDB().folders.put({ id: "mineDeep", name: "더 아래", parentFolderId: "mineSub", createdAt: now, updatedAt: now });
+    await useStorage.getState().saveBoard({
+      id: "mineCanvas", name: "내 캔버스", isSystem: false, folderId: "fW", createdAt: now, lastOpenedAt: now,
+    } as never);
+    let folders = [folderSummary("fW", null), folderSummary("mineSub", "fW")];
+    configureMembership({ folderApi: fakeFolderApi({ myFolders: vi.fn(async () => folders) }) });
+    await syncMyBoards();
+    expect((await getDB().folders.get("mineSub"))?.parentFolderId).toBe("fW");
+
+    folders = [];
+    await syncMyBoards();
+
+    expect(await getDB().folders.get("fW")).toBeUndefined();
+    // 부모가 사라진 내 폴더는 root 로 — 그 아래 폴더는 부모(mineSub)가 살아 있어 그대로다.
+    expect(await getDB().folders.get("mineSub")).toMatchObject({ name: "내 하위", parentFolderId: null });
+    expect((await getDB().folders.get("mineDeep"))?.parentFolderId).toBe("mineSub");
+    expect((await getDB().boards.get("mineCanvas"))?.folderId).toBeNull();
+    // 화면에 쓰는 스토어도 같은 자리이고, Finder root 에 보인다.
+    const data = { folders: useWorkspace.getState().folders, boards: useWorkspace.getState().boards } as never;
+    const root = childrenOf(data, null);
+    expect(root.folders.map((f) => f.id)).toContain("mineSub");
+    expect(root.boards.map((b) => b.id)).toContain("mineCanvas");
+  });
+
+  it("moss/140 · 앱을 열 때도 부모가 사라진 내 폴더를 root 로 올린다 — 원격 사본은 건드리지 않는다", async () => {
+    await useStorage.getState().init();
+    const now = Date.now();
+    await getDB().folders.put({ id: "lost", name: "길 잃은", parentFolderId: "gone", createdAt: now, updatedAt: now });
+    await getDB().folders.put({ id: "rSub", name: "받은 하위", parentFolderId: "goneR", remote: true, createdAt: now, updatedAt: now });
+
+    await useWorkspace.getState().loadFromStorage();
+
+    expect((await getDB().folders.get("lost"))?.parentFolderId).toBeNull();
+    expect((await getDB().folders.get("rSub"))?.parentFolderId).toBe("goneR");
+    expect(useWorkspace.getState().folders.find((f) => f.id === "lost")?.parentFolderId).toBeNull();
   });
 
   it("내가 소유자인 공유 폴더는 원격 사본이 되지 않고 내 이름을 지킨다", async () => {

@@ -7,6 +7,7 @@ import { MobileFinderButton } from "@/components/finder/MobileFinderButton";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { SaveFeedback } from "./SaveFeedback";
+import { useCompactControls } from "./useCompactControls";
 import { Canvas } from "@/components/workspace/Canvas";
 import { MemoTable } from "@/components/workspace/table/MemoTable";
 import { ViewToggle } from "@/components/workspace/table/ViewToggle";
@@ -204,6 +205,8 @@ export function WorkspaceShell() {
   const bootstrapFailed = useWorkspace((s) => s.bootstrapFailed);
   // spec/simple-mode: 간편모드면 화면 고정 UI(도구 줄·경로·독)를 그리지 않는다.
   const simpleMode = useWorkspace((s) => s.simpleMode);
+  // moss/140: 탭 줄(데스크톱·모바일)과 Finder(창·화면 전체)가 같은 좁은 화면 판정을 쓴다.
+  const compactControls = useCompactControls();
   // macOS 데스크톱 오버레이 모드(?desktop=1): 캔버스 투명 + 간편모드 유지 + 구석 버튼 숨김.
   const desktopMode = useWorkspace((s) => s.desktopMode);
   const currentBoardId = useWorkspace((s) => s.currentBoardId);
@@ -310,22 +313,23 @@ export function WorkspaceShell() {
             <UploadChoiceDialog />
             {isCanvas && (
               <>
-                {/* finder-folders N7: 캔버스 탭 줄 — 좌상단 고정. 좁은 화면 탭 줄은 아래(N10). */}
-                {!simpleMode && (
+                {/* finder-folders N7: 캔버스 탭 줄 — 좌상단 고정. 좁은 화면 탭 줄은 아래(N10).
+                    moss/140: 좁은 화면 판정은 Finder 와 같은 useCompactControls 하나다(640~767px 겹침). */}
+                {!simpleMode && !compactControls && (
                   <div
                     data-workspace-editor-header
                     data-testid="canvas-tabs"
-                    className="fixed top-3 left-3 z-[var(--z-panel)] flex max-w-[calc(100vw-360px)] max-sm:hidden"
+                    className="fixed top-3 left-3 z-[var(--z-panel)] flex max-w-[calc(100vw-360px)]"
                   >
                     <CanvasTabs activeBoardId={boardId} />
                   </div>
                 )}
                 {/* finder-folders N10: 좁은 화면의 탭 줄 — 위 막대 아래 한 줄, 가로로 밀어 넘긴다. 앞의 폴더 단추가 Finder 를 연다. */}
-                {!simpleMode && (
+                {!simpleMode && compactControls && (
                   <div
                     data-workspace-editor-header
                     data-testid="canvas-tabs-mobile"
-                    className="fixed top-[60px] right-3 left-3 z-[var(--z-panel)] flex items-center gap-1 sm:hidden"
+                    className="fixed top-[60px] right-3 left-3 z-[var(--z-panel)] flex items-center gap-1"
                   >
                     <MobileFinderButton />
                     <div className="min-w-0 flex-1 touch-pan-x">
