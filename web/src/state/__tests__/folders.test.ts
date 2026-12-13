@@ -164,6 +164,23 @@ describe("폴더 지우기와 되돌리기", () => {
     expect(useWorkspace.getState().pendingFolderUndo).toBeNull();
   });
 
+  it("폴더 지우기가 도중에 실패하면 아무것도 지우지 않는다", async () => {
+    const ws = useWorkspace.getState();
+    const db = getDB();
+    const a = await ws.createFolder("A");
+    await addBoard("x1", a);
+    await addBoard("x2", a);
+    await db.notes.bulkPut([note("m1", "x1"), note("m2", "x2")]);
+    const spy = vi.spyOn(db.folders, "bulkDelete").mockRejectedValueOnce(new Error("boom"));
+    await expect(useWorkspace.getState().removeFolderWithUndo(a)).rejects.toThrow("boom");
+    spy.mockRestore();
+    expect(await db.folders.get(a)).toBeDefined();
+    expect(await db.boards.get("x1")).toBeDefined();
+    expect(await db.boards.get("x2")).toBeDefined();
+    expect(await db.notes.get("m1")).toBeDefined();
+    expect(await db.notes.get("m2")).toBeDefined();
+  });
+
   it("되돌리기 기간이 지나면 되돌릴 수 없다", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const ws = useWorkspace.getState();

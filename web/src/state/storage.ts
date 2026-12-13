@@ -823,29 +823,72 @@ export const useStorage = create<StorageState>((set, get) => ({
 
   removeFolderCascade: async (folderId) => {
     const db = getDB();
-    const allFolders = await db.folders.toArray();
-    const folderIds = folderSubtreeIds(allFolders, [folderId]);
-    const folders = allFolders.filter((f) => folderIds.includes(f.id));
-    const inside = (await db.boards.where("folderId").anyOf(folderIds).toArray());
-    // 기본 캔버스는 지우지 않는다. 잘못 들어간 옛 행이면 root로 돌려놓는다.
-    const system = inside.filter((b) => b.id === SYSTEM_BOARD_ID || b.isSystem);
-    for (const b of system) await db.boards.update(b.id, { folderId: null });
     const snapshot = {
-      folders,
+      folders: [] as Folder[],
       boards: [] as Board[],
       notes: [] as Note[],
       connections: [] as Connection[],
       embeddings: [] as EmbeddingCacheEntry[],
     };
-    for (const b of inside) {
-      if (system.includes(b)) continue;
-      const snap = await get().removeBoardCascade(b.id);
-      snapshot.boards.push(...snap.boards);
-      snapshot.notes.push(...snap.notes);
-      snapshot.connections.push(...snap.connections);
-      snapshot.embeddings.push(...snap.embeddings);
-    }
-    await db.folders.bulkDelete(folderIds);
+    // 한 트랜잭션에서 읽고 지운다 — 도중에 실패하면 아무것도 지우지 않는다(되돌리기 스냅샷 없이
+    // 일부 캔버스만 사라지지 않게).
+    await db.transaction(
+      "rw",
+      [db.folders, db.boards, db.notes, db.connections, db.embeddings],
+      async () => {
+        const allFolders = await db.folders.toArray();
+        const folderIds = folderSubtreeIds(allFolders, [folderId]);
+        snapshot.folders = allFolders.filter((f) => folderIds.includes(f.id));
+        const allBoards = await db.boards.toArray();
+        const isSystem = (b: Board) => b.id === SYSTEM_BOARD_ID || b.isSystem;
+        // 폴더 안 캔버스와, 그 캔버스 밑 옛 파일함 캔버스(parentBoardId 줄, N2 전 데이터)까지.
+        const ids = new Set(
+          allBoards.filter((b) => b.folderId && folderIds.includes(b.folderId)).map((b) => b.id),
+        );
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const b of allBoards) {
+            if (b.parentBoardId && ids.has(b.parentBoardId) && !ids.has(b.id)) {
+              ids.add(b.id);
+              grew = true;
+            }
+          }
+        }
+        for (const b of allBoards) {
+          if (!ids.has(b.id)) continue;
+          // 기본 캔버스는 지우지 않는다. 잘못 들어간 옛 행이면 root로 돌려놓는다.
+          if (isSystem(b)) {
+            if (b.folderId) await db.boards.update(b.id, { folderId: null });
+            continue;
+          }
+          snapshot.boards.push(b);
+        }
+        const boardIds = snapshot.boards.map((b) => b.id);
+        const notes = await db.notes.where("boardId").anyOf(boardIds).toArray();
+        const noteIds = notes.map((n) => n.id);
+        const incident = noteIds.length
+          ? await db.connections
+              .where("sourceNoteId")
+              .anyOf(noteIds)
+              .or("targetNoteId")
+              .anyOf(noteIds)
+              .toArray()
+          : [];
+        const embs = (await db.embeddings.bulkGet(noteIds)).filter(
+          (e): e is EmbeddingCacheEntry => !!e,
+        );
+        snapshot.notes = notes;
+        snapshot.connections = incident;
+        snapshot.embeddings = embs;
+        await db.connections.bulkDelete(incident.map((c) => c.id));
+        await db.embeddings.bulkDelete(noteIds);
+        await db.notes.bulkDelete(noteIds);
+        await db.boards.bulkDelete(boardIds);
+        await db.folders.bulkDelete(folderIds);
+      },
+    );
+    // OPFS blob은 남긴다 — 되돌리기 기간이 끝나면 부르는 쪽이 치운다.
+    await get().rememberDeletedBoards(snapshot.boards.map((b) => b.id));
     return snapshot;
   },
 
