@@ -1067,3 +1067,235 @@ describe("finder-folders N5 · 폴더 공유 시작과 안팎 옮기기", () => 
     expect(useShare.getState().byBoard.fresh.status).toBe("shared");
   });
 });
+
+// moss/130: 공유 캔버스·폴더 이름을 서버로 올리고, 다른 멤버가 바꾼 이름을 따른다.
+describe("moss/130 · 공유 이름 동기화", () => {
+  function folderSummary(
+    id: string,
+    parentId: string | null,
+    role: "owner" | "editor" = "editor",
+    name = `폴더 ${id}`,
+  ): FolderSummary {
+    return { id, name, role, ownerName: "민지", parentId };
+  }
+
+  it("받은 원격 사본 캔버스는 서버의 바뀐 이름을 따른다 (옛 사본도)", async () => {
+    await useStorage.getState().init();
+    await getDB().folders.put({ id: "fW", name: "가족여행", parentFolderId: null, remote: true, createdAt: NOW, updatedAt: NOW });
+    await getDB().boards.put(makeBoard("c", { name: "새 캔버스", remote: true, folderId: "fW" }));
+    const share = vi.fn(async () => summary("c", "editor"));
+    configureMembership({
+      api: fakeShareApi({
+        share,
+        myBoards: vi.fn(async () => [{ ...summary("c", "editor"), name: "제주 일정", folderId: "fW" }]),
+      }),
+      folderApi: fakeFolderApi({ myFolders: vi.fn(async () => [folderSummary("fW", null, "editor", "가족여행")]) }),
+    });
+    await syncMyBoards();
+    expect(await getDB().boards.get("c")).toMatchObject({ name: "제주 일정", serverName: "제주 일정" });
+    expect(useWorkspace.getState().boards.find((b) => b.id === "c")?.name).toBe("제주 일정");
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it("다른 멤버가 내 캔버스 이름을 바꿨으면 따른다", async () => {
+    await useStorage.getState().init();
+    await getDB().folders.put({ id: "fW", name: "가족여행", parentFolderId: null, createdAt: NOW, updatedAt: NOW });
+    await getDB().boards.put(makeBoard("c", { name: "새 캔버스", serverName: "새 캔버스", folderId: "fW" }));
+    const share = vi.fn(async () => summary("c", "owner"));
+    configureMembership({
+      api: fakeShareApi({
+        share,
+        myBoards: vi.fn(async () => [{ ...summary("c", "owner"), name: "제주 일정", folderId: "fW" }]),
+      }),
+      folderApi: fakeFolderApi({ myFolders: vi.fn(async () => [folderSummary("fW", null, "owner", "가족여행")]) }),
+    });
+    await syncMyBoards();
+    expect(await getDB().boards.get("c")).toMatchObject({ name: "제주 일정", serverName: "제주 일정" });
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it("이 기기에서 바꾸고 못 올린 이름은 다음 동기화가 올린다 (서버 이름이 옛것인 보드도)", async () => {
+    await useStorage.getState().init();
+    await getDB().folders.put({ id: "fW", name: "가족여행", parentFolderId: null, createdAt: NOW, updatedAt: NOW });
+    await getDB().boards.put(makeBoard("c", { name: "제주 일정", folderId: "fW" })); // serverName 없음 = 옛 행
+    await getDB().boards.put(makeBoard("d", { name: "부산", serverName: "새 캔버스", folderId: "fW" }));
+    const share = vi.fn(async (id: string, name: string) => ({ ...summary(id, "owner"), name, folderId: "fW" }));
+    configureMembership({
+      api: fakeShareApi({
+        share,
+        myBoards: vi.fn(async () => [
+          { ...summary("c", "owner"), name: "새 캔버스", folderId: "fW" },
+          { ...summary("d", "owner"), name: "새 캔버스", folderId: "fW" },
+        ]),
+      }),
+      folderApi: fakeFolderApi({ myFolders: vi.fn(async () => [folderSummary("fW", null, "owner", "가족여행")]) }),
+    });
+    await syncMyBoards();
+    expect(share).toHaveBeenCalledWith("c", "제주 일정", session.accessToken, "fW");
+    expect(share).toHaveBeenCalledWith("d", "부산", session.accessToken, "fW");
+    expect(await getDB().boards.get("c")).toMatchObject({ name: "제주 일정", serverName: "제주 일정" });
+    expect(await getDB().boards.get("d")).toMatchObject({ name: "부산", serverName: "부산" });
+  });
+
+  it("따로 공유받은 캔버스를 편집자가 바꾼 이름은 올리지 않고 서버 이름으로 돌린다", async () => {
+    await useStorage.getState().init();
+    await getDB().boards.put(makeBoard("s", { name: "내 이름", serverName: "원래", remote: true }));
+    const share = vi.fn(async () => summary("s", "editor"));
+    configureMembership({
+      api: fakeShareApi({ share, myBoards: vi.fn(async () => [{ ...summary("s", "editor"), name: "원래" }]) }),
+    });
+    await syncMyBoards();
+    expect(share).not.toHaveBeenCalled();
+    expect((await getDB().boards.get("s"))?.name).toBe("원래");
+  });
+
+  it("공유 폴더 안 캔버스 이름을 바꾸면 그 폴더 id 로 서버에 이름을 올린다", async () => {
+    await useStorage.getState().init();
+    const share = vi.fn(async (id: string, name: string) => ({ ...summary(id, "owner"), name, folderId: "fW" }));
+    configureMembership({ api: fakeShareApi({ share }) });
+    await getDB().folders.put({
+      id: "fW",
+      name: "가족여행",
+      parentFolderId: null,
+      share: { role: "owner", ownerName: "동환", userId: "me", top: true },
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await getDB().boards.put(makeBoard("c", { name: "새 캔버스", serverName: "새 캔버스", folderId: "fW" }));
+    useShare.getState().restoreShared("c", "owner");
+    await useWorkspace.getState().renameBoard("c", "제주 일정");
+    await vi.waitFor(() => expect(share).toHaveBeenCalledWith("c", "제주 일정", session.accessToken, "fW"));
+    await vi.waitFor(async () => expect((await getDB().boards.get("c"))?.serverName).toBe("제주 일정"));
+  });
+
+  it("공유하지 않은 캔버스 이름을 바꾸면 서버를 부르지 않는다", async () => {
+    await useStorage.getState().init();
+    const share = vi.fn(async () => summary("c", "owner"));
+    configureMembership({ api: fakeShareApi({ share }) });
+    await getDB().boards.put(makeBoard("c", { name: "새 캔버스" }));
+    await useWorkspace.getState().renameBoard("c", "제주 일정");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it("공유 폴더 이름을 바꾸면 서버에 올리고, 다른 멤버의 공유받은 폴더 이름도 바뀐다", async () => {
+    await useStorage.getState().init();
+    // 소유자 기기: 공유 꼭대기와 안 폴더 이름을 바꾼다.
+    const shareFolderFn = vi.fn(async (id: string, name: string, _t: string, parentId?: string) =>
+      folderSummary(id, parentId ?? null, "owner", name),
+    );
+    configureMembership({ folderApi: fakeFolderApi({ shareFolder: shareFolderFn }) });
+    const share = (top: boolean): FolderShare => ({ role: "owner", ownerName: "동환", userId: "me", top });
+    await getDB().folders.bulkPut([
+      { id: "fW", name: "가족여행", serverName: "가족여행", parentFolderId: null, share: share(true), createdAt: NOW, updatedAt: NOW },
+      { id: "fSub", name: "숙소", serverName: "숙소", parentFolderId: "fW", share: share(false), createdAt: NOW, updatedAt: NOW },
+    ]);
+    await useWorkspace.getState().renameFolder("fW", "제주 여행");
+    await useWorkspace.getState().renameFolder("fSub", "호텔");
+    await vi.waitFor(() => {
+      expect(shareFolderFn).toHaveBeenCalledWith("fW", "제주 여행", session.accessToken, undefined);
+      expect(shareFolderFn).toHaveBeenCalledWith("fSub", "호텔", session.accessToken, "fW");
+    });
+
+    // 다른 멤버 기기: 다음 동기화에서 서버의 바뀐 이름을 받는다.
+    await getDB().folders.clear();
+    await getDB().folders.bulkPut([
+      { id: "fW", name: "가족여행", serverName: "가족여행", parentFolderId: null, remote: true, createdAt: NOW, updatedAt: NOW },
+      { id: "fSub", name: "숙소", serverName: "숙소", parentFolderId: "fW", remote: true, createdAt: NOW, updatedAt: NOW },
+    ]);
+    const memberShare = vi.fn(async (id: string, name: string) => folderSummary(id, null, "editor", name));
+    configureMembership({
+      folderApi: fakeFolderApi({
+        shareFolder: memberShare,
+        myFolders: vi.fn(async () => [
+          folderSummary("fW", null, "editor", "제주 여행"),
+          folderSummary("fSub", "fW", "editor", "호텔"),
+        ]),
+      }),
+    });
+    await syncMyBoards();
+    expect(await getDB().folders.get("fW")).toMatchObject({ name: "제주 여행", serverName: "제주 여행" });
+    expect(await getDB().folders.get("fSub")).toMatchObject({ name: "호텔", serverName: "호텔" });
+    expect(useWorkspace.getState().folders.map((f) => f.name).sort()).toEqual(["제주 여행", "호텔"]);
+    expect(memberShare).not.toHaveBeenCalled();
+  });
+
+  it("공유 폴더 안 내 폴더를 다른 멤버가 바꾸면 따르고, 내가 바꾼 것은 올린다", async () => {
+    await useStorage.getState().init();
+    await getDB().folders.bulkPut([
+      { id: "fW", name: "가족여행", serverName: "가족여행", parentFolderId: null, remote: true, createdAt: NOW, updatedAt: NOW },
+      { id: "mine", name: "숙소", serverName: "숙소", parentFolderId: "fW", createdAt: NOW, updatedAt: NOW },
+      { id: "mine2", name: "맛집 목록", serverName: "맛집", parentFolderId: "fW", createdAt: NOW, updatedAt: NOW },
+    ]);
+    const shareFolderFn = vi.fn(async (id: string, name: string, _t: string, parentId?: string) =>
+      folderSummary(id, parentId ?? null, "editor", name),
+    );
+    configureMembership({
+      folderApi: fakeFolderApi({
+        shareFolder: shareFolderFn,
+        myFolders: vi.fn(async () => [
+          folderSummary("fW", null, "editor", "가족여행"),
+          folderSummary("mine", "fW", "editor", "호텔"),
+          folderSummary("mine2", "fW", "editor", "맛집"),
+        ]),
+      }),
+    });
+    await syncMyBoards();
+    expect((await getDB().folders.get("mine"))?.name).toBe("호텔");
+    expect(shareFolderFn).toHaveBeenCalledWith("mine2", "맛집 목록", session.accessToken, "fW");
+    expect(await getDB().folders.get("mine2")).toMatchObject({ name: "맛집 목록", serverName: "맛집 목록" });
+    expect(shareFolderFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("처음 공유해 올린 폴더도 서버 이름을 기준으로 적어 다른 멤버의 이름 바꾸기를 덮지 않는다", async () => {
+    await useStorage.getState().init();
+    const share = (top: boolean): FolderShare => ({ role: "owner", ownerName: "동환", userId: "me", top });
+    await getDB().folders.bulkPut([
+      { id: "fW", name: "가족여행", serverName: "가족여행", parentFolderId: null, share: share(true), createdAt: NOW, updatedAt: NOW },
+      { id: "fNew", name: "숙소", parentFolderId: "fW", createdAt: NOW, updatedAt: NOW },
+    ]);
+    const shareFolderFn = vi.fn(async (id: string, name: string, _t: string, parentId?: string) =>
+      folderSummary(id, parentId ?? null, "owner", name),
+    );
+    let server = [folderSummary("fW", null, "owner", "가족여행")];
+    configureMembership({ folderApi: fakeFolderApi({ shareFolder: shareFolderFn, myFolders: vi.fn(async () => server) }) });
+    await syncMyBoards(); // fNew 를 처음 올린다
+    expect(shareFolderFn).toHaveBeenCalledWith("fNew", "숙소", session.accessToken, "fW");
+    expect((await getDB().folders.get("fNew"))?.serverName).toBe("숙소");
+    shareFolderFn.mockClear();
+    server = [folderSummary("fW", null, "owner", "가족여행"), folderSummary("fNew", "fW", "owner", "호텔")];
+    await syncMyBoards(); // 다른 멤버가 「호텔」로 바꿨다
+    expect((await getDB().folders.get("fNew"))?.name).toBe("호텔");
+    expect(shareFolderFn).not.toHaveBeenCalled();
+  });
+
+  it("연달아 이름을 바꾸면 앞 요청이 끝난 뒤 마지막 이름을 올린다", async () => {
+    await useStorage.getState().init();
+    const calls: string[] = [];
+    let releaseFirst: () => void = () => {};
+    const share = vi.fn(async (id: string, name: string) => {
+      calls.push(name);
+      if (calls.length === 1) await new Promise<void>((r) => (releaseFirst = r));
+      return { ...summary(id, "owner"), name, folderId: "fW" };
+    });
+    configureMembership({ api: fakeShareApi({ share }) });
+    await getDB().folders.put({
+      id: "fW",
+      name: "가족여행",
+      parentFolderId: null,
+      share: { role: "owner", ownerName: "동환", userId: "me", top: true },
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await getDB().boards.put(makeBoard("c", { name: "새 캔버스", serverName: "새 캔버스", folderId: "fW" }));
+    useShare.getState().restoreShared("c", "owner");
+    await useWorkspace.getState().renameBoard("c", "A");
+    await vi.waitFor(() => expect(calls).toEqual(["A"]));
+    await useWorkspace.getState().renameBoard("c", "B");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toEqual(["A"]); // 앞 요청이 끝나기 전에는 보내지 않는다
+    releaseFirst();
+    await vi.waitFor(() => expect(calls).toEqual(["A", "B"]));
+    await vi.waitFor(async () => expect((await getDB().boards.get("c"))?.serverName).toBe("B"));
+  });
+});

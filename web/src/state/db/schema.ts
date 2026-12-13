@@ -156,6 +156,11 @@ export interface Board {
    * 없거나 모르는 값이면 유리로 읽는다(`wallMaterialFor`). 비인덱스 optional이라 Dexie 버전은 그대로.
    */
   wallMaterial?: string;
+  /**
+   * moss/130: 마지막으로 서버와 맞춘 이름. 로컬 이름과 다르면 이 기기에서 바꾼 것이라 서버에 올리고,
+   * 같은데 서버 이름이 다르면 다른 멤버가 바꾼 것이라 따른다. 비인덱스 optional.
+   */
+  serverName?: string;
   createdAt: number;
   updatedAt: number;
   lastOpenedAt: number;
@@ -176,6 +181,8 @@ export interface Folder {
    * 공유 폴더 안에 새로 만들어 아직 서버에 없는 폴더는 없다 — 다음 동기화가 올린다.
    */
   share?: FolderShare;
+  /** moss/130: 마지막으로 서버와 맞춘 이름. Board.serverName 과 같은 규칙이다. 비인덱스 optional. */
+  serverName?: string;
   createdAt: number;
   updatedAt: number;
 }
