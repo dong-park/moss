@@ -26,7 +26,8 @@ import {
   type FinderItem,
 } from "./finderModel";
 import { useFinder } from "./finderStore";
-import { CanvasGlyph, FolderDeleteDialog, FolderGlyph, SharedBadge, messageOf } from "./FinderWindow";
+import { FolderDeleteDialog, messageOf } from "./FinderWindow";
+import { CanvasGlyph, FolderGlyph, SharedBadge } from "./glyphs";
 
 /**
  * finder-folders N10: 좁은 화면의 Finder(설계 `spec/finder-folders.md` 「모바일」).
