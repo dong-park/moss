@@ -127,13 +127,13 @@ def canvas_bg(dim=False):
 
 
 TREE_SIDE = [
+    '<div class="sec">공유받은 폴더</div>',
+    row("📁 팀 기획 <span style='color:#8e8e93;font-size:10px'>지수</span>"),
     '<div class="sec">위치</div>',
     row("▾ root", True),
     row("🖼 동환", indent=1),
-    row("▸ 📁 웨딩", indent=1),
+    row("▸ 📁 웨딩 <span class=share>3명</span>", indent=1),
     row("▸ 📁 일", indent=1),
-    '<div class="sec">공유</div>',
-    row("📁 웨딩 <span class=share>3명</span>"),
 ]
 
 # ── 장면 1 ─────────────────────────────────────────────
@@ -152,7 +152,7 @@ s1_to = (
         TREE_SIDE,
         "root",
         [it("cb", "동환", "기본 캔버스"), it("f", "웨딩", "2개 항목"), it("f", "일", "5개 항목"), it("c", "식전영상", "캔버스")],
-        '<div class="mark" style="position:absolute;left:6px;top:28px;width:140px;height:110px">' + mn(3, "right:-12px;top:-12px") + "</div>",
+        '<div class="mark" style="position:absolute;left:6px;top:28px;width:140px;height:202px">' + mn(3, "right:-12px;top:-12px") + "</div>",
     )
     + dock('<span class="mark" style="position:absolute;inset:-2px">' + mn(2, "left:-12px;top:-30px") + "</span>")
     + '<div class="call" style="left:620px;top:310px;width:220px">폴더 카드는 캔버스에서 사라진다. 폴더는 Finder 안에만 있다.</div>'
@@ -166,7 +166,7 @@ S1 = board(
      ("3", "폴더 트리가 없다.")],
     [("1", "캔버스 위 폴더 카드가 사라진다 — 캔버스에는 메모·사진·메모판만 남는다."),
      ("2", "도크 폴더 아이콘이 Finder 창을 연다 — 어느 캔버스에 있든 한 번에 연다."),
-     ("3", "왼쪽 트리에 폴더 안의 폴더가 보인다 — 깊은 폴더도 펼쳐서 찾는다.")],
+     ("3", "사이드바 맨 위에 공유받은 폴더, 그 아래 내 폴더 트리가 있다 — 남이 준 폴더도 깊은 내 폴더도 바로 찾는다.")],
     "도크 모양은 시안이다(확인 안 됨). Finder 항목 이름은 예시다. 기본 캔버스 이름 \"동환\"은 계정 이름 예시다.",
 )
 
