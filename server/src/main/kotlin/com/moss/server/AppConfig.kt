@@ -143,6 +143,20 @@ fun parseBoardId(raw: String?): String {
     return id
 }
 
+/** 폴더 id. 마이그레이션 폴더는 `f-` + 보드 id(최대 66자)라 보드 id보다 길 수 있다. */
+private val FOLDER_ID_RE = Regex("^[A-Za-z0-9_-]{1,80}$")
+
+fun parseFolderId(raw: String?): String {
+    val id = raw ?: throw InvalidRequestException("폴더 id 가 필요해요")
+    if (!FOLDER_ID_RE.matches(id)) throw InvalidRequestException("폴더 id 형식이 올바르지 않아요")
+    return id
+}
+
+/**
+ * 마이그레이션이 캔버스를 감쌀 폴더의 id. V13 SQL(`'f-' || id`)과 web N2가 같은 규칙을 쓴다.
+ */
+fun folderIdForCanvas(boardId: String): String = "f-$boardId"
+
 fun parseUuid(raw: String?, field: String = "id"): UUID =
     try {
         UUID.fromString(raw ?: throw InvalidRequestException("$field 가 필요해요"))
