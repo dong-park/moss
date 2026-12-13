@@ -6,7 +6,7 @@ import type { Card, CardKind, Viewport } from "@/state/workspace";
  * 사진은 JSON Canvas 노드로 내보내지 않으므로 사진에 걸린 선도 내보내지 않는다(jsonCanvasExport).
  * 메모판(frame)은 제외(판 테두리 hover가 안쪽 핸들과 다툰다, spec §0).
  */
-export const CONNECTABLE_KINDS: readonly CardKind[] = ["text", "board", "textbox", "photo"];
+export const CONNECTABLE_KINDS: readonly CardKind[] = ["text", "textbox", "photo"];
 
 export function isConnectableCard(card: Card): boolean {
   return CONNECTABLE_KINDS.includes(card.kind);

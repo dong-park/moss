@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Board, Connection, Note } from "@/state/db/schema";
+import type { Connection, LegacyBoard, Note } from "@/state/db/schema";
 import { SYSTEM_BOARD_ID } from "@/state/boardIds";
 import {
   applyFolderMigration,
@@ -10,8 +10,8 @@ import {
 
 // finder-folders N2: 캔버스 밑 캔버스와 파일함 카드를 폴더로 바꾼다.
 
-function board(id: string, name: string, parentBoardId?: string | null): Board {
-  const b: Board = {
+function board(id: string, name: string, parentBoardId?: string | null): LegacyBoard {
+  const b: LegacyBoard = {
     id,
     name,
     isSystem: id === SYSTEM_BOARD_ID,
@@ -112,7 +112,7 @@ describe("설계 그림의 예시 트리", () => {
       { id: "f-wedding", name: "웨딩", parentFolderId: null, createdAt: 10, updatedAt: 10 },
     ]);
     // 캔버스 밑 캔버스가 남지 않는다.
-    for (const b of out.boards) expect(b.parentBoardId ?? null).toBeNull();
+    for (const b of out.boards) expect((b as LegacyBoard).parentBoardId ?? null).toBeNull();
   });
 
   it("파일함 카드와 그 카드에 붙은 연결선만 지운다", () => {

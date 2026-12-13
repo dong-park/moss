@@ -120,7 +120,7 @@ describe("v5 새 DB로 시작 (FEAT-sticky-redesign n3)", () => {
     dbs.push(v5db);
     await v5db.open();
 
-    expect(v5db.verno).toBe(9);
+    expect(v5db.verno).toBe(10);
     expect(await v5db.notes.count()).toBe(0);
     expect(await v5db.boards.count()).toBe(0);
     expect(await v5db.connections.count()).toBe(0);
@@ -134,15 +134,15 @@ describe("v5 새 DB로 시작 (FEAT-sticky-redesign n3)", () => {
     expect(isOpfsPurgePending()).toBe(true);
   });
 
-  it("new rows survive reopen, parentBoardId index exists", async () => {
+  it("new rows survive reopen, folderId index exists", async () => {
     const name = nextName();
     const db = createDB(name);
     dbs.push(db);
     await db.open();
-    expect(db.verno).toBe(9);
+    expect(db.verno).toBe(10);
 
     await db.notes.put(makeNote({ id: "fresh-1", content: "새 메모" }));
-    await db.boards.put(makeBoard({ id: "board-a", parentBoardId: "board-root" }));
+    await db.boards.put(makeBoard({ id: "board-a", folderId: "folder-root" }));
     db.close();
 
     const reopened = createDB(name);
@@ -152,7 +152,7 @@ describe("v5 새 DB로 시작 (FEAT-sticky-redesign n3)", () => {
     const note = await reopened.notes.get("fresh-1");
     expect(note?.content).toBe("새 메모");
 
-    const children = await reopened.boards.where("parentBoardId").equals("board-root").toArray();
+    const children = await reopened.boards.where("folderId").equals("folder-root").toArray();
     expect(children.map((b) => b.id)).toEqual(["board-a"]);
   });
 

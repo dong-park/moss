@@ -39,8 +39,6 @@ export interface MemoSort {
 export interface MemoFilters {
   /** "all" 또는 보드 키(시스템은 "system", 사용자 보드는 id) 목록. */
   boardFilter: "all" | string[];
-  /** 선택한 보드의 하위 함(서브보드)까지 포함할지. */
-  includeSubboards: boolean;
   /** 메모판(frame) id 필터. null이면 전체. */
   frameFilter: string[] | null;
   /** true=첨부 있는 행만, false=첨부 없는 행만, null=전체. */
@@ -57,7 +55,7 @@ export interface MemoRow extends Omit<MemoPresentation, "preview" | "searchText"
   searchText: string;
   /** storage 기준 boardId(null=시스템 보드). */
   boardId: string | null;
-  /** 보드 경로 라벨 — "루트 › 함이름" (시스템 보드는 시스템 라벨). */
+  /** 보드 이름 라벨 (시스템 보드는 시스템 라벨). */
   boardPath: string;
   frameId?: string;
   frameName?: string;
@@ -77,7 +75,6 @@ export const DEFAULT_SORT: MemoSort = { key: "updatedAt", dir: "desc" };
 export function defaultFilters(currentBoardId: string): MemoFilters {
   return {
     boardFilter: [currentBoardId],
-    includeSubboards: true,
     frameFilter: null,
     hasAttachment: null,
     query: "",
@@ -89,34 +86,7 @@ export function boardKeyOf(noteBoardId: string | null): string {
   return noteBoardId ?? SYSTEM_BOARD_KEY;
 }
 
-/**
- * rootKey의 자손까지 포함한 보드 키 집합(자신 포함). 사이클 방어.
- * 시스템 보드의 자손은 parentBoardId==="system"인 보드들과 그 후손이다.
- */
-export function descendantBoardKeys(
-  boards: Board[],
-  rootKey: string,
-): Set<string> {
-  const out = new Set<string>([rootKey]);
-  let frontier = [rootKey];
-  while (frontier.length > 0) {
-    const next: string[] = [];
-    for (const b of boards) {
-      const parent = b.parentBoardId ?? null;
-      if (parent && frontier.includes(parent) && !out.has(b.id)) {
-        out.add(b.id);
-        next.push(b.id);
-      }
-    }
-    frontier = next;
-  }
-  return out;
-}
-
-/**
- * 보드 경로 라벨. boardId=null이면 시스템 라벨. 루트→현재 순 이름을 " › "로 잇는다.
- * 시스템 보드에 직접 매달린 함은 "시스템 › 함이름"으로 표기한다. 사이클 방어.
- */
+/** 보드 이름 라벨. boardId=null이거나 시스템 보드면 시스템 라벨. 이름이 없으면 시스템 라벨. */
 export function boardPathLabel(
   boards: Board[],
   boardId: string | null,
@@ -137,22 +107,7 @@ function boardPathLabelFromMap(
 ): string {
   // 온보딩 뒤 시스템 보드는 평범한 보드 행이다. 행 이름 대신 시스템 라벨을 쓴다.
   if (boardId === null || boardId === SYSTEM_BOARD_ID) return systemLabel;
-  const chain: string[] = [];
-  const guard = new Set<string>();
-  let id: string | null | undefined = boardId;
-  while (id && !guard.has(id)) {
-    guard.add(id);
-    const board = map.get(id);
-    if (!board) break;
-    chain.unshift(board.name);
-    const parent = board.parentBoardId ?? null;
-    if (parent === SYSTEM_BOARD_ID) {
-      chain.unshift(systemLabel);
-      break;
-    }
-    id = parent;
-  }
-  return chain.length > 0 ? chain.join(" › ") : systemLabel;
+  return map.get(boardId)?.name ?? systemLabel;
 }
 
 /** 본문 평문(전체) → 평문 1줄 미리보기(대소문자 보존). 이중 파싱 방지(P1-6). */
@@ -256,26 +211,9 @@ function badgeTotal(counts: BlockCounts): number {
   return counts.image + counts.link + counts.audio + counts.file;
 }
 
-function selectedBoardKeys(filters: MemoFilters, boards: Board[]): Set<string> | null {
-  if (filters.boardFilter === "all") return null;
-  const out = new Set<string>();
-  for (const key of filters.boardFilter) {
-    if (filters.includeSubboards) {
-      for (const k of descendantBoardKeys(boards, key)) out.add(k);
-    } else {
-      out.add(key);
-    }
-  }
-  return out;
-}
-
 /** 보드·메모판·첨부 필터 적용. 검색은 별도(applySearch). */
-export function applyFilters(
-  rows: MemoRow[],
-  filters: MemoFilters,
-  boards: Board[],
-): MemoRow[] {
-  const boardKeys = selectedBoardKeys(filters, boards);
+export function applyFilters(rows: MemoRow[], filters: MemoFilters): MemoRow[] {
+  const boardKeys = filters.boardFilter === "all" ? null : new Set(filters.boardFilter);
   const frameSet = filters.frameFilter ? new Set(filters.frameFilter) : null;
   return rows.filter((r) => {
     if (boardKeys && !boardKeys.has(boardKeyOf(r.boardId))) return false;
@@ -339,12 +277,7 @@ export function deriveRows(
   sort: MemoSort,
   systemLabel: string = systemBoardName(boards),
 ): MemoRow[] {
-  return deriveFromBase(
-    buildMemoRows(notes, boards, systemLabel),
-    boards,
-    filters,
-    sort,
-  );
+  return deriveFromBase(buildMemoRows(notes, boards, systemLabel), filters, sort);
 }
 
 /**
@@ -354,11 +287,10 @@ export function deriveRows(
  */
 export function deriveFromBase(
   baseRows: MemoRow[],
-  boards: Board[],
   filters: MemoFilters,
   sort: MemoSort,
 ): MemoRow[] {
-  const filtered = applyFilters(baseRows, filters, boards);
+  const filtered = applyFilters(baseRows, filters);
   const searched = applySearch(filtered, filters.query);
   return applySort(searched, sort);
 }
@@ -375,7 +307,6 @@ interface MemoTableStore {
 
   sort: MemoSort;
   boardFilter: "all" | string[];
-  includeSubboards: boolean;
   frameFilter: string[] | null;
   hasAttachment: boolean | null;
   query: string;
@@ -401,7 +332,6 @@ interface MemoTableStore {
 
   setSort: (key: MemoSortKey) => void;
   setBoardFilter: (filter: "all" | string[]) => void;
-  setIncludeSubboards: (include: boolean) => void;
   setFrameFilter: (frames: string[] | null) => void;
   setHasAttachment: (v: boolean | null) => void;
   setQuery: (q: string) => void;
@@ -460,7 +390,6 @@ export const useMemoTable = create<MemoTableStore>((set, get) => ({
 
   sort: DEFAULT_SORT,
   boardFilter: [SYSTEM_BOARD_ID],
-  includeSubboards: true,
   frameFilter: null,
   hasAttachment: null,
   query: "",
@@ -548,7 +477,6 @@ export const useMemoTable = create<MemoTableStore>((set, get) => ({
     }),
 
   setBoardFilter: (boardFilter) => set({ boardFilter }),
-  setIncludeSubboards: (includeSubboards) => set({ includeSubboards }),
   setFrameFilter: (frameFilter) => set({ frameFilter }),
   setHasAttachment: (hasAttachment) => set({ hasAttachment }),
   setQuery: (query) => {
@@ -727,7 +655,6 @@ export function __resetMemoTableForTest(): void {
     loadError: null,
     sort: DEFAULT_SORT,
     boardFilter: [SYSTEM_BOARD_ID],
-    includeSubboards: true,
     frameFilter: null,
     hasAttachment: null,
     query: "",

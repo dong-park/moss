@@ -66,8 +66,8 @@ it("tap selects; long press drag uses the real membership and undo boundary", as
   pressUndo();
   expect(card(id)).toMatchObject({ x: 1000, y: 1000 });
 });
-it("fit all includes board cards and dispersed cards below the automatic fit minimum", () => {
-  useWorkspace.setState({ cards: [{ id: "a", kind: "board", x: -10000, y: -5000, width: 240, height: 160, content: "" }, { id: "b", kind: "text", x: 10000, y: 5000, width: 240, content: "" }] });
+it("fit all includes frame cards and dispersed cards below the automatic fit minimum", () => {
+  useWorkspace.setState({ cards: [{ id: "a", kind: "frame", x: -10000, y: -5000, width: 240, height: 160, content: "" }, { id: "b", kind: "text", x: 10000, y: 5000, width: 240, content: "" }] });
   useWorkspace.getState().fitAllCards({ width: 390, height: 700 });
   const v = useWorkspace.getState().viewport;
   expect(v.scale).toBeLessThan(0.25);
@@ -163,9 +163,9 @@ it("editable controls and pen mode receive touch input without canvas navigation
   pointer(window, "pointermove", 2, 200, 200);
   expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale: 1 });
 });
-it("overview button uses measured canvas bounds, includes a board-only canvas and handles empty", () => {
+it("overview button uses measured canvas bounds, includes a frame-only canvas and handles empty", () => {
   const { root } = mount();
-  useWorkspace.setState({ cards: [{ id: "b", kind: "board", x: 3000, y: 4000, width: 240, height: 160, content: "" }] });
+  useWorkspace.setState({ cards: [{ id: "b", kind: "frame", x: 3000, y: 4000, width: 240, height: 160, content: "" }] });
   fireEvent.click(root.querySelector('[aria-label="전체 보기"]')!);
   const v = useWorkspace.getState().viewport;
   expect(v.scale).toBe(1);

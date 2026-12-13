@@ -88,11 +88,11 @@ describe("searchMemos — 매칭·랭킹 (AC-1)", () => {
     expect(r.map((x) => x.id)).toEqual(["both"]);
   });
 
-  it("text 카드만 검색 대상 — image/board 등은 제외", () => {
+  it("text 카드만 검색 대상 — image/frame 등은 제외", () => {
     const cards = [
       card("text", "회고"),
       card("img", "회고", "image"),
-      card("board", "회고", "board"),
+      card("frame", "회고", "frame"),
     ];
     const r = searchMemos(cards, "회고");
     expect(r.map((x) => x.id)).toEqual(["text"]);

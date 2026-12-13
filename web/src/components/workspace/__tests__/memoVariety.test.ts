@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  BOARD_ROTATION_MAX_DEG,
   MEMO_ROTATION_MAX_DEG,
   MEMO_TINT_COUNT,
   MEMO_TINTS,
-  CARD_LIFT_DEG,
   cardRotationDeg,
   formatDeg,
   memoBaseTransform,
@@ -76,20 +74,9 @@ describe("FEAT-memo-variety · 각도", () => {
     expect(memoLiftedTransform(frame)).toBeUndefined();
   });
 
-  it("파일함(board)은 메모보다 작은 상한(±1도) 안에서 기울고 마카를 들어도 그대로다", () => {
-    for (const id of randomIds(1000)) {
-      const deg = cardRotationDeg(id, "board");
-      expect(deg).toBeGreaterThanOrEqual(-BOARD_ROTATION_MAX_DEG);
-      expect(deg).toBeLessThanOrEqual(BOARD_ROTATION_MAX_DEG);
-    }
-    const b = { id: "b1", kind: "board" };
-    expect(memoBaseTransform(b)).toBe(
-      `rotate(${formatDeg(cardRotationDeg("b1", "board"))}deg)`,
-    );
-    // 들면 고유 각도에서 CARD_LIFT_DEG만큼 더 기운다(메모와 같은 규칙).
-    expect(memoLiftedTransform(b)).toBe(
-      `scale(1.03) rotate(${formatDeg(cardRotationDeg("b1", "board") - CARD_LIFT_DEG)}deg)`,
-    );
+  it("finder-folders N9: 옛 파일함(board) 종류는 기울지 않는다", () => {
+    expect(cardRotationDeg("b1", "board")).toBe(0);
+    expect(memoBaseTransform({ id: "b1", kind: "board" })).toBeUndefined();
   });
 
   it("formatDeg: 소수 둘째 자리로 반올림하고 꼬리 0을 뗀다", () => {

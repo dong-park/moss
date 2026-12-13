@@ -83,14 +83,14 @@ describe("AC-1: 단축키 진입 — addCardAtViewportCenter", () => {
 });
 
 describe("n10 브라우저 결함4: 독 Enter/가운데 생성이 같은 자리에 겹치지 않는다", () => {
-  it("메모판 → 메모 → 파일함을 연달아 화면 가운데에 만들면 서로 겹치지 않는다", async () => {
+  it("메모판 → 메모 → 메모를 연달아 화면 가운데에 만들면 메모끼리 겹치지 않는다", async () => {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
     useWorkspace.setState({ cards: [] });
     const viewportSize = { width: 1000, height: 600 };
     const frameId = useWorkspace.getState().addFrameAtViewportCenter(viewportSize);
     const textId = useWorkspace.getState().addCardAtViewportCenter("text", viewportSize);
-    const boardId = useWorkspace.getState().createSubcanvasAtViewportCenter(viewportSize);
+    const boardId = useWorkspace.getState().addCardAtViewportCenter("text", viewportSize);
     await new Promise((r) => setTimeout(r, 5));
 
     const cards = useWorkspace.getState().cards;
@@ -98,7 +98,7 @@ describe("n10 브라우저 결함4: 독 Enter/가운데 생성이 같은 자리�
     const text = cards.find((c) => c.id === textId)!;
     const board = cards.find((c) => c.id === boardId)!;
 
-    // frame은 배경 레이어라 겹쳐도 무방 — 메모와 파일함(둘 다 비-frame)만 서로
+    // frame은 배경 레이어라 겹쳐도 무방 — 두 메모(둘 다 비-frame)만 서로
     // 겹치지 않으면 된다(하나를 살짝 끌면 바로 밑 카드에 흡수되던 결함4).
     const overlap =
       text.x < board.x + board.width &&

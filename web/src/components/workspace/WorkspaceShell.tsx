@@ -8,10 +8,8 @@ import { SaveFeedback } from "./SaveFeedback";
 import { Canvas } from "@/components/workspace/Canvas";
 import { MemoTable } from "@/components/workspace/table/MemoTable";
 import { ViewToggle } from "@/components/workspace/table/ViewToggle";
-import { Breadcrumb } from "@/components/workspace/Breadcrumb";
 import { CanvasTabs } from "@/components/workspace/CanvasTabs";
 import { loadTabs } from "@/state/canvasTabs";
-import { SubcanvasUndoToast } from "@/components/workspace/SubcanvasUndoToast";
 import { MemoExpandDialog } from "@/components/workspace/cards/MemoExpandDialog";
 import { MemberDeleteConfirmDialog } from "@/components/workspace/MemberDeleteConfirmDialog";
 import { Dock } from "@/components/workspace/Dock";
@@ -314,12 +312,6 @@ export function WorkspaceShell() {
                     <CanvasTabs activeBoardId={boardId} />
                   </div>
                 )}
-                {/* FEAT-subcanvas: 서브 캔버스 경로 — 탭 줄 아래 고정 오버레이(중첩 시에만 렌더). */}
-                {!simpleMode && (
-                  <div data-workspace-editor-header className="fixed top-16 left-3 max-w-[calc(100vw-24px)] sm:top-14 sm:max-w-[calc(100vw-300px)] z-[var(--z-panel)]">
-                    <Breadcrumb />
-                  </div>
-                )}
                 {!simpleMode && (
                   <Dock
                     onSignalsClick={() => setSignalsOpen((v) => !v)}
@@ -337,8 +329,6 @@ export function WorkspaceShell() {
             <SignalsPanel open={signalsOpen} onClose={() => setSignalsOpen(false)} />
             <MemoExpandDialog />
             <MemberDeleteConfirmDialog />
-            {/* FEAT-subcanvas: 함 삭제 5초 undo 토스트 (position: fixed bottom-center). */}
-            <SubcanvasUndoToast />
             <FolderUndoToast />
             <ExportModal />
             <ImportDialog />

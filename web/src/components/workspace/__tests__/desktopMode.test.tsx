@@ -28,12 +28,6 @@ vi.mock("@/components/workspace/table/MemoTable", () => ({
 vi.mock("@/components/workspace/table/ViewToggle", () => ({
   ViewToggle: () => <div data-testid="view-toggle" />,
 }));
-vi.mock("@/components/workspace/Breadcrumb", () => ({
-  Breadcrumb: () => <div data-testid="breadcrumb" />,
-}));
-vi.mock("@/components/workspace/SubcanvasUndoToast", () => ({
-  SubcanvasUndoToast: () => <div />,
-}));
 vi.mock("@/components/workspace/cards/MemoExpandDialog", () => ({
   MemoExpandDialog: () => <div />,
 }));
@@ -135,7 +129,7 @@ describe("WorkspaceShell · macOS 데스크톱 투명 오버레이 모드", () =
     expect(useWorkspace.getState().simpleMode).toBe(true);
     expect(document.documentElement.dataset.desktop).toBe("1");
     expect(screen.queryByTestId("workspace-controls")).toBeNull();
-    expect(screen.queryByTestId("breadcrumb")).toBeNull();
+    expect(screen.queryByTestId("canvas-tabs")).toBeNull();
     expect(screen.queryByTestId("dock")).toBeNull();
     expect(container.querySelector("[data-simple-toggle]")).toBeNull();
     expect(screen.queryByTestId("canvas")).toBeTruthy();

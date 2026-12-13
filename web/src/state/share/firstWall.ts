@@ -7,11 +7,11 @@
  * 첫 벽과 행이 겹친다. 그래서 공유하는 순간 같은 내용을 새 id의 새 벽으로 옮겨 그 벽을 공유하고,
  * 첫 벽은 이 기기에만 남는다.
  *
- * 순서: 로그인 확인 → 새 벽 만들기 → 메모·연결선·파일함 옮기기 → 새 벽 공유 시작 → 새 벽으로 이동.
+ * 순서: 로그인 확인 → 새 벽 만들기 → 메모·연결선 옮기기 → 새 벽 공유 시작 → 새 벽으로 이동.
  * 로그인을 가장 먼저 받아 실패하면 아무것도 건드리지 않는다. 공유가 실패하면 옮긴 것을 되돌리고
  * 새 벽을 지운다 — 내용은 첫 벽에 그대로 있다.
  *
- * "복사 후 비움" 대신 "옮기고 되돌림"을 고른 이유: 복사는 메모 id를 새로 매겨야 해서 판·연결선·함
+ * "복사 후 비움" 대신 "옮기고 되돌림"을 고른 이유: 복사는 메모 id를 새로 매겨야 해서 판·연결선
  * 참조를 전부 다시 이어야 하고, 같은 첨부 파일을 두 메모가 가리키게 된다. 옮기기는 같은 id를
  * 그대로 두므로 어느 순간에 끊겨도 메모는 둘 중 한 보드에 한 벌로 남는다.
  */
@@ -35,7 +35,7 @@ import {
 } from "@/state/ydoc/model";
 import { forgetSharedSnapshot, setSharedSnapshot } from "@/state/ydoc/sharedSnapshot";
 import { writeBoardRecord, writeToBoardDoc } from "@/state/ydoc/writeThrough";
-import { decodeSubcanvasRef, useWorkspace } from "@/state/workspace";
+import { isLegacyBoardNote, useWorkspace } from "@/state/workspace";
 import {
   ShareStartError,
   assertDeviceOwner,
@@ -46,19 +46,12 @@ import {
 } from "./store";
 import { acquireShareStartLock } from "./startLock";
 
-/** 함 카드가 가리키는 보드 id. 함 카드가 아니거나 content가 손상됐으면 undefined. */
-function boardRefOf(note: Pick<Note, "kind" | "content">): string | undefined {
-  return note.kind === "board" ? decodeSubcanvasRef(note.content) : undefined;
-}
-
 /** 첫 벽에서 새 벽으로 옮길 것. */
 export interface FirstWallPlan {
   notes: Note[];
   connections: Connection[];
   /** wall-marker n1: 첫 벽에 그은 마카 획. 메모와 함께 새 벽으로 간다(획 id는 그대로, 보드만 바뀐다). */
   strokes: WallStroke[];
-  /** 부모를 첫 벽에서 새 벽으로 바꿀 파일함 보드 id. */
-  childBoardIds: string[];
   /** 새 벽 이름 — 첫 벽 제목이 있으면 그 제목, 없으면 빈 문자열(= 이름 없는 보드). */
   name: string;
 }
@@ -66,8 +59,7 @@ export interface FirstWallPlan {
 /**
  * 첫 벽에서 무엇이 새 벽으로 가는지 정한다. 읽기만 한다.
  *
- * 남는 것: 다른 사람이 공유한 벽(`remote`)의 입구 카드와 이미 공유 중인 보드를 가리키는 카드.
- * 이 기기의 포인터이거나 이미 서버에 있는 보드의 자리라서 새 벽으로 옮기면 안 된다.
+ * 옛 파일함 카드는 옮기지 않는다 — 폴더는 Finder 안에만 있다.
  * 원본은 보드 문서이고 Dexie는 미러다 — 문서에 없는 옛 행은 미러로 채운다.
  */
 export async function planFirstWallMove(): Promise<FirstWallPlan> {
@@ -97,20 +89,7 @@ export async function planFirstWallMove(): Promise<FirstWallPlan> {
   for (const [id, row] of mirror) if (!byId.has(id)) byId.set(id, row);
 
   const boards = await storage.loadBoards();
-  const boardById = new Map(boards.map((b) => [b.id, b] as const));
-  const shareByBoard = useShare.getState().byBoard;
-
-  const notes: Note[] = [];
-  const childBoardIds: string[] = [];
-  for (const note of byId.values()) {
-    const ref = boardRefOf(note);
-    if (ref) {
-      const child = boardById.get(ref);
-      if (child?.remote || shareByBoard[ref]?.status === "shared") continue;
-      if (child && child.parentBoardId === SYSTEM_BOARD_ID) childBoardIds.push(ref);
-    }
-    notes.push(note);
-  }
+  const notes = [...byId.values()].filter((n) => !isLegacyBoardNote(n));
 
   // 연결선은 양 끝이 모두 옮겨지는 것만 함께 간다. 한쪽이 남으면 첫 벽에 그대로 둔다 — 화면은
   // 양 끝이 현재 카드일 때만 그리므로 남은 선은 보이지 않는다.
@@ -125,12 +104,11 @@ export async function planFirstWallMove(): Promise<FirstWallPlan> {
   // 벽 획은 메모와 달리 서로 이어진 것이 없어 전부 간다. 원본은 문서 하나뿐이다(로컬 미러 없음).
   const strokes = readStrokes(handle.doc);
 
-  const first = boardById.get(SYSTEM_BOARD_ID);
+  const first = boards.find((b) => b.id === SYSTEM_BOARD_ID);
   return {
     notes,
     connections: wholeConnections,
     strokes,
-    childBoardIds: [...new Set(childBoardIds)],
     name: first?.name?.trim() ?? "",
   };
 }
@@ -161,18 +139,6 @@ async function moveContents(plan: FirstWallPlan, fromId: string, toId: string): 
   }
 }
 
-/** 파일함 보드의 부모를 바꾸고 그 보드 문서의 메타도 맞춘다. */
-async function reparentChildren(childIds: string[], parentId: string): Promise<void> {
-  if (childIds.length === 0) return;
-  const storage = useStorage.getState();
-  for (const id of childIds) await storage.saveBoard({ id, parentBoardId: parentId });
-  const boards = await storage.loadBoards();
-  for (const id of childIds) {
-    const board = boards.find((b) => b.id === id);
-    if (board) await writeBoardRecord(board);
-  }
-}
-
 async function refreshBoards(): Promise<void> {
   const boards = await useStorage.getState().loadBoards();
   useWorkspace.setState({ boards });
@@ -195,7 +161,6 @@ async function rollback(plan: FirstWallPlan, newId: string): Promise<boolean> {
 async function rollbackBlocked(plan: FirstWallPlan, newId: string): Promise<boolean> {
   try {
     await moveContents(plan, newId, SYSTEM_BOARD_ID);
-    await reparentChildren(plan.childBoardIds, SYSTEM_BOARD_ID);
   } catch {
     return false;
   }
@@ -290,9 +255,8 @@ async function run(): Promise<string> {
     await writeBoardRecord(board);
     await refreshBoards();
 
-    // 4. 내용을 옮긴다. 파일함 부모를 먼저 바꿔 둬야 공유가 시작될 때 함께 올라간다.
+    // 4. 내용을 옮긴다.
     await moveContents(plan, SYSTEM_BOARD_ID, newId);
-    await reparentChildren(plan.childBoardIds, newId);
   } catch (err) {
     const restored = created ? await rollback(plan, newId) : true;
     unblock();

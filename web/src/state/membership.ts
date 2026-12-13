@@ -28,18 +28,8 @@ import { realFolderApi, realShareApi, type FolderApi, type ShareApi } from "./sh
 import { askMemberDelete } from "./share/memberDeleteConfirm";
 import { reconcileDeviceShared, useShare } from "./share/store";
 import { useStorage } from "./storage";
-import { isSystemBoardNote } from "./boardIds";
-import {
-  SYSTEM_BOARD_ID,
-  __internal,
-  aspectForKind,
-  encodeSubcanvas,
-  useWorkspace,
-  widthForKind,
-} from "./workspace";
+import { SYSTEM_BOARD_ID, useWorkspace } from "./workspace";
 import { deleteBoardDoc } from "./ydoc/activeDoc";
-import { deleteNoteRecord, writeNoteRecord } from "./ydoc/writeThrough";
-import { UNTRACKED_ORIGIN } from "./ydoc/origin";
 
 export interface MembershipDeps {
   api: ShareApi;
@@ -48,7 +38,7 @@ export interface MembershipDeps {
   /** y-indexeddb 문서 삭제. 테스트는 디스크를 건드리지 않게 대체한다. */
   deleteDoc: (boardId: string) => Promise<void>;
   /**
-   * 새로 공유된 파일함의 로컬 Y.Doc을 서버로 한 번 올린다 — 사용자가 열지 않아도
+   * 새로 공유된 캔버스의 로컬 Y.Doc을 서버로 한 번 올린다 — 사용자가 열지 않아도
    * 다른 멤버가 내용을 본다 (spec/share-subboards.md).
    */
   uploadDoc: (boardId: string, accessToken: string) => Promise<void>;
@@ -135,74 +125,6 @@ export async function purgeLocalBoardCopy(boardId: string): Promise<void> {
       await db.boards.delete(boardId);
     },
   );
-  await removeSystemBoardCards(boardId);
-}
-
-/** 시스템 보드에서 이 보드를 가리키는 함 카드 id들. */
-async function systemBoardCardIds(boardId: string): Promise<string[]> {
-  const content = encodeSubcanvas(boardId);
-  return (await getDB()
-    .notes.filter(
-      (n) => isSystemBoardNote(n) && n.kind === "board" && n.content === content,
-    )
-    .primaryKeys()) as string[];
-}
-
-/**
- * 시스템 보드에서 기존 카드와 겹치지 않는 자리. (40,40)에서 카드 크기+간격만큼
- * 오른쪽 아래로 민다.
- */
-async function freeSystemBoardSpot(): Promise<{ x: number; y: number }> {
-  const w = widthForKind("board");
-  const h = w / aspectForKind("board");
-  const gap = 24;
-  const taken = await getDB()
-    .notes.filter(isSystemBoardNote)
-    .toArray();
-  // ponytail: 대각선 선형 탐색 — 카드 수백 개면 O(n²)지만 시스템 보드는 작다.
-  for (let i = 0; ; i++) {
-    const x = 40 + i * (w + gap);
-    const y = 40 + i * (h + gap);
-    const hit = taken.some(
-      (n) =>
-        x < n.x + (n.width || w) && n.x < x + w && y < n.y + (n.height ?? h) && n.y < y + h,
-    );
-    if (!hit) return { x, y };
-  }
-}
-
-/**
- * 이 기기에 없던 공유 보드는 들어갈 입구가 없다 — 시스템 보드에 함 카드를 하나 만든다
- * (AC-17). 이미 있으면 만들지 않는다. 노트 행 모양은 브리지 notes.createBoard와 같다.
- */
-async function ensureSystemBoardCard(boardId: string): Promise<void> {
-  if ((await systemBoardCardIds(boardId)).length > 0) return;
-  const { x, y } = await freeSystemBoardSpot();
-  const note = await useStorage.getState().saveNote({
-    id: `c-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6)}`,
-    boardId: SYSTEM_BOARD_ID,
-    kind: "board",
-    content: encodeSubcanvas(boardId),
-    x,
-    y,
-    aiOptOut: false,
-    rotation: 0,
-  });
-  // cmd-z-undo n4: 멤버십 동기화 쓰기는 기록 안 하는 origin.
-  await writeNoteRecord(note, UNTRACKED_ORIGIN);
-  if (useWorkspace.getState().currentBoardId === SYSTEM_BOARD_ID) {
-    const card = __internal.decodeNoteToCard(note);
-    useWorkspace.setState((s) => ({ cards: [...s.cards, card] }));
-  }
-}
-
-async function removeSystemBoardCards(boardId: string): Promise<void> {
-  const ids = await systemBoardCardIds(boardId);
-  if (ids.length === 0) return;
-  await getDB().notes.bulkDelete(ids);
-  for (const id of ids) await deleteNoteRecord(id, SYSTEM_BOARD_ID, UNTRACKED_ORIGIN);
-  const gone = new Set(ids);
-  useWorkspace.setState((s) => ({ cards: s.cards.filter((c) => !gone.has(c.id)) }));
 }
 
 /** 보드를 목록에서 빼고, 보고 있던 보드면 시스템 보드로 돌린다. */
@@ -602,41 +524,32 @@ async function returnToSolo(boardIds: string[]): Promise<void> {
 }
 
 /**
- * 원격 사본 행을 만든다. 공유 폴더 안 캔버스는 그 폴더에 두고, 따로 공유받은 캔버스는
- * 홈 아래 입구 카드를 만든다(입구 카드는 N9가 Finder 로 대신한다).
+ * 원격 사본 행을 만든다. 공유 폴더 안 캔버스는 그 폴더에 둔다. 따로 공유받은 캔버스는 root 에
+ * 두고 Finder 「공유받은 폴더」 칸이 보여 준다.
  */
 async function saveRemoteBoard(summary: BoardSummary): Promise<void> {
-  const storage = useStorage.getState();
-  await storage.saveBoard({
+  await useStorage.getState().saveBoard({
     id: summary.id,
     name: summary.name,
     remote: true,
     folderId: summary.folderId ?? null,
-    parentBoardId: summary.folderId ? null : SYSTEM_BOARD_ID,
   });
-  if (!summary.folderId) await ensureSystemBoardCard(summary.id);
 }
 
 /**
- * undo 만료·포기로 로컬에서 되살릴 수 없게 지워진 공유 파일함의 서버 행을 지운다
- * (spec/share-subboards.md "미룬 것" — 파일함을 지울 때 서버 행 정리).
+ * undo 만료·포기로 로컬에서 되살릴 수 없게 지워진 공유 보드의 서버 행을 지운다.
  *
  * 되살릴 수 있는 단계에서 부르면 안 된다 — undo로 사본을 되돌려도 서버에서 먼저 사라진다.
- * 부모도 같이 지워졌으면 서버 cascade가 처리하므로 건너뛴다. 최상위 보드는 소유자 기기에서만
- * 지운다 — 서버에 저장된 사본이 /me/boards로 되살아나거나 저장 상한을 차지하지 않게 한다.
- * 다른 멤버가 있는 최상위 보드는 그 멤버가 D9 확인(confirmBoardDeletion) 때 있던 멤버일 때만
+ * 소유자 기기에서만 지운다 — 서버에 저장된 사본이 /me/boards로 되살아나거나 저장 상한을 차지하지
+ * 않게 한다. 다른 멤버가 있는 보드는 그 멤버가 D9 확인(confirmBoardDeletion) 때 있던 멤버일 때만
  * 지운다 — 확인 없이 생긴 멤버가 있으면 남겨 두어 멤버 모르게 사라지지 않게 한다.
  */
-export async function unshareRemovedSubBoards(boards: Board[]): Promise<void> {
+export async function unshareRemovedBoards(boards: Board[]): Promise<void> {
   if (boards.length === 0) return;
-  const deleted = new Set(boards.map((b) => b.id));
+  // 편집자의 사본은 건드리지 않는다.
   const targets = boards.filter((b) => {
     const info = useShare.getState().byBoard[b.id];
-    if (info?.status !== "shared") return false;
-    // 최상위 보드: 모든 보드가 서버에 있으니 지운 보드의 서버 사본도 지워야 /me/boards로 되살아나지 않고
-    // 저장 상한이 비워진다. 소유자만 지울 수 있다 — 편집자의 사본은 건드리지 않는다.
-    if (isTopLevel(b)) return info.role === "owner";
-    return b.parentBoardId != null && !deleted.has(b.parentBoardId);
+    return info?.status === "shared" && info.role === "owner";
   });
   if (targets.length === 0) return;
   let session;
@@ -647,9 +560,8 @@ export async function unshareRemovedSubBoards(boards: Board[]): Promise<void> {
   }
   const marks = new Map((await loadMarks(session.user.id)).map((m) => [m.boardId, m]));
   for (const board of targets) {
-    // 최상위 보드는 지금 멤버를 다시 본다. 멤버를 확인하지 못하면(오프라인) 지우지 않고
-    // 다음 syncMyBoards가 다시 본다.
-    if (isTopLevel(board) && (await checkMembers(board.id, marks.get(board.id), session)) !== "ok") {
+    // 지금 멤버를 다시 본다. 멤버를 확인하지 못하면(오프라인) 지우지 않고 다음 syncMyBoards가 다시 본다.
+    if ((await checkMembers(board.id, marks.get(board.id), session)) !== "ok") {
       continue;
     }
     await deleteServerCopy(board.id, session);
@@ -657,7 +569,7 @@ export async function unshareRemovedSubBoards(boards: Board[]): Promise<void> {
 }
 
 /**
- * 파일함 cascade가 행을 지우기 시작했지만 실행 취소 상태(pendingSubcanvasUndo)가 아직
+ * 폴더 지우기가 행을 지우기 시작했지만 실행 취소 상태(pendingFolderUndo)가 아직
  * 세워지지 않은 보드. 이 틈에 sync가 끼어도 서버 사본을 지우지 않는다. 단일 보드 삭제는
  * 실행 취소 상태를 행보다 먼저 세우므로 여기에 넣지 않는다.
  */
@@ -680,7 +592,7 @@ async function forgetServerBoard(userId: string, boardId: string): Promise<void>
 
 /**
  * 보드 행을 지우기 직전에 부른다. 로그인한 계정의 "이 기기에서 지운 보드"로 남긴다 — 편집자로
- * 받은 최상위 보드는 서버에서 지울 수 없으니 남기지 않는다. hold면 돌려준 함수를 부를 때까지
+ * 받은 보드는 서버에서 지울 수 없으니 남기지 않는다. hold면 돌려준 함수를 부를 때까지
  * (실행 취소 상태를 세울 때까지) 실행 취소 기간으로 본다. confirmBoardDeletion이 먼저 남긴
  * 승인 멤버(approvedMemberIds)는 그대로 둔다.
  */
@@ -693,7 +605,7 @@ export async function markServerDeletes(boards: Board[], hold: boolean): Promise
   const userId = useAuth.getState().session?.user.id;
   if (!userId) return release;
   const byBoard = useShare.getState().byBoard;
-  const targets = boards.filter((b) => !(isTopLevel(b) && byBoard[b.id]?.role === "editor"));
+  const targets = boards.filter((b) => byBoard[b.id]?.role !== "editor");
   const db = getDB();
   await db.transaction("rw", db.serverDeletes, async () => {
     for (const board of targets) {
@@ -720,7 +632,6 @@ function inUndoWindow(boardId: string): boolean {
   return (
     removing.has(boardId) ||
     ws.pendingBoardUndo?.board.id === boardId ||
-    ws.pendingSubcanvasUndo?.boards.some((b) => b.id === boardId) === true ||
     ws.pendingFolderUndo?.boards.some((b) => b.id === boardId) === true
   );
 }
@@ -753,7 +664,7 @@ async function deleteServerCopy(
 }
 
 /**
- * 최상위 보드의 서버 사본을 지우기 직전에 지금 멤버를 서버에 묻는다(캐시된 목록은 늦을 수 있다).
+ * 보드의 서버 사본을 지우기 직전에 지금 멤버를 서버에 묻는다(캐시된 목록은 늦을 수 있다).
  * D9 승인은 확인 당시 멤버에 대한 것이라, 소유자 말고 승인에 없던 멤버가 있으면 표시를 빼고 보통
  * 보드로 둔다. 확인 없이 지운 보드는 승인 멤버가 비어 있어 소유자 혼자일 때만 지운다.
  * 돌려주는 값: "ok" 지워도 된다 · "normal" 보통 보드로 둔다 · "gone" 서버에 이미 없다 · "retry" 일시 오류.
@@ -828,7 +739,7 @@ async function settleServerDeletes(
 }
 
 /**
- * D9 → A: 소유자가 서버에 저장된 최상위 보드를 지우기 전에 부른다. 다른 멤버가 있으면
+ * D9 → A: 소유자가 서버에 저장된 보드를 지우기 전에 부른다. 다른 멤버가 있으면
  * "멤버 N명의 보드에서도 사라집니다"를 묻고, 확정하면 그 자리에서 표시에 확인 당시 멤버
  * (approvedMemberIds)를 남긴다. undo 만료 뒤 지금 멤버가 그 안에 있을 때만 서버 사본을 지운다.
  * false면 호출자는 보드를 지우지 않는다. 멤버를 확인하지 못하면 수 없이 묻고, 승인 멤버를 남기지
@@ -838,7 +749,7 @@ export async function confirmBoardDeletion(boards: Board[]): Promise<boolean> {
   const byBoard = useShare.getState().byBoard;
   const targets = boards.filter((b) => {
     const info = byBoard[b.id];
-    return isTopLevel(b) && info?.status === "shared" && info.role === "owner";
+    return info?.status === "shared" && info.role === "owner";
   });
   if (targets.length === 0) return true;
   let session;
@@ -880,10 +791,6 @@ async function writeApprovals(userId: string, approved: Map<string, string[]>): 
   } catch (err) {
     console.warn("[moss] 지운 보드 표시 실패", [...approved.keys()], err);
   }
-}
-
-function isTopLevel(board: Board): boolean {
-  return !board.parentBoardId || board.parentBoardId === SYSTEM_BOARD_ID;
 }
 
 /**
@@ -1123,7 +1030,7 @@ export async function canCreateBoard(): Promise<boolean> {
 }
 
 /**
- * 이 기기에만 있는 최상위 보드. 파일함은 부모를 따라 올라가므로 고르는 대상이 아니다.
+ * 이 기기에만 있는 보드.
  * 공유 폴더 줄 안의 캔버스도 아니다 — 따로 저장하면 그 폴더에 넣지 못한다. 폴더 공유가 올린다.
  */
 export async function listUploadCandidates(): Promise<Board[]> {
@@ -1135,7 +1042,6 @@ export async function listUploadCandidates(): Promise<Board[]> {
     (b) =>
       !b.isSystem &&
       !b.remote &&
-      (!b.parentBoardId || b.parentBoardId === SYSTEM_BOARD_ID) &&
       byBoard[b.id]?.status !== "shared" &&
       !sharedFolderOf(folders, b.folderId),
   );

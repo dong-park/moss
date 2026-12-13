@@ -55,8 +55,6 @@ function seed(cards: Card[], selectedIds: string[] = []) {
     heldTool: null,
     draggingId: null,
     draggingMulti: false,
-    dropTargetFunnelId: null,
-    dropTargetCrumbId: null,
     dropTargetTrash: false,
     viewport: { x: 0, y: 0, scale: 1 },
   });
@@ -134,9 +132,9 @@ describe("FEAT-trash-drag · DraggableCard", () => {
       card({ id: "m2" }),
       card({ id: "m3" }),
       frameCard({ id: "f1" }),
-      { id: "b1", kind: "board", x: 0, y: 0, width: 200, content: "", boardRef: "sub" },
+      { id: "t1", kind: "textbox", x: 0, y: 0, width: 200, content: "글" },
     ];
-    seed(cards, ["m1", "m2", "m3", "f1", "b1"]);
+    seed(cards, ["m1", "m2", "m3", "f1", "t1"]);
     const removeSpy = vi.fn();
     const removeSelectedSpy = vi.fn();
     useWorkspace.setState({ remove: removeSpy, removeSelected: removeSelectedSpy });
@@ -187,30 +185,27 @@ describe("FEAT-trash-drag · DraggableCard", () => {
     }
   });
 
-  it("AC-6: 휴지통 위로 오면 크럼 강조를 버리고 휴지통 강조만 켠다", () => {
+  it("AC-6: 휴지통 위로 오면 판 강조를 버리고 휴지통 강조만 켠다", () => {
     const c = card({ id: "c1" });
     const removeSpy = vi.fn();
     useWorkspace.setState({ currentBoardId: SYSTEM_BOARD_ID, boards: [], remove: removeSpy });
-    seed([c]);
+    const frame = frameCard({ id: "f1", x: -500, y: -500, width: 2000, height: 2000 });
+    seed([frame, c]);
 
     const { container } = wrap(<DraggableCard card={c} />);
-    const crumb = document.createElement("div");
-    crumb.setAttribute("data-crumb-board-id", "P");
-
     const el = root(container, "c1");
     fireEvent.mouseDown(el, { button: 0, clientX: 0, clientY: 0 });
 
-    // 크럼 위 → 크럼 강조.
-    under([crumb]);
+    // 판 위 → 판 강조.
+    under([]);
     fireEvent.mouseMove(window, { clientX: 20, clientY: 0 });
-    expect(useWorkspace.getState().dropTargetCrumbId).toBe("P");
+    expect(useWorkspace.getState().dropTargetFrameId).toBe("f1");
 
-    // 휴지통 위 → 크럼 강조를 버리고 휴지통 강조만.
-    under([trashEl(), crumb]);
+    // 휴지통 위 → 판 강조를 버리고 휴지통 강조만.
+    under([trashEl()]);
     fireEvent.mouseMove(window, { clientX: 40, clientY: 0 });
     expect(useWorkspace.getState().dropTargetTrash).toBe(true);
-    expect(useWorkspace.getState().dropTargetCrumbId).toBeNull();
-    expect(useWorkspace.getState().dropTargetFunnelId).toBeNull();
+    expect(useWorkspace.getState().dropTargetFrameId).toBeNull();
 
     fireEvent.mouseUp(window, { clientX: 40, clientY: 0 });
   });

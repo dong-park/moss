@@ -25,8 +25,7 @@ import { IndexTab } from "./cards/text/IndexFace";
  *
  * 2단계 리뷰 P2: 메모판(frame)은 `/cards/v2/frame.png`가 없다(틀 렌더). 드래그
  * 프리뷰는 그 대신 독 아이콘(`/icons/dock/memoboard.png`)을 쓴다 — 빈 상자 대신
- * 무엇이 만들어지는지 알아볼 수 있게. 파일함(board)은 2026-09-23 마닐라 폴더 개선으로
- * `/cards/v2/board.png`(닫힌 폴더)가 생겨 이제 그 사진을 그대로 쓴다.
+ * 무엇이 만들어지는지 알아볼 수 있게.
  */
 /**
  * 2026-09-22: 프리뷰를 "놓으면 생길 카드 그 자체"로 맞췄다. 예전에는 카드 폭의
@@ -141,8 +140,7 @@ export function DockDragPreview() {
   );
   const width = baseW * scale;
   const height = baseH * scale;
-  // 파일함은 2026-10-18 macOS 오마주 SVG(닫힌 폴더)를 쓴다.
-  const imageSrc = kind === "board" ? "/cards/v2/mac/board.svg" : `/cards/v2/${kind}.png`;
+  const imageSrc = `/cards/v2/${kind}.png`;
   const backgroundSize = "contain";
 
   return (

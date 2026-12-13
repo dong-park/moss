@@ -20,13 +20,13 @@ import {
   syncMovedBoard,
   syncMovedFolder,
   syncMyBoards,
-  unshareRemovedSubBoards,
+  unshareRemovedBoards,
 } from "@/state/membership";
 import { useShare } from "@/state/share";
 import type { BoardMember, FolderApi, ShareApi } from "@/state/share";
 import { resetShareStore, restoreSharedFromDevice } from "@/state/share/store";
 import { useStorage } from "@/state/storage";
-import { SYSTEM_BOARD_ID, encodeSubcanvas, useWorkspace } from "@/state/workspace";
+import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
 import { destroyBoardDocs, getOrOpenBoardDoc } from "@/state/ydoc/activeDoc";
 import { putNote, readNotes } from "@/state/ydoc/model";
 
@@ -432,43 +432,18 @@ describe("n5 · openSharedBoard — 로컬에 없는 공유 보드 주소로 열
   });
 });
 
-describe("AC-17 · 받은 공유 보드는 시스템 보드 함 카드로 들어간다", () => {
-  async function boxCount(boardId: string): Promise<number> {
-    const content = encodeSubcanvas(boardId);
+// finder-folders N9: 따로 공유받은 캔버스는 기본 캔버스 위 함 카드 대신 Finder 「공유받은 폴더」 칸에 보인다.
+describe("AC-17 · 받은 공유 보드는 root 원격 사본이 되고 기본 캔버스에 카드를 만들지 않는다", () => {
+  async function systemBoardNotes(): Promise<number> {
     const dexie = await getDB()
-      .notes.filter(
-        (n) =>
-          (n.boardId === null || n.boardId === SYSTEM_BOARD_ID) &&
-          n.kind === "board" &&
-          n.content === content,
-      )
+      .notes.filter((n) => n.boardId === null || n.boardId === SYSTEM_BOARD_ID)
       .count();
     const handle = getOrOpenBoardDoc(SYSTEM_BOARD_ID);
     await handle.whenLoaded;
-    const doc = readNotes(handle.doc).filter((n) => n.kind === "board" && n.content === content).length;
-    expect(doc).toBe(dexie);
-    return dexie;
+    return dexie + readNotes(handle.doc).length;
   }
 
-  it("한 번 만들고, 두 번 불러도 1개, 사본을 지우면 0개", async () => {
-    await useStorage.getState().init();
-    configureMembership({
-      api: fakeShareApi({ myBoards: vi.fn(async () => [summary("s9", "editor")]) }),
-    });
-
-    await syncMyBoards();
-    expect(await boxCount("s9")).toBe(1);
-
-    await syncMyBoards();
-    expect(await boxCount("s9")).toBe(1);
-
-    await purgeLocalBoardCopy("s9");
-    expect(await boxCount("s9")).toBe(0);
-  });
-});
-
-describe("공유 보드 함 카드 배치 (/prove 관찰)", () => {
-  it("공유 보드 3개면 함 카드 좌표가 서로 다르다", async () => {
+  it("공유 보드 3개를 두 번 받아도 원격 사본 3개, 기본 캔버스 카드 0개, 사본을 지우면 목록에서 빠진다", async () => {
     await useStorage.getState().init();
     configureMembership({
       api: fakeShareApi({
@@ -481,40 +456,33 @@ describe("공유 보드 함 카드 배치 (/prove 관찰)", () => {
     });
 
     await syncMyBoards();
+    await syncMyBoards();
 
-    const cards = await getDB()
-      .notes.filter(
-        (n) =>
-          (n.boardId === null || n.boardId === SYSTEM_BOARD_ID) &&
-          n.kind === "board",
-      )
-      .toArray();
-    expect(cards).toHaveLength(3);
-    expect(new Set(cards.map((c) => `${c.x},${c.y}`)).size).toBe(3);
+    const remote = (await getDB().boards.toArray()).filter((b) => b.remote);
+    expect(remote.map((b) => b.id).sort()).toEqual(["p1", "p2", "p3"]);
+    expect(remote.every((b) => (b.folderId ?? null) === null)).toBe(true);
+    expect(remote.every((b) => !("parentBoardId" in b))).toBe(true);
+    expect(await systemBoardNotes()).toBe(0);
+
+    await purgeLocalBoardCopy("p1");
+    expect(await getDB().boards.get("p1")).toBeUndefined();
+    expect(await systemBoardNotes()).toBe(0);
   });
 });
 
-describe("공유 파일함 서버 정리 (spec/share-subboards.md)", () => {
-  it("되살릴 수 없게 지워진 공유 파일함만 서버에서 지운다", async () => {
+describe("지운 공유 보드 서버 정리", () => {
+  it("되살릴 수 없게 지워진 보드 가운데 내가 소유자로 공유한 것만 서버에서 지운다", async () => {
     const unshare = vi.fn<ShareApi["unshare"]>(async () => undefined);
     configureMembership({ api: fakeShareApi({ unshare }) });
     const share = useShare.getState();
-    share.restoreShared("root", "owner");
-    share.restoreShared("child", "editor");
-    share.restoreShared("grand", "editor");
-    share.restoreShared("loose", "editor");
-    useShare.getState().setLocal("localChild");
+    share.restoreShared("mine", "owner");
+    share.restoreShared("theirs", "editor");
+    useShare.getState().setLocal("solo");
 
-    await unshareRemovedSubBoards([
-      makeBoard("child", { parentBoardId: "root" }),
-      makeBoard("grand", { parentBoardId: "child" }),
-      makeBoard("loose"),
-      makeBoard("localChild", { parentBoardId: "child" }),
-    ]);
+    await unshareRemovedBoards([makeBoard("mine"), makeBoard("theirs"), makeBoard("solo")]);
 
-    // 부모도 같이 지워진 손자·공유 루트·비공유 파일함은 부르지 않는다.
-    expect(unshare.mock.calls.map((c) => c[0])).toEqual(["child"]);
-    expect(useShare.getState().byBoard.child).toBeUndefined();
+    // 편집자로 받은 보드와 공유하지 않은 보드는 부르지 않는다.
+    expect(unshare.mock.calls.map((c) => c[0])).toEqual(["mine"]);
   });
 });
 

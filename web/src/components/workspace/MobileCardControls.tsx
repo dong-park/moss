@@ -48,7 +48,6 @@ export function MobileCardControls({ compact, actions }: { compact: boolean; act
       </> : <>
         {actions}
         {compact && <CardPrivacyControl placement="toolbar" />}
-        {card.kind === "board" && card.boardRef && <button type="button" onClick={() => { close(); void useWorkspace.getState().enterSubcanvas(card.id); }}>{t("workspace.mobile.open")}</button>}
         {url !== null ? <>
           {url && <a href={url} target="_blank" rel="noopener noreferrer">{t("workspace.mobile.open")}</a>}
           <button type="button" onClick={() => useMobileCanvas.getState().editLink(card.id)}>{t("workspace.mobile.editLink")}</button>

@@ -193,4 +193,14 @@ describe("finder-folders N7 · CanvasTabs", () => {
     act(() => useAuth.setState({ user: null }));
     expect(tabLabels()).toEqual(["기본 캔버스"]);
   });
+
+  // finder-folders N9: 옛 브레드크럼의 「첫 벽 조각」 시험을 탭 줄로 옮겼다(경로 조각은 없어졌다).
+  it("기본 캔버스 이름을 바꾸면 탭이 바꾼 이름을 쓴다", () => {
+    useWorkspace.setState({
+      boards: BOARDS.map((b) => (b.id === SYSTEM_BOARD_ID ? { ...b, name: "이직 고민" } : b)),
+    });
+    mount();
+    expect(tabLabels()).toEqual(["이직 고민"]);
+    expect(screen.queryByText("기본 캔버스")).toBeNull();
+  });
 });

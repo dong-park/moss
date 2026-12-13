@@ -314,13 +314,13 @@ describe("T12 지운 메모 2개를 되돌리면 메모와 연결선이 돌아�
 
   it("다섯째: A를 Q로 옮긴 뒤 B를 지우고 cmd+z 1번이면 B가 보이고 연결선 휴지통은 0행, 연결선은 문서에만 있다", async () => {
     const p = await bootBoard();
-    const q = await ws().createBoard("Q");
-    await ws().setCurrentBoard(p);
     const a = addMemo(100, 100);
     const b = addMemo(600, 100);
     await flushAll();
     const cid = await connect(a, b);
-    await ws().moveCardToBoard(a, q);
+    // A를 다른 캔버스 Q로 보낸다(finder-folders N9: 남은 크로스보드 이동은 새 캔버스로 올리기).
+    await ws().promoteCardToNewBoard(a, "Q");
+    await ws().setCurrentBoard(p);
     await flushAll();
     await readyCheck(p);
     expect(has(a)).toBe(false);
@@ -528,14 +528,13 @@ describe("T15 휴지통에서 살린 메모를 되돌리면 메모가 휴지통�
 
   it("넷째: 원래 보드 Q로 살리면 연결선은 V 문서에 쓰이지만 V undoStack은 그대로, cmd+z는 X만 되돌린다", async () => {
     const v = await bootBoard("V");
-    const q = await ws().createBoard("Q");
-    await ws().setCurrentBoard(v);
     const s = addMemo(100, 100);
     const e = addMemo(600, 100);
     const x = addMemo(100, 600);
     await flushAll();
     const cid = await connect(s, e);
-    await ws().moveCardToBoard(e, q);
+    await ws().promoteCardToNewBoard(e, "Q");
+    await ws().setCurrentBoard(v);
     await flushAll();
     await useStorage.getState().trashNote(e);
     deleteConnection(doc(), cid, UNTRACKED_ORIGIN);

@@ -146,21 +146,6 @@ interface StorageState {
   rememberDeletedBoards: (ids: string[]) => Promise<void>;
   /** P1 AC-8: 휴지통 복원으로 보드가 돌아오면 목록에서 뺀다. */
   forgetDeletedBoards: (ids: string[]) => Promise<void>;
-  /** FEAT-subcanvas: boardId별 카드 수 — 함 카드의 "카드 N개" 표시용. */
-  countCardsByBoard: (boardIds: string[]) => Promise<Record<string, number>>;
-  /**
-   * FEAT-subcanvas: 서브 보드 트리 cascade 삭제. rootBoardId와 그 모든
-   * 하위 보드(parentBoardId 체인)의 노트·임베딩·연결 DB row를 제거한다.
-   * **OPFS 첨부 blob은 여기서 지우지 않는다** — 5초 undo 동안 복원 가능해야 하므로,
-   * blob 삭제는 undo 만료 시 [[purgeAttachments]]가 담당한다.
-   * @returns 삭제된 row 스냅샷 (undo 시 그대로 re-put).
-   */
-  removeBoardCascade: (rootBoardId: string) => Promise<{
-    boards: Board[];
-    notes: Note[];
-    connections: Connection[];
-    embeddings: EmbeddingCacheEntry[];
-  }>;
   /** finder-folders N1: 폴더 목록 — 이름 순. */
   loadFolders: () => Promise<Folder[]>;
   /** finder-folders N1: 폴더 행 만들기·고치기. 사이클 검사는 부르는 쪽(workspace)이 한다. */
@@ -168,7 +153,7 @@ interface StorageState {
   /**
    * finder-folders N1: 폴더와 그 아래 폴더·캔버스·메모·연결선·임베딩 행을 함께 지운다.
    * 기본 캔버스(SYSTEM_BOARD_ID)는 지우지 않고 root로 돌려놓는다. OPFS 첨부는 남긴다 —
-   * removeBoardCascade와 같이 되돌리기 기간이 끝날 때 부르는 쪽이 치운다.
+   * 되돌리기 기간이 끝날 때 부르는 쪽이 치운다.
    * @returns 지운 행 스냅샷(되돌리기 때 그대로 다시 넣는다).
    */
   removeFolderCascade: (folderId: string) => Promise<{
@@ -733,75 +718,6 @@ export const useStorage = create<StorageState>((set, get) => ({
     set({ settings: next });
   },
 
-  countCardsByBoard: async (boardIds) => {
-    const db = getDB();
-    const result: Record<string, number> = {};
-    await Promise.all(
-      boardIds.map(async (id) => {
-        result[id] = await db.notes.where("boardId").equals(id).count();
-      }),
-    );
-    return result;
-  },
-
-  removeBoardCascade: async (rootBoardId) => {
-    const db = getDB();
-    // BFS로 삭제 대상 보드 id 수집 (root + 모든 후손). visited-set으로 사이클 방어.
-    const toDelete: string[] = [];
-    const seen = new Set<string>();
-    let frontier = [rootBoardId];
-    while (frontier.length > 0) {
-      const fresh = frontier.filter((id) => !seen.has(id));
-      fresh.forEach((id) => seen.add(id));
-      toDelete.push(...fresh);
-      const children = (await db.boards
-        .where("parentBoardId")
-        .anyOf(fresh)
-        .primaryKeys()) as string[];
-      frontier = children;
-    }
-    const snapshot = {
-      boards: [] as Board[],
-      notes: [] as Note[],
-      connections: [] as Connection[],
-      embeddings: [] as EmbeddingCacheEntry[],
-    };
-    await db.transaction(
-      "rw",
-      [db.boards, db.notes, db.connections, db.embeddings],
-      async () => {
-        for (const bid of toDelete) {
-          const board = await db.boards.get(bid);
-          if (board) snapshot.boards.push(board);
-          const notes = await db.notes.where("boardId").equals(bid).toArray();
-          if (notes.length > 0) {
-            const noteIds = notes.map((n) => n.id);
-            const incident = await db.connections
-              .where("sourceNoteId")
-              .anyOf(noteIds)
-              .or("targetNoteId")
-              .anyOf(noteIds)
-              .toArray();
-            const embs = (await db.embeddings.bulkGet(noteIds)).filter(
-              (e): e is EmbeddingCacheEntry => !!e,
-            );
-            snapshot.notes.push(...notes);
-            snapshot.connections.push(...incident);
-            snapshot.embeddings.push(...embs);
-            await db.connections.bulkDelete(incident.map((c) => c.id));
-            await db.embeddings.bulkDelete(noteIds);
-            await db.notes.bulkDelete(noteIds);
-          }
-          await db.boards.delete(bid);
-        }
-      },
-    );
-    // OPFS blob은 의도적으로 보존 — undo 만료 시 purgeAttachments가 정리.
-    // P1 AC-8: 지운 보드(트리 전체) id를 남긴다 — 함 카드 삭제 뒤 주소 재진입 안내.
-    await get().rememberDeletedBoards(toDelete);
-    return snapshot;
-  },
-
   loadFolders: async () => {
     const folders = await getDB().folders.toArray();
     folders.sort((a, b) => a.name.localeCompare(b.name) || a.createdAt - b.createdAt);
@@ -841,19 +757,10 @@ export const useStorage = create<StorageState>((set, get) => ({
         snapshot.folders = allFolders.filter((f) => folderIds.includes(f.id));
         const allBoards = await db.boards.toArray();
         const isSystem = (b: Board) => b.id === SYSTEM_BOARD_ID || b.isSystem;
-        // 폴더 안 캔버스와, 그 캔버스 밑 옛 파일함 캔버스(parentBoardId 줄, N2 전 데이터)까지.
+        // 폴더 안 캔버스.
         const ids = new Set(
           allBoards.filter((b) => b.folderId && folderIds.includes(b.folderId)).map((b) => b.id),
         );
-        for (let grew = true; grew; ) {
-          grew = false;
-          for (const b of allBoards) {
-            if (b.parentBoardId && ids.has(b.parentBoardId) && !ids.has(b.id)) {
-              ids.add(b.id);
-              grew = true;
-            }
-          }
-        }
         for (const b of allBoards) {
           if (!ids.has(b.id)) continue;
           // 기본 캔버스는 지우지 않는다. 잘못 들어간 옛 행이면 root로 돌려놓는다.

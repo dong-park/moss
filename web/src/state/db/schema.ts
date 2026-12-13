@@ -26,7 +26,8 @@ export type NoteKind =
   | "audio"
   | "file"
   | "code"
-  // FEAT-subcanvas: "함" 카드 — content에 {boardRef}를 담아 서브 보드(캔버스)를 가리킨다.
+  // 옛 파일함 카드. finder-folders N2 마이그레이션이 지운다. 옛 백업·옛 행을 읽을 때만 만난다
+  // — 캔버스에는 싣지 않는다(workspace.isLegacyBoardNote).
   | "board"
   // FEAT-sticky-redesign: 메모판 틀. content = JSON.stringify({name}). width/height 필수, rotation 0.
   | "frame"
@@ -129,17 +130,17 @@ export function makeFrameNote(
   };
 }
 
+/**
+ * finder-folders N9: 옛 보드 행. 캔버스 밑 캔버스의 부모(parentBoardId)가 있던 때의 모양이다.
+ * N2 마이그레이션(Dexie v9)과 옛 백업 불러오기만 읽는다. 지금 Board 에는 이 칸이 없다.
+ */
+export type LegacyBoard = Board & { parentBoardId?: string | null };
+
 export interface Board {
   id: string;
   name: string;
   isSystem: boolean;
   templateId?: string;
-  /**
-   * FEAT-subcanvas: 이 보드가 다른 보드 안의 "함"에 연결된 서브 캔버스이면
-   * 부모 보드 id. 루트/시스템 보드는 null|undefined. parentBoardId 체인으로
-   * 브레드크럼·사이클 검사를 수행한다.
-   */
-  parentBoardId?: string | null;
   /**
    * finder-folders N1: 이 캔버스가 든 폴더 id. 없거나 null이면 root다.
    * 기본 캔버스(SYSTEM_BOARD_ID)는 늘 root다 — 옮기기 API가 거부한다.
@@ -461,7 +462,7 @@ export class MossDB extends Dexie {
         folders: "id, parentFolderId, updatedAt",
       })
       .upgrade(async (tx) => {
-        const boardsT = tx.table<Board, string>("boards");
+        const boardsT = tx.table<LegacyBoard, string>("boards");
         const foldersT = tx.table<Folder, string>("folders");
         const notesT = tx.table<Note, string>("notes");
         const connsT = tx.table<Connection, string>("connections");
@@ -523,6 +524,22 @@ export class MossDB extends Dexie {
             ...new Set([...(current.folderRemovedNoteIds ?? []), ...plan.removedNoteIds]),
           ],
         });
+      });
+    // v10 (finder-folders N9): 캔버스 밑 캔버스가 없어졌다. boards.parentBoardId 인덱스를 빼고
+    // 행에 남은 빈 parentBoardId 칸(null)도 지운다. 부모가 있던 행은 v9 가 이미 폴더로 바꿨다.
+    this.version(10)
+      .stores({
+        ...storesV7,
+        boards: "id, isSystem, lastOpenedAt, folderId",
+        folders: "id, parentFolderId, updatedAt",
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table<LegacyBoard, string>("boards")
+          .toCollection()
+          .modify((b) => {
+            if ("parentBoardId" in b) delete b.parentBoardId;
+          });
       });
   }
 }

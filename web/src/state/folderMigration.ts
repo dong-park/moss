@@ -10,7 +10,7 @@
  *
  * 순수 함수만 둔다. Dexie 업그레이드(schema v9)와 `.moss.zip` 불러오기가 같은 함수를 쓴다.
  */
-import type { Board, Connection, Folder, Note, TrashEntry } from "@/state/db/schema";
+import type { Board, Connection, Folder, LegacyBoard, Note, TrashEntry } from "@/state/db/schema";
 import { SYSTEM_BOARD_ID } from "@/state/boardIds";
 
 /**
@@ -25,7 +25,7 @@ export function folderIdForCanvas(canvasId: string): string {
 const SYSTEM_PARENT_IDS = new Set<string>([SYSTEM_BOARD_ID, "system"]);
 
 export interface FolderMigrationInput {
-  boards: readonly Board[];
+  boards: readonly LegacyBoard[];
   /** 이미 있는 폴더. 같은 id 폴더가 있으면 새로 만들지 않고 그대로 둔다. */
   folders?: readonly Folder[];
   notes?: readonly Pick<Note, "id" | "kind">[];
@@ -44,7 +44,7 @@ export interface FolderMigrationPlan {
 }
 
 /** parentBoardId 사이클을 끊는다. 사이클마다 id가 가장 작은 보드를 꼭대기로 본다. */
-function resolveParents(boards: readonly Board[]): Map<string, string | null> {
+function resolveParents(boards: readonly LegacyBoard[]): Map<string, string | null> {
   const ids = new Set(boards.map((b) => b.id));
   const parent = new Map<string, string | null>();
   for (const b of boards) {
@@ -117,7 +117,7 @@ export function planFolderMigration(input: FolderMigrationInput): FolderMigratio
       }
     }
 
-    const next: Board = { ...b, folderId };
+    const next: LegacyBoard = { ...b, folderId };
     delete next.parentBoardId;
     changedBoards.push(next);
   }

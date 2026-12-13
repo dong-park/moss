@@ -26,7 +26,7 @@ import {
   readNotes,
   readStrokes,
 } from "@/state/ydoc/model";
-import { encodeSubcanvas, useWorkspace } from "@/state/workspace";
+import { useWorkspace } from "@/state/workspace";
 import type { ShareApi } from "../api";
 import { shareFirstWall } from "../firstWall";
 import { isWallInputBlocked } from "@/state/marker/inputGate";
@@ -108,23 +108,20 @@ function note(id: string, over: Partial<Note> = {}): Note {
   };
 }
 
-/** 첫 벽: 메모 둘 + 이어 준 선 하나 + 파일함 하나 + 남이 공유한 벽의 입구 카드 하나. */
+/** 첫 벽: 메모 둘 + 이어 준 선 하나 + 옛 파일함 카드 행 하나(N2 마이그레이션 전 남은 것). */
 async function seedFirstWall(name = "아침 생각") {
   const storage = useStorage.getState();
   await storage.init();
   const db = getDB();
   const base = { isSystem: false, createdAt: 0, updatedAt: 0, lastOpenedAt: 0 };
   await db.boards.bulkPut([
-    { ...base, id: SYSTEM_BOARD_ID, name, isSystem: true, parentBoardId: null },
-    { ...base, id: "folder1", name: "함", parentBoardId: SYSTEM_BOARD_ID },
-    { ...base, id: "remote1", name: "남의 벽", parentBoardId: SYSTEM_BOARD_ID, remote: true },
+    { ...base, id: SYSTEM_BOARD_ID, name, isSystem: true },
   ]);
   const handle = await activateBoardDoc(SYSTEM_BOARD_ID);
   const notes = [
     note("n1"),
     note("n2", { x: 300 }),
-    note("folder-card", { kind: "board", content: encodeSubcanvas("folder1") }),
-    note("remote-card", { kind: "board", content: encodeSubcanvas("remote1") }),
+    note("old-card", { kind: "board", content: JSON.stringify({ __moss_subcanvas_v1__: true, boardRef: "gone" }) }),
   ];
   await db.notes.bulkPut(notes);
   for (const n of notes) putNote(handle.doc, n);
@@ -161,7 +158,7 @@ async function otherBoardIds(): Promise<string[]> {
   const boards = await getDB().boards.toArray();
   return boards
     .map((b) => b.id)
-    .filter((id) => ![SYSTEM_BOARD_ID, "folder1", "remote1"].includes(id));
+    .filter((id) => id !== SYSTEM_BOARD_ID);
 }
 
 let originalStorage: PropertyDescriptor | undefined;
@@ -207,7 +204,7 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
     configureShare({ api, uploadDoc, onBoardShared: vi.fn() });
 
     const before = await mirrorIds(SYSTEM_BOARD_ID);
-    expect(before).toEqual(["folder-card", "n1", "n2", "remote-card"]);
+    expect(before).toEqual(["n1", "n2", "old-card"]);
 
     const newId = await shareFirstWall();
 
@@ -226,8 +223,8 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
       expect(call[0]).not.toBe(SYSTEM_BOARD_ID);
     }
 
-    // 새 벽: 옮기기 전 첫 벽의 메모(남이 공유한 벽의 입구 카드는 제외)와 같다. 문서와 미러 둘 다.
-    const moved = ["folder-card", "n1", "n2"];
+    // 새 벽: 옮기기 전 첫 벽의 메모(옛 파일함 카드 행은 제외)와 같다. 문서와 미러 둘 다.
+    const moved = ["n1", "n2"];
     expect(await mirrorIds(newId)).toEqual(moved);
     const wall = await docState(newId);
     expect(wall.notes).toEqual(moved);
@@ -237,16 +234,13 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
       .sort();
     expect(contents).toContain("본문 n1");
 
-    // 첫 벽: 비었다. 남은 것은 이 기기의 입구 카드 하나뿐이다.
-    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["remote-card"]);
+    // 첫 벽: 비었다. 남은 것은 옮기지 않은 옛 파일함 카드 행 하나뿐이다(finder-folders N9).
+    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["old-card"]);
     const first = await docState(SYSTEM_BOARD_ID);
-    expect(first.notes).toEqual(["remote-card"]);
+    expect(first.notes).toEqual(["old-card"]);
     expect(first.connections).toEqual([]);
 
-    // 파일함은 새 벽 아래로 따라간다. 입구 카드의 남의 벽은 그대로다.
     const boards = await getDB().boards.toArray();
-    expect(boards.find((b) => b.id === "folder1")?.parentBoardId).toBe(newId);
-    expect(boards.find((b) => b.id === "remote1")?.parentBoardId).toBe(SYSTEM_BOARD_ID);
 
     // 새 벽만 공유 중이고 첫 벽은 이 기기에만이다. 화면은 새 벽으로 옮겨 갔다.
     expect(useShare.getState().byBoard[newId]?.status).toBe("shared");
@@ -373,7 +367,7 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
 
     expect(api.share).not.toHaveBeenCalled();
     expect(uploadDoc).not.toHaveBeenCalled();
-    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["folder-card", "n1", "n2", "remote-card"]);
+    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["n1", "n2", "old-card"]);
     expect(await otherBoardIds()).toEqual([]);
   });
 
@@ -391,13 +385,11 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
     await expect(shareFirstWall()).rejects.toMatchObject({ reason: "share" });
 
     // 첫 벽 메모 수가 그대로다 — 문서와 미러 둘 다.
-    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["folder-card", "n1", "n2", "remote-card"]);
+    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["n1", "n2", "old-card"]);
     const first = await docState(SYSTEM_BOARD_ID);
-    expect(first.notes).toEqual(["folder-card", "n1", "n2", "remote-card"]);
+    expect(first.notes).toEqual(["n1", "n2", "old-card"]);
     expect(first.connections).toEqual(["k1"]);
-    // 파일함 부모도 돌아왔고, 새 벽은 남지 않는다.
-    const boards = await getDB().boards.toArray();
-    expect(boards.find((b) => b.id === "folder1")?.parentBoardId).toBe(SYSTEM_BOARD_ID);
+    // 새 벽은 남지 않는다.
     expect(await otherBoardIds()).toEqual([]);
     expect(Object.keys(useShare.getState().byBoard)).toEqual([]);
     // 서버 행은 startShare가 이미 지웠다. 시스템 보드 id는 어디에도 가지 않았다.
@@ -430,7 +422,7 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
     await expect(attempt).rejects.toMatchObject({ contentBoardId: newId });
     expect(newId).toBeTruthy();
     // 지우지 않았다 — 내용이 그 벽에 있다.
-    expect(await mirrorIds(newId)).toEqual(["folder-card", "n1", "n2"]);
+    expect(await mirrorIds(newId)).toEqual(["n1", "n2"]);
     bulkPut.mockRestore();
   });
 
@@ -466,8 +458,8 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
     await expect(shareFirstWall()).rejects.toMatchObject({ reason: "share" });
     const newId = await shareFirstWall();
 
-    expect(await mirrorIds(newId)).toEqual(["folder-card", "n1", "n2"]);
-    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["remote-card"]);
+    expect(await mirrorIds(newId)).toEqual(["n1", "n2"]);
+    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["old-card"]);
   });
 
   test("로그인 실패: 아무것도 옮기지 않고 서버도 부르지 않는다", async () => {
@@ -488,7 +480,7 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
 
     expect(api.share).not.toHaveBeenCalled();
     expect(uploadDoc).not.toHaveBeenCalled();
-    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["folder-card", "n1", "n2", "remote-card"]);
+    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["n1", "n2", "old-card"]);
     expect(await otherBoardIds()).toEqual([]);
   });
 
@@ -531,7 +523,7 @@ describe("H1 · 첫 벽 공유는 탭 사이에서도 한 번에 하나만 돈�
     expect(api.myBoards).not.toHaveBeenCalled();
     expect(api.share).not.toHaveBeenCalled();
     expect(uploadDoc).not.toHaveBeenCalled();
-    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["folder-card", "n1", "n2", "remote-card"]);
+    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["n1", "n2", "old-card"]);
     expect(await otherBoardIds()).toEqual([]);
     // 남의 락을 지우지 않는다.
     expect(JSON.parse(localStorage.getItem(LOCK_KEY) ?? "{}").token).toBe("other-tab");
@@ -633,7 +625,7 @@ describe("T15 실경로 — 기본 업로드가 새 벽의 문서를 서버로 �
       readNotes(sent.document)
         .map((n) => n.id)
         .sort(),
-    ).toEqual(["folder-card", "n1", "n2"]);
+    ).toEqual(["n1", "n2"]);
 
     sent.onAcknowledged?.();
     const newId = await pending;

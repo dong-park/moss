@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getDB, resetDB, type Board, type Connection, type Note } from "@/state/db/schema";
+import { getDB, resetDB, type Board, type Connection, type LegacyBoard, type Note } from "@/state/db/schema";
 import { importMossBundle } from "../mossBundleImport";
 import { exportMossBundle } from "../mossBundleExport";
 import { CURRENT_SCHEMA_VERSION } from "../legacyKinds";
@@ -18,7 +18,7 @@ afterEach(async () => {
   await resetDB();
 });
 
-function board(id: string, name: string, parentBoardId: string | null): Board {
+function board(id: string, name: string, parentBoardId: string | null): LegacyBoard {
   return { id, name, isSystem: false, parentBoardId, createdAt: 5, updatedAt: 6, lastOpenedAt: 7 };
 }
 function note(id: string, boardId: string, kind: Note["kind"], content = "x"): Note {
@@ -110,7 +110,8 @@ describe(".moss.zip 불러오기 변환", () => {
   it("merge 번들의 보드가 이 기기 보드 밑이면 이 기기 보드를 감싼다", async () => {
     const db = getDB();
     await db.open();
-    await db.boards.put({ ...board("local", "내 보드", null), parentBoardId: undefined });
+    const { parentBoardId: _none, ...local } = board("local", "내 보드", null); // eslint-disable-line @typescript-eslint/no-unused-vars
+    await db.boards.put(local);
     await importMossBundle(await bundle([board("child", "자식", "local")], [note("fc", "local", "board"), note("m", "child", "text")], []), "merge");
     expect((await db.boards.get("local"))?.folderId).toBe("f-local");
     expect((await db.boards.get("child"))?.folderId).toBe("f-local");
