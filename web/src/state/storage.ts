@@ -6,6 +6,7 @@ import {
   type Board,
   type Connection,
   type EmbeddingCacheEntry,
+  type Folder,
   type Note,
   type Settings,
   type TrashEntry,
@@ -48,6 +49,7 @@ import {
   isSystemBoardNote,
   normalizeBoardId,
 } from "@/state/boardIds";
+import { folderSubtreeIds } from "@/state/folders";
 
 /**
  * n1: 시스템 보드 주소의 메모를 고르는 필터. 마이그레이션 전 레거시 행(boardId=null)도
@@ -154,6 +156,23 @@ interface StorageState {
    * @returns 삭제된 row 스냅샷 (undo 시 그대로 re-put).
    */
   removeBoardCascade: (rootBoardId: string) => Promise<{
+    boards: Board[];
+    notes: Note[];
+    connections: Connection[];
+    embeddings: EmbeddingCacheEntry[];
+  }>;
+  /** finder-folders N1: 폴더 목록 — 이름 순. */
+  loadFolders: () => Promise<Folder[]>;
+  /** finder-folders N1: 폴더 행 만들기·고치기. 사이클 검사는 부르는 쪽(workspace)이 한다. */
+  saveFolder: (patch: Partial<Folder> & { id: string }) => Promise<Folder>;
+  /**
+   * finder-folders N1: 폴더와 그 아래 폴더·캔버스·메모·연결선·임베딩 행을 함께 지운다.
+   * 기본 캔버스(SYSTEM_BOARD_ID)는 지우지 않고 root로 돌려놓는다. OPFS 첨부는 남긴다 —
+   * removeBoardCascade와 같이 되돌리기 기간이 끝날 때 부르는 쪽이 치운다.
+   * @returns 지운 행 스냅샷(되돌리기 때 그대로 다시 넣는다).
+   */
+  removeFolderCascade: (folderId: string) => Promise<{
+    folders: Folder[];
     boards: Board[];
     notes: Note[];
     connections: Connection[];
@@ -783,6 +802,53 @@ export const useStorage = create<StorageState>((set, get) => ({
     return snapshot;
   },
 
+  loadFolders: async () => {
+    const folders = await getDB().folders.toArray();
+    folders.sort((a, b) => a.name.localeCompare(b.name) || a.createdAt - b.createdAt);
+    return folders;
+  },
+
+  saveFolder: async (patch) => {
+    const db = getDB();
+    return db.transaction("rw", db.folders, async () => {
+      const prev = await db.folders.get(patch.id);
+      const now = Date.now();
+      const next: Folder = prev
+        ? { ...prev, ...patch, updatedAt: now }
+        : { name: "", parentFolderId: null, createdAt: now, updatedAt: now, ...patch };
+      await db.folders.put(next);
+      return next;
+    });
+  },
+
+  removeFolderCascade: async (folderId) => {
+    const db = getDB();
+    const allFolders = await db.folders.toArray();
+    const folderIds = folderSubtreeIds(allFolders, [folderId]);
+    const folders = allFolders.filter((f) => folderIds.includes(f.id));
+    const inside = (await db.boards.where("folderId").anyOf(folderIds).toArray());
+    // 기본 캔버스는 지우지 않는다. 잘못 들어간 옛 행이면 root로 돌려놓는다.
+    const system = inside.filter((b) => b.id === SYSTEM_BOARD_ID || b.isSystem);
+    for (const b of system) await db.boards.update(b.id, { folderId: null });
+    const snapshot = {
+      folders,
+      boards: [] as Board[],
+      notes: [] as Note[],
+      connections: [] as Connection[],
+      embeddings: [] as EmbeddingCacheEntry[],
+    };
+    for (const b of inside) {
+      if (system.includes(b)) continue;
+      const snap = await get().removeBoardCascade(b.id);
+      snapshot.boards.push(...snap.boards);
+      snapshot.notes.push(...snap.notes);
+      snapshot.connections.push(...snap.connections);
+      snapshot.embeddings.push(...snap.embeddings);
+    }
+    await db.folders.bulkDelete(folderIds);
+    return snapshot;
+  },
+
   purgeAttachments: async (notes) => {
     for (const n of notes) {
       if (!n.attachmentRef) continue;
@@ -860,6 +926,7 @@ export type {
   Connection,
   Settings,
   EmbeddingCacheEntry,
+  Folder,
   TrashEntry,
   QuotaInfo,
 };
