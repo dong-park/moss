@@ -124,6 +124,7 @@ beforeEach(async () => {
   });
 
   await resetDB();
+  localStorage.clear();
   useStorage.setState({ initialized: false, settings: null, quota: null });
   resetShareStore();
   resetMembershipDeps();
@@ -804,6 +805,43 @@ describe("finder-folders N5 · 폴더 공유 시작과 안팎 옮기기", () => 
 
     expect(unshare.mock.calls.map((c) => c[0])).toEqual(["c"]);
     expect(useShare.getState().byBoard.c.status).toBe("local");
+  });
+
+  it("unshare 가 실패하면 다음 동기화가 서버 자리로 되돌리지 않고 다시 unshare 한다", async () => {
+    await useStorage.getState().init();
+    await seedFolder("shared", null, { share: SHARE });
+    await seedFolder("private", null);
+    await getDB().boards.put(makeBoard("c", { folderId: "private" }));
+    useShare.getState().restoreShared("c", "owner");
+    let online = false;
+    const unshare = vi.fn<ShareApi["unshare"]>(async () => {
+      if (!online) throw new TypeError("network");
+    });
+    configureMembership({
+      api: fakeShareApi({
+        unshare,
+        myBoards: vi.fn(async () => [{ ...summary("c", "owner"), folderId: "shared" }]),
+      }),
+      folderApi: fakeFolderApi({
+        myFolders: vi.fn(async () => [
+          { id: "shared", name: "폴더 shared", role: "owner" as const, ownerName: "동환", parentId: null },
+        ]),
+      }),
+    });
+
+    await syncMovedBoard("c", "shared", "private");
+    expect(unshare).toHaveBeenCalledTimes(1);
+
+    online = true;
+    await syncMyBoards();
+
+    expect(unshare).toHaveBeenCalledTimes(2);
+    expect((await getDB().boards.get("c"))?.folderId).toBe("private");
+    expect(useShare.getState().byBoard.c.status).toBe("local");
+
+    // 알린 뒤에는 표시가 없다 — 다음 동기화는 다시 부르지 않는다.
+    await syncMyBoards();
+    expect(unshare).toHaveBeenCalledTimes(2);
   });
 
   it("공유 폴더 안으로 옮긴 캔버스는 그 폴더 id 로 올리고 내용도 올린다", async () => {

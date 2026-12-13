@@ -235,6 +235,49 @@ export async function leaveBoard(boardId: string): Promise<void> {
   await removeBoardFromList(boardId);
 }
 
+/**
+ * finder-folders N5: 이 기기에서 폴더를 옮겼지만 서버에 아직 못 알린 캔버스 id. 새로고침에도 남게
+ * localStorage에 둔다. 이 표시가 있는 캔버스는 syncMyBoards가 서버 자리로 되돌리지 않고 다시 알린다.
+ */
+const PENDING_MOVES_KEY = "moss.finder.pendingBoardMoves";
+
+function pendingStore(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readPendingMoves(): Set<string> {
+  try {
+    const raw = pendingStore()?.getItem(PENDING_MOVES_KEY);
+    const ids: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writePendingMoves(ids: Set<string>): void {
+  const store = pendingStore();
+  if (!store) return;
+  if (ids.size === 0) store.removeItem(PENDING_MOVES_KEY);
+  else store.setItem(PENDING_MOVES_KEY, JSON.stringify([...ids]));
+}
+
+function rememberPendingMove(boardId: string): void {
+  const ids = readPendingMoves();
+  if (ids.has(boardId)) return;
+  ids.add(boardId);
+  writePendingMoves(ids);
+}
+
+function forgetPendingMove(boardId: string): void {
+  const ids = readPendingMoves();
+  if (ids.delete(boardId)) writePendingMoves(ids);
+}
+
 /** 지금 도는 syncMyBoards. 앱 시작과 Finder 열기가 겹치면 하나만 돈다. */
 let syncing: Promise<void> | null = null;
 
@@ -290,10 +333,16 @@ async function runSyncMyBoards(): Promise<void> {
   // 이 기기에서 이 계정이 지운 보드는 서버 목록에 있어도 되살리지 않는다.
   const hidden = await settleServerDeletes(summaries, localIds, session);
 
+  const pending = readPendingMoves();
+  const retryMoves: { id: string; from: string | null; to: string | null }[] = [];
   for (const summary of summaries) {
     if (hidden.has(summary.id)) continue;
     if (!localIds.has(summary.id)) {
       await saveRemoteBoard(summary);
+    } else if (pending.has(summary.id)) {
+      // 이 기기에서 옮겼는데 서버에 아직 못 알렸다 — 서버 자리로 되돌리지 않고 다시 알린다.
+      const local = localBoards.find((b) => b.id === summary.id);
+      retryMoves.push({ id: summary.id, from: summary.folderId ?? null, to: local?.folderId ?? null });
     } else if (summary.folderId) {
       // 다른 멤버가 공유 폴더 안에서 옮겼으면 따라간다. 서버의 null 은 "따로 공유"라 내 폴더 자리를 지우지 않는다.
       const local = localBoards.find((b) => b.id === summary.id);
@@ -321,6 +370,8 @@ async function runSyncMyBoards(): Promise<void> {
   }
 
   if (folderList) await dropGoneRemoteFolders(folderList, session.user.id, serverIds);
+  for (const id of pending) if (!serverIds.has(id)) forgetPendingMove(id); // 서버에 없으면 알릴 것도 없다.
+  for (const move of retryMoves) await syncMovedBoard(move.id, move.from, move.to);
 
   const fresh = await storage.loadBoards();
   useWorkspace.setState({ boards: fresh, folders: await storage.loadFolders() });
@@ -832,9 +883,17 @@ export async function syncMovedBoard(
   const folders = await db.folders.toArray();
   const toShared = sharedFolderOf(folders, newFolderId) !== null;
   const fromShared = sharedFolderOf(folders, oldFolderId) !== null;
-  if (!toShared && !fromShared) return;
+  if (!toShared && !fromShared) {
+    forgetPendingMove(boardId);
+    return;
+  }
   const board = await db.boards.get(boardId);
-  if (!board) return;
+  if (!board) {
+    forgetPendingMove(boardId);
+    return;
+  }
+  // 서버에 알리기 전까지 표시해 둔다 — 실패하면 다음 syncMyBoards가 서버 자리로 되돌리지 않고 다시 알린다.
+  rememberPendingMove(boardId);
 
   let session;
   try {
@@ -848,6 +907,7 @@ export async function syncMovedBoard(
     const wasShared = useShare.getState().byBoard[boardId]?.status === "shared";
     try {
       const summary = await deps.api.share(boardId, board.name, session.accessToken, newFolderId);
+      forgetPendingMove(boardId);
       useShare.getState().restoreShared(boardId, summary.role);
       if (!wasShared || !fromShared) {
         deps.uploadDoc(boardId, session.accessToken).catch(() => {
@@ -864,8 +924,9 @@ export async function syncMovedBoard(
   try {
     await deps.api.unshare(boardId, session.accessToken);
   } catch (err) {
-    if (!(err instanceof AuthRequestError && err.status === 404)) return; // 다음 기회에 다시 본다.
+    if (!(err instanceof AuthRequestError && err.status === 404)) return; // 다음 syncMyBoards가 다시 알린다.
   }
+  forgetPendingMove(boardId);
   await returnToSolo([boardId]);
 }
 
