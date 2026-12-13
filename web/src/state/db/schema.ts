@@ -297,6 +297,11 @@ export interface Settings {
    * 미러에서 카드를 지우며 채우고, 부팅 이전(`cleanupBoardCardDocs`)이 문서를 고친 뒤 뺀다.
    */
   folderDocCleanup?: string[];
+  /**
+   * finder-folders N2: v9 가 미러에서 지운 파일함 카드 id. 다른 캔버스 문서에 사는, 그 카드를 가리키는
+   * 연결선을 지우는 데 쓴다. 문서 정리가 다 끝나면 비운다.
+   */
+  folderRemovedNoteIds?: string[];
 }
 
 /**
@@ -481,6 +486,11 @@ export class MossDB extends Dexie {
         // 파일함 카드가 살던 문서: 미러에 카드가 있던 보드 + 하위 캔버스를 품었던 보드 + 기본 캔버스.
         const docs = new Set<string>([SYSTEM_BOARD_ID]);
         for (const n of boardNotes) docs.add(normalizeBoardId(n.boardId));
+        // 연결선은 시작 메모의 문서에 산다 — 파일함 카드를 가리키는 선의 문서도 정리한다.
+        const sourceIds = [...new Set(touching.map((c) => c.sourceNoteId))];
+        for (const n of await notesT.bulkGet(sourceIds)) {
+          if (n) docs.add(normalizeBoardId(n.boardId));
+        }
         for (const b of boards) {
           const p = b.parentBoardId;
           if (p && p !== "system") docs.add(p);
@@ -493,6 +503,9 @@ export class MossDB extends Dexie {
           ...current,
           id: "singleton",
           folderDocCleanup: [...new Set([...(current.folderDocCleanup ?? []), ...docs])],
+          folderRemovedNoteIds: [
+            ...new Set([...(current.folderRemovedNoteIds ?? []), ...plan.removedNoteIds]),
+          ],
         });
       });
   }

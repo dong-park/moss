@@ -70,7 +70,12 @@ const NOTES = [
   note("p1", "invite-v9", "photo"),
   note("fr1", "invite-v9", "frame"),
 ];
-const CONNS = [conn("c-funnel", "m1", "fc1"), conn("c-keep", "p1", "fr1")];
+const CONNS = [
+  conn("c-funnel", "m1", "fc1"),
+  conn("c-keep", "p1", "fr1"),
+  // 청첩장 캔버스 사진에서 웨딩 캔버스 파일함 카드로 그은 선 — 선은 청첩장 문서에 산다.
+  conn("c-cross", "p1", "fc3"),
+];
 
 describe("Dexie v9 업그레이드", () => {
   it("설계 예시를 폴더로 바꾸고 파일함 카드와 그 연결선만 지운다", async () => {
@@ -101,7 +106,8 @@ describe("Dexie v9 업그레이드", () => {
     expect((await db.connections.toArray()).map((c) => c.id)).toEqual(["c-keep"]);
     expect((await db.trash.toArray()).map((t) => t.id)).toEqual(["m-old"]);
     const settings = await db.settings.get("singleton");
-    expect(new Set(settings?.folderDocCleanup)).toEqual(new Set([SYSTEM_BOARD_ID, "wedding-v9"]));
+    expect(new Set(settings?.folderDocCleanup)).toEqual(new Set([SYSTEM_BOARD_ID, "wedding-v9", "invite-v9"]));
+    expect(new Set(settings?.folderRemovedNoteIds)).toEqual(new Set(["fc1", "fc2", "fc3"]));
   });
 
   it("부팅 정리가 문서의 파일함 카드와 그 연결선을 지우고, 다시 돌아도 같다", async () => {
@@ -119,11 +125,25 @@ describe("Dexie v9 업그레이드", () => {
     putConnection(h.doc, conn("cX", "mX", "fcX"));
     putConnection(h.doc, conn("cY", "mX", "mY"));
     await h.destroy();
-    await db.settings.put({ id: "singleton", folderDocCleanup: [key] } as never);
+    // 다른 캔버스 문서에 사는, 이 카드를 가리키는 선.
+    const otherKey = `invite-doc-${counter}`;
+    docKeys.add(otherKey);
+    const o = openBoardDoc(otherKey);
+    await o.whenLoaded;
+    putNote(o.doc, note("pZ", otherKey, "photo"));
+    putConnection(o.doc, conn("cZ", "pZ", "fcX"));
+    await o.destroy();
+    await db.settings.put({ id: "singleton", folderDocCleanup: [key, otherKey], folderRemovedNoteIds: ["fcX"] } as never);
 
     const first = await cleanupBoardCardDocs(db);
-    expect(first).toMatchObject({ cleaned: [key], failed: [], removedNotes: 1 });
+    expect(first).toMatchObject({ cleaned: [key, otherKey], failed: [], removedNotes: 1 });
     expect((await db.settings.get("singleton"))?.folderDocCleanup).toEqual([]);
+    expect((await db.settings.get("singleton"))?.folderRemovedNoteIds).toEqual([]);
+    const other = openBoardDoc(otherKey);
+    await other.whenLoaded;
+    expect(readNotes(other.doc).map((n) => n.id)).toEqual(["pZ"]);
+    expect(readConnections(other.doc)).toEqual([]);
+    await other.destroy();
 
     const again = openBoardDoc(key);
     await again.whenLoaded;
