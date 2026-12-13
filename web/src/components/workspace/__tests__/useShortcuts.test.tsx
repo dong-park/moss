@@ -4,6 +4,10 @@ import { useShortcuts } from "@/components/workspace/useShortcuts";
 import { useWorkspace, CAPTURE_TOOLS, type Card } from "@/state/workspace";
 import { EMPTY_LINK_CONTENT } from "@/components/workspace/linkMemo";
 import { TOOL_KEYS } from "@/components/workspace/dockTools";
+import { useFinder } from "@/components/finder/finderStore";
+
+const realToggleFinder = useFinder.getState().toggleFinder;
+afterEach(() => useFinder.setState({ open: false, toggleFinder: realToggleFinder }));
 import { useStorage } from "@/state/storage";
 import { resetDB } from "@/state/db/schema";
 
@@ -99,10 +103,11 @@ describe("moss/110: 도크 도구 글자 키", () => {
   async function ready() {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
-    const createBoard = vi.fn((() => Promise.resolve(null)) as never);
-    useWorkspace.setState({ createSubcanvasAtViewportCenter: createBoard });
+    // finder-folders N6: B 는 파일함 카드 대신 Finder 창을 연다.
+    const openFinder = vi.fn();
+    useFinder.setState({ open: false, toggleFinder: openFinder });
     render(<Mount />);
-    return createBoard;
+    return openFinder;
   }
 
   function press(init: KeyboardEventInit): KeyboardEvent {
@@ -121,7 +126,7 @@ describe("moss/110: 도크 도구 글자 키", () => {
     return { evt, added: cards.length - before, last: cards[cards.length - 1] };
   }
 
-  it("배정표: 메모 M · 할 일 D · 링크 L · 사진 P · 텍스트 T · 메모판 F · 파일함 B · 인덱스 I", () => {
+  it("배정표: 메모 M · 할 일 D · 링크 L · 사진 P · 텍스트 T · 메모판 F · 폴더(Finder) B · 인덱스 I", () => {
     expect(TOOL_KEYS).toEqual({
       text: "KeyM",
       todo: "KeyD",

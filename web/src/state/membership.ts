@@ -562,6 +562,18 @@ export async function shareFolder(folderId: string): Promise<FolderSummary> {
   return res;
 }
 
+/**
+ * finder-folders N6: Finder 「폴더 공유」. 아직 공유하지 않은 내 폴더면 공유 꼭대기로 열고,
+ * 초대 링크 토큰을 (다시) 만들어 돌려준다. 로그인 안 함·서버 거절은 그대로 던진다.
+ */
+export async function folderInviteToken(folderId: string): Promise<string> {
+  const session = await useAuth.getState().ensureSession();
+  const folder = await getDB().folders.get(folderId);
+  if (!folder) throw new Error(`없는 폴더입니다: ${folderId}`);
+  if (!folder.share?.top) await shareFolder(folderId);
+  return deps.folderApi.reissueFolderInvite(folderId, session.accessToken);
+}
+
 /** 공유 폴더 줄 아래 서버에 없는 폴더를 위에서부터 올린다. 하나라도 못 올리면 false. */
 async function ensureFolderChain(session: AuthSession, folderId: string): Promise<boolean> {
   const db = getDB();

@@ -720,7 +720,11 @@ interface WorkspaceState {
    * sink가 없으면(라우터 없는 테스트 환경) setCurrentBoard로 폴백한다.
    */
   navigateToBoard: (id: CurrentBoardId) => Promise<void>;
-  createBoard: (name?: string) => Promise<string>;
+  /**
+   * 새 캔버스를 만들고 연다. finder-folders N6: opts.folderId 면 그 폴더 안에 만들고(공유 폴더면
+   * 그 멤버에게 열린다), opts.navigate=false 면 지금 캔버스에 머문다. 만들지 못하면 지금 보드 id 다.
+   */
+  createBoard: (name?: string, opts?: { folderId?: string | null; navigate?: boolean }) => Promise<string>;
   /**
    * FEAT-templates: 새 보드 생성 + 템플릿의 초기 카드 자동 배치 + 그 보드로 전환.
    * 빈 이름은 i18n 기본명("이름 없는 보드")으로 폴백.
@@ -3316,7 +3320,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await get().setCurrentBoard(id);
   },
 
-  createBoard: async (name = "") => {
+  createBoard: async (name = "", opts) => {
     // n23 재심사 2R-1: 이전 중에는 새 보드를 만들지 않는다. 만들면 setCurrentBoard가
     // 막혀 전환되지 않는 고아 보드가 남는다.
     if (get().migrationPending) return get().currentBoardId;
@@ -3328,7 +3332,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     await writeBoardToDoc(id);
     const boards = await storage.loadBoards();
     set({ boards });
-    await get().navigateToBoard(id);
+    // finder-folders N6: 폴더 안 새 캔버스 — 옮기기 길을 타야 공유 폴더 멤버에게 열린다.
+    if (opts?.folderId) await get().moveBoardToFolder(id, opts.folderId);
+    if (opts?.navigate !== false) await get().navigateToBoard(id);
     storeNewBoardOnServer();
     return id;
   },
