@@ -23,6 +23,7 @@ export function SimpleModeToggle() {
   const simpleMode = useWorkspace((s) => s.simpleMode);
   const toggleSimpleMode = useWorkspace((s) => s.toggleSimpleMode);
   const compact = useCompactControls();
+  const selected = useWorkspace((s) => s.selectedIds.length > 0);
   const [inCorner, setInCorner] = useState(false);
   const [focused, setFocused] = useState(false);
   // 포인터로 눌렀는지 — 키보드(Enter·Space)로는 pointerdown이 오지 않는다.
@@ -39,6 +40,9 @@ export function SimpleModeToggle() {
   }, []);
 
   const visible = inCorner || focused;
+  // moss/190: 좁은 폭에서 카드를 고르면 아래 조작 바가 왼쪽 아래까지 넓어져 겹친다.
+  // 확대 바처럼 고른 동안은 비킨다 — 빈 곳을 눌러 고르기를 풀면 돌아온다.
+  if (compact && selected) return null;
   const label = simpleMode
     ? t("workspace.simpleMode.off")
     : t("workspace.simpleMode.on");

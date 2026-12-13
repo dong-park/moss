@@ -28,12 +28,15 @@ function pointerAt(x: number, y: number) {
   fireEvent.pointerMove(window, { clientX: x, clientY: y });
 }
 
+const desktopWidth = window.innerWidth;
+
 beforeEach(() => {
-  useWorkspace.setState({ simpleMode: false });
+  useWorkspace.setState({ simpleMode: false, selectedIds: [] });
 });
 
 afterEach(() => {
   cleanup();
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: desktopWidth });
 });
 
 describe("간편모드 단추", () => {
@@ -98,5 +101,22 @@ describe("간편모드 단추", () => {
     expect(toggleEl(container).getAttribute("aria-pressed")).toBe("false");
     act(() => useWorkspace.setState({ simpleMode: true }));
     expect(toggleEl(container).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  // moss/190: 폰에서 카드를 고르면 아래 조작 바가 왼쪽 아래까지 차지한다 — 겹치지 않게 비킨다.
+  it("좁은 폭에서 카드를 고르면 조작 바와 겹치지 않게 숨는다", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    const { container } = view();
+    expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
+    act(() => useWorkspace.setState({ selectedIds: ["c1"] }));
+    expect(container.querySelector("[data-simple-toggle]")).toBeNull();
+    act(() => useWorkspace.setState({ selectedIds: [] }));
+    expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
+  });
+
+  it("넓은 폭에서는 카드를 골라도 남는다", () => {
+    const { container } = view();
+    act(() => useWorkspace.setState({ selectedIds: ["c1"] }));
+    expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
   });
 });
