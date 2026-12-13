@@ -76,7 +76,11 @@ export function MobileFinder() {
   const boardLabel = useBoardLabel(data);
 
   /** 지금 폴더. null 이면 root. 지워졌으면 root 로 본다. */
-  const [picked, setLocation] = useState<string | null>(null);
+  // N11: 폴더 초대를 받고 열면 그 폴더에서 시작한다(openFinderAt). 받아 오기 전이면 root 로 보이다가 생기면 그 폴더다.
+  const [picked, setLocation] = useState<string | null>(() => useFinder.getState().startFolder);
+  useEffect(() => {
+    if (useFinder.getState().startFolder !== null) useFinder.setState({ startFolder: null });
+  }, []);
   const location = picked !== null && folders.some((f) => f.id === picked) ? picked : null;
   const [menuFor, setMenuFor] = useState<FinderItem | null>(null);
   const [moving, setMoving] = useState<FinderItem | null>(null);

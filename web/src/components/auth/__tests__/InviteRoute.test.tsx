@@ -10,6 +10,7 @@ import {
 import { deleteAuthDatabase, loadSession, saveSession } from "@/state/auth/tokenStore";
 import { InviteExpiredError, InviteFullError, type AuthApi } from "@/state/auth/api";
 import type { AuthSession, BoardSummary } from "@/state/auth/types";
+import { takeFinderOpenRequest } from "@/components/finder/finderStore";
 import { installFakeGoogle, resetFakeGoogle, type FakeGoogle } from "./fakeGoogle";
 
 const NOW = 1_700_000_000_000;
@@ -185,6 +186,25 @@ describe("AC-5 · InviteRoute", () => {
     fireEvent.click(await joinButton());
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/b/b1"));
+  });
+
+  test("N11 · 폴더 초대를 수락하면 /b/[폴더 id] 가 아니라 홈으로 가고 Finder 를 그 폴더에서 연다", async () => {
+    const api = fakeApi({
+      acceptInvite: vi.fn(async () => ({ id: "f1", name: "가족여행", role: "editor" as const, ownerName: "동환", kind: "folder" as const })),
+    });
+    configureAuth({ api });
+    await saveSession(session);
+    useAuth.setState({ session, user: session.user, status: "authenticated", hydrated: true });
+    const replace = vi.fn();
+    vi.stubGlobal("location", { replace, pathname: "/j/tok" });
+    sessionStorage.clear();
+
+    mount({ token: "tok" });
+    fireEvent.click(await joinButton());
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    expect(takeFinderOpenRequest()).toBe("f1");
+    expect(takeFinderOpenRequest()).toBeNull();
   });
 
   test("세션이 만료됐으면 참여하기 대신 재로그인 버튼을 보여준다", async () => {

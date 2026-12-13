@@ -20,6 +20,8 @@ export interface BoardSummary {
   ownerName: string;
   /** finder-folders N5: 공유 폴더 안 캔버스면 그 폴더 id. 따로 공유한 캔버스면 없다. */
   folderId?: string | null;
+  /** N11: 초대 수락 응답은 폴더일 수 있다(서버 BoardDto·FolderDto 의 kind). */
+  kind?: "board" | "folder";
 }
 
 /** finder-folders N5: Ktor 폴더 표현 (FolderDto, `GET /me/folders`). */

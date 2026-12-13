@@ -10,6 +10,7 @@ import {
   useAuth,
 } from "@/state/auth";
 import type { BoardSummary, InvitePreview } from "@/state/auth/types";
+import { requestFinderOpen } from "@/components/finder/finderStore";
 import { LoginActions } from "./LoginActions";
 
 type Phase = "idle" | "checking" | "joining" | "expired" | "full" | "error";
@@ -42,6 +43,11 @@ export function InviteRoute({
   const openBoard = useCallback(
     (joined: BoardSummary) => {
       if (onJoined) onJoined(joined);
+      else if (joined.kind === "folder") {
+        // N11: 폴더는 보드 주소가 없다 — 홈으로 가서 Finder 를 그 폴더에서 연다.
+        requestFinderOpen(joined.id);
+        window.location.replace("/");
+      }
       // n5 AC-11: 수락한 보드의 `/b/[boardId]`로 replace한다 — 토큰 주소가
       // 방문 기록에 남지 않는다(D7).
       else window.location.replace(`/b/${joined.id}`);

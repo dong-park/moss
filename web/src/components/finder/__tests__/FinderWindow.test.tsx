@@ -36,7 +36,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   cleanup();
-  useFinder.setState({ open: false, position: null });
+  useFinder.setState({ open: false, position: null, startFolder: null });
   useWorkspace.getState().clearFolderUndo();
   await resetDB();
   useStorage.setState({ initialized: false, settings: null, quota: null });
@@ -73,6 +73,21 @@ const items = () => within(document.querySelector("[data-finder-items]") as HTML
 const locations = () => within(document.querySelector("[data-finder-locations]") as HTMLElement);
 
 describe("Finder 창", () => {
+  it("N11 · openFinderAt 은 그 폴더를 고른 채로 열고, 아직 없는 폴더면 생길 때 그 폴더로 간다", async () => {
+    renderFinder();
+    act(() => useFinder.getState().openFinderAt("f-later"));
+    await screen.findByRole("dialog", { name: "Finder" });
+    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("root");
+    // 공유받은 폴더를 받아 왔다.
+    const now = Date.now();
+    await getDB().folders.put({ id: "f-later", name: "가족여행", parentFolderId: null, remote: true, createdAt: now, updatedAt: now });
+    await act(async () => {
+      useWorkspace.setState({ folders: await getDB().folders.toArray() });
+    });
+    await waitFor(() => expect(document.querySelector("[data-finder-title]")?.textContent).toBe("가족여행"));
+    expect(useFinder.getState().startFolder).toBeNull();
+  });
+
   it("도크 폴더 도구가 Finder 를 열고, 열 때 공유 목록을 다시 받는다", async () => {
     renderFinder();
     const cardsBefore = useWorkspace.getState().cards.length;
