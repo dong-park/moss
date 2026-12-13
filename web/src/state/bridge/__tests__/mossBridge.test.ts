@@ -512,6 +512,22 @@ describe("dispatchOp", () => {
       }
     });
 
+    it("boards.create folderId — 만들기가 거절돼 지금 보드 id 가 오면 그 보드를 옮기지 않는다", async () => {
+      useWorkspace.setState({ boards: [{ id: "b-cur", name: "지금" }] as never, currentBoardId: "b-cur" });
+      const createBoard = vi.fn(async () => "b-cur"); // 이전 중·한도 — 지금 보드 id 를 돌려준다
+      const moveBoardToFolder = vi.fn(async () => {});
+      const real = useWorkspace.getState().moveBoardToFolder;
+      useWorkspace.setState({ createBoard, moveBoardToFolder });
+      try {
+        await expect(dispatchOp("boards.create", { name: "안", folderId: "f-1" })).rejects.toThrow(
+          "만들지 못해",
+        );
+        expect(moveBoardToFolder).not.toHaveBeenCalled();
+      } finally {
+        useWorkspace.setState({ moveBoardToFolder: real });
+      }
+    });
+
     it("boards.create → 라우터 전환(보드 로딩)이 끝난 뒤에야 돌려준다", async () => {
       // 라우터 경유: createBoard는 URL만 바꾸고 먼저 돌아오고, 로딩은 나중에 끝난다.
       const createBoard = vi.fn(async () => {

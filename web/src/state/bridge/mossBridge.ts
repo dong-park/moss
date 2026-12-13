@@ -601,9 +601,14 @@ export async function dispatchOp(
     case "boards.create": {
       const name = typeof params.name === "string" ? params.name : "";
       const folderId = optionalFolderId(params.folderId);
+      const existing = new Set(useWorkspace.getState().boards.map((b) => b.id));
       const id = await ws.createBoard(name); // 새 보드로 전환됨
       await waitForCurrentBoard(id);
-      if (folderId) await ws.moveBoardToFolder(id, folderId);
+      if (folderId) {
+        // 이전 중·저장 한도로 만들기가 거절되면 지금 보드 id 가 돌아온다 — 그 보드를 옮기지 않는다.
+        if (existing.has(id)) throw new Error("캔버스를 만들지 못해 폴더에 넣지 않았습니다");
+        await ws.moveBoardToFolder(id, folderId);
+      }
       return { id, folderId };
     }
 
