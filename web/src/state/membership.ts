@@ -468,7 +468,8 @@ function inUndoWindow(boardId: string): boolean {
   return (
     removing.has(boardId) ||
     ws.pendingBoardUndo?.board.id === boardId ||
-    ws.pendingSubcanvasUndo?.boards.some((b) => b.id === boardId) === true
+    ws.pendingSubcanvasUndo?.boards.some((b) => b.id === boardId) === true ||
+    ws.pendingFolderUndo?.boards.some((b) => b.id === boardId) === true
   );
 }
 

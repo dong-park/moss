@@ -428,7 +428,24 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
 
   afterEach(() => {
     // 남은 undo 타이머가 다음 테스트의 가짜 API를 부르지 않게 한다.
-    useWorkspace.setState({ pendingBoardUndo: null, pendingSubcanvasUndo: null });
+    useWorkspace.setState({ pendingBoardUndo: null, pendingSubcanvasUndo: null, pendingFolderUndo: null });
+  });
+
+  it("finder-folders N1: 폴더를 지운 뒤 실행 취소 기간에는 syncMyBoards가 안의 서버 사본을 지우지 않고, 되돌리면 그대로다", async () => {
+    setup(true);
+    const folderId = await useWorkspace.getState().createFolder("공유 폴더");
+    await getDB().boards.put(makeBoard("together", { folderId }));
+    await useWorkspace.getState().removeFolderWithUndo(folderId);
+    expect(await getDB().boards.get("together")).toBeUndefined();
+
+    await syncMyBoards();
+    expect(unshare).not.toHaveBeenCalled();
+
+    await useWorkspace.getState().undoFolderRemove();
+    expect(await storedMarks()).toEqual([]);
+    await syncMyBoards();
+    expect(unshare).not.toHaveBeenCalled();
+    expect((await getDB().boards.get("together"))?.folderId).toBe(folderId);
   });
 
   it("확인하면 실행 취소 기간 뒤 서버 사본을 지우고, 다음 syncMyBoards가 되살리지 않는다", async () => {

@@ -7,6 +7,7 @@ import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
 import { useStorage } from "./storage";
 import { SYSTEM_BOARD_ID, isSystemBoardNote, newBoardId } from "./boardIds";
+import { FolderOpError, folderSubtreeIds, wouldCreateFolderCycle } from "./folders";
 import {
   getDB,
   makeFrameNote,
@@ -14,6 +15,7 @@ import {
   type Connection,
   type ConnectionSide,
   type EmbeddingCacheEntry,
+  type Folder,
   type Note,
   type NoteKind,
   type TextSize,
@@ -376,6 +378,19 @@ export interface PendingSubcanvasUndo {
   expiresAt: number;
 }
 
+/**
+ * finder-folders N1: 폴더 지우기를 5초간 되돌릴 스냅샷. 지운 폴더·캔버스·메모·연결선·임베딩
+ * 행 전부다. 만료되면 사진 파일을 파일 규칙으로 치우고 공유 사본을 정리한다.
+ */
+export interface PendingFolderUndo {
+  folders: Folder[];
+  boards: Board[];
+  notes: Note[];
+  connections: Connection[];
+  embeddings: EmbeddingCacheEntry[];
+  expiresAt: number;
+}
+
 /** 새 벽 획 입력. id·보드·시각은 스토어가 채운다. */
 export interface NewWallStroke {
   id?: string;
@@ -454,6 +469,8 @@ function subcanvasFileRefs(p: PendingSubcanvasUndo): (string | undefined)[] {
 setPendingFileRefs(function* () {
   const pending = useWorkspace.getState().pendingSubcanvasUndo;
   if (pending) yield* subcanvasFileRefs(pending);
+  const folderPending = useWorkspace.getState().pendingFolderUndo;
+  if (folderPending) yield* folderPending.notes.map((n) => n.attachmentRef);
   for (const refs of funnelFilesInFlight) yield* refs;
 });
 
@@ -617,6 +634,8 @@ interface WorkspaceState {
 
   /** 사용자 보드 목록 (시스템 보드는 포함하지 않음). 최근 수정 순. */
   boards: Board[];
+  /** finder-folders N1: Finder 폴더 목록(B안). 이름 순. */
+  folders: Folder[];
   /** 현재 표시 중인 보드 id — 시스템 보드도 예외 없는 UUID id다(n1, "system" 센티널 없음). */
   currentBoardId: CurrentBoardId;
   /** Cmd+B 토글용 — 가장 최근에 머물렀던 사용자 보드 id. */
@@ -1119,6 +1138,22 @@ interface WorkspaceState {
   undoSubcanvasRemove: () => Promise<void>;
   /** undo 포기(×/만료) — 보류 중 blob을 영구 삭제하고 스냅샷 비움. */
   clearSubcanvasUndo: () => void;
+
+  /* ─────────── finder-folders N1: 폴더 ───────────
+   * 거부는 FolderOpError(code: cycle | system-board | not-found)로 던진다. */
+  /** 폴더를 만든다. parentFolderId를 빼면 root다. 새 폴더 id를 돌려준다. */
+  createFolder: (name: string, parentFolderId?: string | null) => Promise<string>;
+  renameFolder: (id: string, name: string) => Promise<void>;
+  /** 폴더를 parentFolderId 아래로(null이면 root로) 옮긴다. 자기·자기 아래로는 거부한다. */
+  moveFolder: (id: string, parentFolderId: string | null) => Promise<void>;
+  /** 캔버스를 폴더로(null이면 root로) 옮긴다. 기본 캔버스는 거부한다. */
+  moveBoardToFolder: (boardId: string, folderId: string | null) => Promise<void>;
+  /** 폴더와 안의 폴더·캔버스를 함께 지운다. 5초 동안 undoFolderRemove로 되살린다. */
+  removeFolderWithUndo: (id: string) => Promise<void>;
+  pendingFolderUndo: PendingFolderUndo | null;
+  undoFolderRemove: () => Promise<void>;
+  /** 되돌리기 포기 — 삭제 확정. 사진 파일을 파일 규칙으로 치운다. */
+  clearFolderUndo: () => void;
 
   /* ─────────── FEAT-memo-fulltext-search (W4) ─────────── */
   /** 현재 검색어. 빈 문자열이면 검색 비활성(전체 표시). UI/캔버스가 구독. */
@@ -3061,6 +3096,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   pendingAIGate: null,
   lastToolId: "text",
   boards: [],
+  folders: [],
+  pendingFolderUndo: null,
   currentBoardId: SYSTEM_BOARD_ID,
   lastNonSystemBoardId: null,
   viewportByBoard: {},
@@ -3113,6 +3150,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
     const boards = await storage.loadBoards();
+    set({ folders: await storage.loadFolders() });
 
     // n23 P1-6: 재로드는 지금 보고 있는 보드를 재활성화한다. activateBoard(null)로
     // 되돌리면 currentBoardId와 activeKey가 어긋나 이후 편집이 시스템 문서로 샌다.
@@ -5418,6 +5456,153 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     unshareFinalizedBoards(pending.boards);
     set({ pendingSubcanvasUndo: null });
     sweepFiles(subcanvasFileRefs(pending));
+  },
+
+  /* ─────────── finder-folders N1: 폴더 ─────────── */
+  createFolder: async (name, parentFolderId = null) => {
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    if (parentFolderId !== null && !(await getDB().folders.get(parentFolderId))) {
+      throw new FolderOpError("not-found", `없는 폴더입니다: ${parentFolderId}`);
+    }
+    const id = newBoardId();
+    await storage.saveFolder({ id, name: name.trim(), parentFolderId });
+    set({ folders: await storage.loadFolders() });
+    return id;
+  },
+
+  renameFolder: async (id, name) => {
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    if (!(await getDB().folders.get(id))) {
+      throw new FolderOpError("not-found", `없는 폴더입니다: ${id}`);
+    }
+    await storage.saveFolder({ id, name: name.trim() });
+    set({ folders: await storage.loadFolders() });
+  },
+
+  moveFolder: async (id, parentFolderId) => {
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    const db = getDB();
+    // 읽기와 쓰기를 한 트랜잭션에 둔다 — 동시에 도는 두 옮기기가 함께 사이클을 만들지 못하게.
+    await db.transaction("rw", db.folders, async () => {
+      const folder = await db.folders.get(id);
+      if (!folder) throw new FolderOpError("not-found", `없는 폴더입니다: ${id}`);
+      if (parentFolderId !== null && !(await db.folders.get(parentFolderId))) {
+        throw new FolderOpError("not-found", `없는 폴더입니다: ${parentFolderId}`);
+      }
+      if (wouldCreateFolderCycle(await db.folders.toArray(), id, parentFolderId)) {
+        throw new FolderOpError("cycle", "폴더를 자기 아래로 옮길 수 없습니다.");
+      }
+      if ((folder.parentFolderId ?? null) === parentFolderId) return;
+      await db.folders.put({ ...folder, parentFolderId, updatedAt: Date.now() });
+    });
+    set({ folders: await storage.loadFolders() });
+  },
+
+  moveBoardToFolder: async (boardId, folderId) => {
+    if (boardId === SYSTEM_BOARD_ID) {
+      throw new FolderOpError("system-board", "기본 캔버스는 옮길 수 없습니다.");
+    }
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    const db = getDB();
+    await db.transaction("rw", db.boards, db.folders, async () => {
+      const board = await db.boards.get(boardId);
+      if (!board) throw new FolderOpError("not-found", `없는 캔버스입니다: ${boardId}`);
+      if (board.isSystem) {
+        throw new FolderOpError("system-board", "기본 캔버스는 옮길 수 없습니다.");
+      }
+      if (folderId !== null && !(await db.folders.get(folderId))) {
+        throw new FolderOpError("not-found", `없는 폴더입니다: ${folderId}`);
+      }
+      if ((board.folderId ?? null) === folderId) return;
+      // 보드 문서에는 쓰지 않는다 — 폴더 자리는 목록 정보다. 서버 반영은 N5 몫이다.
+      await db.boards.put({ ...board, folderId, updatedAt: Date.now() });
+    });
+    set({ boards: await storage.loadBoards() });
+  },
+
+  removeFolderWithUndo: async (id) => {
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    const db = getDB();
+    if (!(await db.folders.get(id))) return; // 이미 지운 폴더 — no-op
+    const subtreeIds = folderSubtreeIds(await db.folders.toArray(), [id]);
+    const inside = (await db.boards.where("folderId").anyOf(subtreeIds).toArray()).filter(
+      (b) => b.id !== SYSTEM_BOARD_ID && !b.isSystem,
+    );
+    const doomed = boardSubtree(await db.boards.toArray(), inside.map((b) => b.id));
+    // remote-mcp D9: 다른 멤버가 있는 공유 보드가 있으면 먼저 묻는다. 거절하면 지우지 않는다.
+    if (!(await confirmBoardDeletion(doomed))) return;
+    // 지우기 전에 표시하고 되돌리기 기간을 세운다 — 행이 사라진 뒤 sync가 끼어도 되살리거나 지우지 않는다.
+    const inFlight = (
+      await db.notes.where("boardId").anyOf(doomed.map((b) => b.id)).toArray()
+    ).map((n) => n.attachmentRef);
+    const release = await markServerDeletes(doomed, true);
+    funnelFilesInFlight.add(inFlight);
+    try {
+      const snap = await storage.removeFolderCascade(id);
+      const prev = get().pendingFolderUndo;
+      const expiresAt = Date.now() + BOARD_UNDO_MS;
+      set({
+        pendingFolderUndo: { ...snap, expiresAt },
+        folders: await storage.loadFolders(),
+        boards: await storage.loadBoards(),
+      });
+      // 직전 되돌리기는 확정한다 — 스택은 하나만 둔다.
+      if (prev) {
+        unshareFinalizedBoards(prev.boards);
+        sweepFiles(prev.notes.map((n) => n.attachmentRef));
+      }
+      setTimeout(() => {
+        const cur = get().pendingFolderUndo;
+        if (cur && cur.expiresAt === expiresAt) get().clearFolderUndo();
+      }, BOARD_UNDO_MS);
+      // 지운 캔버스를 보고 있었으면 기본 캔버스로 돌아간다.
+      const current = get().currentBoardId;
+      if (snap.boards.some((b) => b.id === current)) {
+        await get().navigateToBoard(SYSTEM_BOARD_ID);
+      }
+      const last = get().lastNonSystemBoardId;
+      if (last && snap.boards.some((b) => b.id === last)) set({ lastNonSystemBoardId: null });
+    } finally {
+      funnelFilesInFlight.delete(inFlight);
+      release();
+    }
+  },
+
+  undoFolderRemove: async () => {
+    const pending = get().pendingFolderUndo;
+    if (!pending) return;
+    // 미러 행을 다시 쓸 때까지 사진 파일을 쥐다 — 그 사이 청소가 지우지 않게.
+    const holding = pending.notes.map((n) => n.attachmentRef);
+    funnelFilesInFlight.add(holding);
+    set({ pendingFolderUndo: null });
+    const storage = useStorage.getState();
+    if (!storage.initialized) await storage.init();
+    const db = getDB();
+    try {
+      await db.folders.bulkPut(pending.folders);
+      await db.boards.bulkPut(pending.boards);
+      await cancelServerDeletes(pending.boards);
+      await storage.forgetDeletedBoards(pending.boards.map((b) => b.id));
+      await db.notes.bulkPut(pending.notes);
+    } finally {
+      funnelFilesInFlight.delete(holding);
+    }
+    if (pending.connections.length) await db.connections.bulkPut(pending.connections);
+    if (pending.embeddings.length) await db.embeddings.bulkPut(pending.embeddings);
+    set({ folders: await storage.loadFolders(), boards: await storage.loadBoards() });
+  },
+
+  clearFolderUndo: () => {
+    const pending = get().pendingFolderUndo;
+    if (!pending) return;
+    unshareFinalizedBoards(pending.boards);
+    set({ pendingFolderUndo: null });
+    sweepFiles(pending.notes.map((n) => n.attachmentRef));
   },
 
   /* ─────────── FEAT-memo-fulltext-search (W4) ─────────── */

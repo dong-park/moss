@@ -139,6 +139,11 @@ export interface Board {
    */
   parentBoardId?: string | null;
   /**
+   * finder-folders N1: 이 캔버스가 든 폴더 id. 없거나 null이면 root다.
+   * 기본 캔버스(SYSTEM_BOARD_ID)는 늘 root다 — 옮기기 API가 거부한다.
+   */
+  folderId?: string | null;
+  /**
    * FEAT-collab-auth n9: `/me/boards`가 이 기기에 열어 준 공유 보드(편집자·다른 기기).
    * true 면 이 기기에 원본이 없고 서버에서 사라지면 로컬 사본을 지운다. 비인덱스 optional.
    */
@@ -151,6 +156,20 @@ export interface Board {
   createdAt: number;
   updatedAt: number;
   lastOpenedAt: number;
+}
+
+/**
+ * finder-folders N1 (B안): Finder 폴더. 보드와 따로인 목록이다. 폴더는 폴더와 캔버스만 담는다.
+ * parentFolderId가 null이면 root 바로 아래다. 사이클은 workspace 옮기기 API가 막는다.
+ */
+export interface Folder {
+  id: string;
+  name: string;
+  parentFolderId: string | null;
+  /** 공유받은 폴더의 원격 사본(N5). 서버에서 사라지면 로컬 사본을 지운다. */
+  remote?: boolean;
+  createdAt: number;
+  updatedAt: number;
 }
 
 /** FEAT-connectors: 선이 카드의 어느 변에 붙는가. */
@@ -310,6 +329,8 @@ export class MossDB extends Dexie {
   trashConnections!: Table<Connection, string>;
   /** remote-mcp n1: 이 기기에서 계정별로 지운 서버 저장 보드. */
   serverDeletes!: Table<ServerDeleteMark, [string, string]>;
+  /** finder-folders N1: Finder 폴더 목록. */
+  folders!: Table<Folder, string>;
 
   constructor(name = "moss") {
     super(name);
@@ -390,9 +411,17 @@ export class MossDB extends Dexie {
     // 기존 테이블·데이터는 그대로 둔다. settings.pendingServerDeletes는 이 브랜치에서만 있었고
     // 배포되지 않아 옮기지 않는다. v7은 되돌릴 수 없는 마이그레이션이다 — 한 번 올린 브라우저는
     // v6 코드로 DB를 열지 못한다.
-    this.version(7).stores({
+    const storesV7 = {
       ...storesV6,
       serverDeletes: "[userId+boardId], userId, boardId",
+    };
+    this.version(7).stores(storesV7);
+    // v8 (finder-folders N1): folders 테이블과 boards.folderId 인덱스. 기존 보드는 folderId가
+    // 없어 root에 있다. parentBoardId 인덱스는 N2 마이그레이션이 쓰므로 남긴다. 데이터 변환 없음.
+    this.version(8).stores({
+      ...storesV7,
+      boards: "id, isSystem, lastOpenedAt, parentBoardId, folderId",
+      folders: "id, parentFolderId, updatedAt",
     });
   }
 }

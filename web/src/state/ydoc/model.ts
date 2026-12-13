@@ -60,8 +60,11 @@ export { NOTES_MAP, CONNECTIONS_MAP, META_MAP, FILES_MAP };
  * 공유하면 서로 덮어쓴다. Dexie에 그대로 남고 n2·n3가 합친다.
  */
 export type SharedNote = Omit<Note, "lastVisitedAt">;
-/** n9: `remote`(이 기기가 서버에서 받아온 공유 보드인지)도 기기 로컬 — 문서에 쓰지 않는다. */
-export type SharedBoard = Omit<Board, "lastOpenedAt" | "remote">;
+/**
+ * n9: `remote`(이 기기가 서버에서 받아온 공유 보드인지)도 기기 로컬 — 문서에 쓰지 않는다.
+ * finder-folders N1: `folderId`도 문서에 쓰지 않는다. 폴더 자리는 목록 정보다(server `boards.folder_id`).
+ */
+export type SharedBoard = Omit<Board, "lastOpenedAt" | "remote" | "folderId">;
 
 // 필드 목록은 @moss/doc-model에만 있다. 스키마에 필드가 늘어 목록에서 빠지면 아래가 컴파일 에러가 난다.
 type MissingFields<T, L extends readonly string[]> = Exclude<keyof T, L[number]>;
@@ -80,6 +83,7 @@ export function toSharedBoard(board: Board): SharedBoard {
   const shared: Partial<Board> = { ...board };
   delete shared.lastOpenedAt;
   delete shared.remote;
+  delete shared.folderId;
   return shared as SharedBoard;
 }
 
