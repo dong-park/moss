@@ -52,7 +52,9 @@ export function ResizeHandles({ card, measuredHeight, mobile = false }: {
   const widthOnly = isAutoHeightCard(card) && !isFreeSizeCard(card);
   const visibleHandles = mobile
     ? HANDLES.filter((h) => h.dir === (widthOnly ? "e" : "se"))
-    : widthOnly ? HANDLES.filter((h) => h.dir === "e" || h.dir === "w") : HANDLES;
+    : widthOnly ? HANDLES.filter((h) => h.dir === "e" || h.dir === "w")
+      // spec 210: 스티커는 비율을 지키는 모서리 넷만.
+      : card.kind === "sticker" ? HANDLES.filter((h) => h.dir.length === 2) : HANDLES;
   const finishRef = useRef<(() => void) | null>(null);
   const suppressMouseUntil = useRef(0);
   useEffect(() => () => { finishRef.current?.(); }, []);

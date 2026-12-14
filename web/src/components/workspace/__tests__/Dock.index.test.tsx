@@ -77,7 +77,7 @@ describe("도크 인덱스", () => {
   it("도크에 텍스트와 폴더 사이에 인덱스 버튼이 있고 이름표 단축키는 I다", () => {
     renderDock();
     const ids = [...document.querySelectorAll<HTMLElement>("button[data-dock-id]")].map((b) => b.dataset.dockId);
-    expect(ids.slice(ids.indexOf("textbox"), ids.indexOf("board") + 1)).toEqual(["textbox", "index", "board"]);
+    expect(ids.slice(ids.indexOf("textbox"), ids.indexOf("board") + 1)).toEqual(["textbox", "index", "sticker", "board"]);
     expect(screen.getByLabelText("인덱스").getAttribute("aria-keyshortcuts")).toBe("I");
   });
 

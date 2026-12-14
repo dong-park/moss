@@ -36,6 +36,8 @@ import {
 } from "./dockTools";
 import { MarkerTray } from "./MarkerTray";
 import { useFinder } from "@/components/finder/finderStore";
+import { StickerPicker } from "./StickerPicker";
+import { useStickerPicker } from "./stickerPickerStore";
 
 /** 드래그로 인정하기 위한 최소 이동 거리 — 단순 클릭과 구분. */
 const DRAG_THRESHOLD = 4;
@@ -96,6 +98,8 @@ const DOCK_ITEMS: DockItem[] = [
   { toolId: "textbox", icon: "/icons/dock/mac/text.svg", labelKey: "workspace.tool.textbox", draggable: true },
   // moss/070: 인덱스 메모지 — 판을 구역으로 나누는 책갈피 색 메모지. 글자 키 I.
   { toolId: "index", icon: "/icons/dock/mac/index.svg", labelKey: "workspace.tool.index", draggable: true },
+  // spec 210: 스티커 — 끌어 만들지 않고 누르면 고르기 창이 열린다. 글자 키 S.
+  { toolId: "sticker", icon: "/stickers/fluent/1f60a.svg", labelKey: "workspace.tool.sticker", draggable: false },
   { toolId: "board", icon: "/icons/dock/mac/folder.svg", labelKey: "workspace.tool.board", draggable: true },
   { toolId: "signals", icon: "/icons/sidebar/signals-v2.png", labelKey: "signals.sidebar.label", draggable: false },
   { toolId: "trash", icon: "/icons/dock/mac/trash.svg", labelKey: "workspace.tool.trash", draggable: false },
@@ -153,6 +157,7 @@ export function Dock({
   const addFrameAt = useWorkspace((s) => s.addFrameAt);
   const setExpandedCard = useWorkspace((s) => s.setExpandedCard);
   const finderOpen = useFinder((s) => s.open);
+  const stickerOpen = useStickerPicker((s) => s.open);
   /** 링크 주소 입력칸 — 열렸으면 놓을 자리(없으면 화면 가운데). */
   /** 사진 파일 창을 연 뒤 고른 사진을 놓을 자리(없으면 화면 가운데). */
   // 무소속 토스트와 함께 임시 숨김(2026-09-22).
@@ -410,6 +415,7 @@ export function Dock({
     "workspace.tool.photo": t("workspace.tool.photo"),
     "workspace.tool.textbox": t("workspace.tool.textbox"),
     "workspace.tool.index": t("workspace.tool.index"),
+    "workspace.tool.sticker": t("workspace.tool.sticker"),
     "workspace.tool.board": t("workspace.tool.board"),
     "signals.sidebar.label": t("signals.sidebar.label"),
     "workspace.tool.trash": t("workspace.tool.trash"),
@@ -430,6 +436,8 @@ export function Dock({
   const dockLeft = centerX - dockWidth / 2;
 
   return (
+    <>
+    {!compact && <StickerPicker />}
     <motion.div
       ref={dockRef}
       data-canvas-control="dock"
@@ -470,7 +478,7 @@ export function Dock({
         showLabel={hoveredId === "marker"}
       />
 
-      {DOCK_ITEMS.filter((item) => item.draggable && (!compact || ["text", "todo", "photo"].includes(item.toolId))).map((item) => (
+      {DOCK_ITEMS.filter((item) => (item.draggable || (item.toolId === "sticker" && !compact)) && (!compact || ["text", "todo", "photo"].includes(item.toolId))).map((item) => (
         <Fragment key={item.toolId}>
         {/* 만드는 도구와 성격이 다른 폴더·휴지통을 macOS 독처럼 구분선으로 나눈다. */}
         {item.toolId === "board" && <div data-dock-separator className="mx-1.5 h-10 w-px shrink-0 self-center bg-black/15" aria-hidden />}
@@ -485,8 +493,8 @@ export function Dock({
           description={t(`reviewCanvas.descriptions.${item.toolId}`)}
           reducedMotion={reducedMotion}
           // finder-folders N6: 폴더 도구는 끌어 만들지 않는다 — 누르면 Finder 창이 열린다.
-          pressed={item.toolId === "board" ? finderOpen : undefined}
-          onDragStart={item.toolId === "board" ? undefined : (screenX, screenY) =>
+          pressed={item.toolId === "board" ? finderOpen : item.toolId === "sticker" ? stickerOpen : undefined}
+          onDragStart={item.toolId === "board" || item.toolId === "sticker" ? undefined : (screenX, screenY) =>
             setDockDrag({ toolId: previewToolOf(item.toolId), face: previewFaceOf(item.toolId), screenX, screenY })
           }
           onDragMove={(screenX, screenY) =>
@@ -567,6 +575,7 @@ export function Dock({
       />
       */}
     </motion.div>
+    </>
   );
 }
 

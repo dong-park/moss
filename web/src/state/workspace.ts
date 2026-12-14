@@ -183,6 +183,7 @@ import {
   nearestSide,
 } from "@/components/workspace/connectors/geometry";
 import { useAuth } from "./auth";
+import { STICKER_DEFAULT_SIZE, newStickerTilt, normalizeStickerAngle, stickerSize } from "./sticker";
 
 /**
  * 시스템 보드 "머무는 생각"의 가상 id. DB에는 row를 두지 않고
@@ -559,6 +560,8 @@ const CARD_ASPECT_BY_KIND: Record<CardKind, number> = {
   // FEAT-photo-card: 사진은 원본 비율을 height에 저장한다. addPhotoAt이 실제 비율을
   // 쓰고, 리사이즈는 card.width÷card.height를 쓴다 — 이 표의 값은 미사용 폴백.
   photo: 1,
+  // spec 210: 스티커는 card.width÷card.height를 지킨다(state/sticker.ts).
+  sticker: 1,
 };
 
 export function aspectForKind(kind: CardKind): number {
@@ -780,6 +783,13 @@ interface WorkspaceState {
    * 새 카드 종류가 아니라 본문이 [[INDEX_CONTENT]]인 메모다(spec/card-faces.md 관례).
    */
   addIndexAt: (x: number, y: number) => string;
+  /**
+   * spec 210: 스티커를 (cx, cy) 월드 좌표가 가운데가 되게 96px로 붙인다. −8°~8°로 기운다.
+   * content는 이모지 문자 그대로(또는 `moss:<이름>`). 편집에 들어가지 않는다.
+   */
+  addStickerAt: (cx: number, cy: number, content: string) => string;
+  /** spec 210: 화면 가운데에 스티커를 붙인다(고르기 창에서 클릭). */
+  addStickerAtViewportCenter: (content: string, viewportSize?: { width: number; height: number }) => string;
   /** moss/070: 화면 가운데에 인덱스 메모지를 만든다(도크 클릭·글자 키 I). */
   addIndexAtViewportCenter: (viewportSize?: { width: number; height: number }) => string;
   /** 화면 중앙의 world 좌표에 카드 생성 (단축키 진입). viewport 크기는 인자로 주입. */
@@ -1140,7 +1150,7 @@ function isCaptureKind(kind: CardKind): boolean {
   // frame은 텍스트 입력 카드가 아니다 — drop/더블클릭 시 편집 모드로 들어가지 않는다.
   // FEAT-photo-card: 사진도 인라인 편집(editingId)으로 들어가지 않는다 — 캡션은 우클릭
   // 메뉴로만 열고, 더블클릭은 크게 보기다. next-card 양산 흐름(Enter)에서도 제외된다.
-  return kind !== "frame" && kind !== "photo";
+  return kind !== "frame" && kind !== "photo" && kind !== "sticker";
 }
 
 function kindToDefaultToolId(kind: CardKind): ToolId {
@@ -1216,6 +1226,8 @@ export function widthForKind(kind: CardKind): number {
     // FEAT-photo-card: 새 사진 카드 폭(spec 성공 기준 3). 높이는 원본 비율로 계산.
     case "photo":
       return PHOTO_DEFAULT_WIDTH;
+    case "sticker":
+      return STICKER_DEFAULT_SIZE;
     case "text":
     default:
       return 240;
@@ -3707,6 +3719,41 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return id;
   },
 
+  addStickerAt: (cx, cy, content) => {
+    const id = nextId();
+    const size = STICKER_DEFAULT_SIZE;
+    const card: Card = {
+      id,
+      kind: "sticker",
+      x: cx - size / 2,
+      y: cy - size / 2,
+      width: size,
+      height: size,
+      content,
+      rotation: newStickerTilt() || undefined,
+      lastVisitedAt: Date.now(),
+    };
+    const owner = findOwningFrame(
+      get().cards.filter((c) => c.kind === "frame"),
+      cardCenter(card),
+    );
+    if (owner) card.frameId = owner.id;
+    set((s) => ({
+      cards: [...s.cards, card],
+      selectedIds: [id],
+      snapCardId: card.frameId ? id : s.snapCardId,
+      editingId: null,
+    }));
+    void persistCard(card, get().currentBoardId);
+    return id;
+  },
+
+  addStickerAtViewportCenter: (content, viewportSize) => {
+    const v = get().viewport;
+    const { sx, sy } = viewportCenterScreenPoint(viewportSize);
+    return get().addStickerAt((sx - v.x) / v.scale, (sy - v.y) / v.scale, content);
+  },
+
   addIndexAtViewportCenter: (viewportSize) => {
     const v = get().viewport;
     const { sx, sy } = viewportCenterScreenPoint(viewportSize);
@@ -3837,6 +3884,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id) return c;
+        // spec 210: 스티커는 32~480, 처음 비율 그대로.
+        if (c.kind === "sticker") {
+          const size = stickerSize(next.width, c.width / (c.height ?? c.width));
+          if (!size) return c;
+          updated = {
+            ...c,
+            ...size,
+            x: next.x !== undefined ? next.x : c.x,
+            y: next.y !== undefined ? next.y : c.y,
+          };
+          return updated;
+        }
         const w = clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH);
         const clamped = clamp(next.height, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT);
         // 손잡이로 높이를 정하면(fixHeight) 메모·텍스트도 폭과 높이를 따로 갖는다.
@@ -4273,11 +4332,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setCardRotation: (id, deg) => {
     if (!Number.isFinite(deg)) return;
-    const next = clamp(Math.round(deg * 100) / 100, -10, 10);
     let updated: Card | undefined;
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id || c.kind === "frame") return c;
+        // spec 210: 스티커는 아무 각도나 된다. 다른 카드는 ±10°.
+        const next = c.kind === "sticker"
+          ? normalizeStickerAngle(deg)
+          : clamp(Math.round(deg * 100) / 100, -10, 10);
+        if ((c.rotation ?? 0) === next) return c;
         updated = { ...c, rotation: next === 0 ? undefined : next };
         return updated;
       }),
@@ -5540,6 +5603,8 @@ const CREATING_ACTIONS = [
   "addPhotoAt",
   "addIndexAt",
   "addIndexAtViewportCenter",
+  "addStickerAt",
+  "addStickerAtViewportCenter",
   "duplicateCards",
   "addFrameAt",
   "addCardAtViewportCenter",

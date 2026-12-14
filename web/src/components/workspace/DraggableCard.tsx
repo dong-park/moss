@@ -18,6 +18,7 @@ import { StickyStrokeLayer, type StickyStrokeHandle } from "./StickyStrokeLayer"
 import { memoFace } from "./cards/text/face";
 import controlStyles from "./canvasControls.module.css";
 import { isExpandable } from "./cards/_shared/expandable";
+import { StickerRotateHandle } from "./StickerRotateHandle";
 import { ResizeHandles } from "./ResizeHandles";
 import { CORNER_OUTSET } from "./handleGeometry";
 import { storePhoto } from "./canvasCapture";
@@ -1004,6 +1005,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     e.stopPropagation();
     if (toolHeld) return; // 마카·천을 든 동안엔 편집 진입 안 함
     if (card.kind === "photo" && !card.attachmentRef) return; // 빈 사진 카드 — 버튼으로 고른다.
+    if (card.kind === "sticker") return; // spec 210: 스티커는 고칠 글이 없다.
     // spec/card-faces.md: 할 일 앞면은 카드에서 편집, 링크 앞면은 링크로 이동 — 메모 창을 열지 않는다.
     if (card.kind === "text") {
       const face = memoFace(card.content);
@@ -1105,7 +1107,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
                 ? liftedTransform
                 : baseTransform,
         // FEAT-frame-feel T1/D5: 메모판은 기울기·확대 대신 그림자로만 무게를 보여 준다.
-        boxShadow: lifted
+        // spec 210: 스티커는 상자가 비쳐 보이면 안 된다 — 그림자는 그림(drop-shadow)이 낸다.
+        boxShadow: lifted && card.kind !== "sticker"
           ? card.kind === "frame"
             ? "var(--shadow-frame-lift)"
             : "var(--shadow-card-lift)"
@@ -1126,7 +1129,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         // FEAT-text-tool: textbox만 예외 — 선택 툴바가 카드 위로 떠야 해서 visible.
         // 메모판: 이름표가 판 바깥 위에 있다.
         // FEAT-photo-card: 사진도 예외 — 캡션 여백이 카드 상자 밖으로 흘러넘친다.
-        ...(faceCard || card.kind === "photo" || card.kind === "frame"
+        ...(faceCard || card.kind === "photo" || card.kind === "frame" || card.kind === "sticker"
           ? { overflow: "visible" }
           : resizeClipMargin > 0
             ? { overflow: "visible", clipPath: `inset(-${resizeClipMargin}px)` }
@@ -1209,6 +1212,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       {showResizeHandles && (
         <ResizeHandles card={card} measuredHeight={measuredHeight} mobile={touchControls} />
       )}
+      {/* spec 210: 고른 스티커 위쪽 돌리기 손잡이(폰에서 붙이기는 다른 카드). */}
+      {showResizeHandles && card.kind === "sticker" && !touchControls && <StickerRotateHandle card={card} />}
     </div>
   );
 

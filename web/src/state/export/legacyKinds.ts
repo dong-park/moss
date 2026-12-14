@@ -22,6 +22,7 @@ export const ACCEPTED_LOGICAL_KINDS = [
   "frame",
   "textbox",
   "photo",
+  "sticker",
 ] as const;
 export type AcceptedLogicalKind = (typeof ACCEPTED_LOGICAL_KINDS)[number];
 
@@ -49,4 +50,5 @@ export const ALL_NOTE_KINDS: readonly NoteKind[] = [
   "frame",
   "textbox",
   "photo",
+  "sticker",
 ];
