@@ -14,6 +14,7 @@ import { useT } from "@/i18n/Provider";
 import { useTouchCanvas } from "./touchCanvas";
 import { DraggableCard } from "./DraggableCard";
 import { MobileCardActions } from "./MobileCardActions";
+import { MobileUndoButton } from "./MobileUndoButton";
 import {
   DragGhostLayer,
   RemoteCursorsLayer,
@@ -1080,6 +1081,7 @@ export function Canvas() {
         />
       )}
       <MobileCardActions canvasRef={canvasRef} />
+      <MobileUndoButton />
     </div>
   );
 }

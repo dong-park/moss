@@ -121,6 +121,7 @@ export function createBoardUndo(key: string, doc: Y.Doc): Y.UndoManager {
     ];
     rawClear(clearUndoStack, clearRedoStack);
     if (dropped.length > 0 && !quietClear) callHooks((h) => h.onDropped?.(dropped));
+    notifyStacks();
   };
   const entry: BoardUndo = { key, um, gen: ++genSeq, depth: 0, openTokens: new Set() };
   um.on("stack-item-added", (event) => {
@@ -140,8 +141,12 @@ export function createBoardUndo(key: string, doc: Y.Doc): Y.UndoManager {
   um.on("stack-item-popped", (event) => {
     callHooks((h) => h.onApplied?.(event.stackItem, event.type));
   });
+  // moss/200: 화면 되돌리기 단추가 기록 길이를 따라간다. 상한 자르기 뒤에 알리도록 마지막에 건다.
+  um.on("stack-item-added", notifyStacks);
+  um.on("stack-item-popped", notifyStacks);
   boards.set(key, entry);
   activeKey = key;
+  notifyStacks();
   return um;
 }
 
@@ -172,6 +177,7 @@ export function disposeBoardUndo(key: string, opts?: { quiet?: boolean }): void 
   } finally {
     quietClear = prevQuiet;
   }
+  notifyStacks();
 }
 
 /** 지금 활성 보드의 기록을 버린다(보드를 떠날 때·로그아웃). */
@@ -390,6 +396,33 @@ function runStack(direction: UndoDirection): UndoResult {
   // onApplied는 stack-item-popped에서 이미 불렸다(createBoardUndo).
   if (skipped.length > 0) callHooks((h) => h.onSkipped?.(skipped, direction));
   return { applied, skipped };
+}
+
+/* ── 기록 길이 구독 (moss/200 화면 되돌리기 단추) ────────────────── */
+
+const stackListeners = new Set<() => void>();
+
+function notifyStacks(): void {
+  for (const l of [...stackListeners]) {
+    try {
+      l();
+    } catch {
+      /* 구독자 오류가 기록 장치를 멈추지 않게 한다 */
+    }
+  }
+}
+
+/** 지금 보드 기록이 쌓이거나 꺼내지거나 비워지거나 바뀔 때 부른다. 해제 함수를 돌려준다. */
+export function subscribeBoardUndoStacks(listener: () => void): () => void {
+  stackListeners.add(listener);
+  return () => {
+    stackListeners.delete(listener);
+  };
+}
+
+/** 지금 보드에 되돌릴 단계가 있는가. */
+export function canUndoBoard(): boolean {
+  return (active()?.um.undoStack.length ?? 0) > 0;
 }
 
 /** 지금 보드의 마지막 단계를 되돌린다. */
