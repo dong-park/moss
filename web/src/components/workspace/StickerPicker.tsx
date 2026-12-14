@@ -14,6 +14,7 @@ import {
   type StickerGroupId,
 } from "@/state/sticker";
 import { useStickerPicker } from "./stickerPickerStore";
+import { isCommitEnter } from "./ime";
 
 /** 클릭과 끌기를 가르는 거리(px). 도크와 같다. */
 const DRAG_THRESHOLD = 4;
@@ -126,7 +127,7 @@ function StickerPickerPanel() {
       aria-label={content}
       onPointerDown={onItemPointerDown(content)}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
+        if (isCommitEnter(e) || e.key === " ") {
           e.preventDefault();
           place(content, null);
         }
