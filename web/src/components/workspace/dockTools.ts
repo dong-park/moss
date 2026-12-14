@@ -4,16 +4,18 @@
  * moss/110: 수식키 없는 글자 키 하나(Figma·Miro 관례). ⌘1~7은 Chrome 맥이 탭 전환에 써서
  * 페이지에 오지 않는다. M 메모 · D 할 일 · L 링크 · P 사진 · T 텍스트 · F 메모판 · B 폴더(Finder 창).
  * 사진은 도크 사진 버튼처럼 빈 사진 카드를 놓는다.
+ * spec 210: S 스티커 — 카드를 만들지 않고 스티커 고르기 창을 열고 닫는다.
  * moss/070: I 인덱스 메모지(스펙의 ⌘8은 ⌘1~7과 같은 까닭으로 Chrome 맥에서 페이지에 오지 않아 글자 키로 옮겼다).
  */
 import { PHOTO_DEFAULT_WIDTH, runAsUserAction, useWorkspace, type ToolId } from "@/state/workspace";
 import { EMPTY_LINK_CONTENT } from "./linkMemo";
 import { useMobileCanvas } from "./mobileCanvas";
 import { useFinder } from "@/components/finder/finderStore";
+import { useStickerPicker } from "./stickerPickerStore";
 
 /** 도크 전용 버튼 — 옛 도구 id 대신 쓴다(spec/dock-link-todo-photo.md). */
 export type DockOnlyId = "todo" | "linkMemo" | "photo" | "index";
-export type DockToolId = ToolId | "signals" | DockOnlyId;
+export type DockToolId = ToolId | "signals" | "sticker" | DockOnlyId;
 
 export const DOCK_ONLY: readonly DockOnlyId[] = ["todo", "linkMemo", "photo", "index"];
 export const isDockOnly = (id: DockToolId): id is DockOnlyId =>
@@ -34,6 +36,7 @@ export const TOOL_KEYS = {
   frame: "KeyF",
   board: "KeyB",
   index: "KeyI",
+  sticker: "KeyS",
 } as const satisfies Partial<Record<DockToolId, string>>;
 
 type KeyedTool = keyof typeof TOOL_KEYS;
@@ -134,5 +137,8 @@ export function createToolAtCenter(toolId: DockToolId, opts: CreateOptions = {})
   // finder-folders N6: 폴더 도구는 Finder 창을 열고 닫는다.
   if (toolId === "board") {
     useFinder.getState().toggleFinder();
+    return;
   }
+  // spec 210: 스티커는 고르기 창에서 고른다.
+  if (toolId === "sticker") useStickerPicker.getState().toggle();
 }

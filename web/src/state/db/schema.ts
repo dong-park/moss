@@ -35,7 +35,10 @@ export type NoteKind =
   | "textbox"
   // FEAT-photo-card: 메모 종이 없이 사진 자체가 카드. attachmentRef=OPFS 참조,
   // mediaType=MIME, content=캡션 평문(빈 값이면 그냥 사진, 있으면 폴라로이드).
-  | "photo";
+  | "photo"
+  // spec 210: 벽에 붙이는 스티커. content=이모지 문자 그대로(옛 앱도 글자로 보인다) 또는 `moss:<이름>`.
+  // width/height는 32~480px, 비율 고정. rotation은 아무 각도나.
+  | "sticker";
 
 /**
  * FEAT-text-tool: textbox 글자 크기 4단. px는 [[TEXT_SIZE_PX]]에 있다.

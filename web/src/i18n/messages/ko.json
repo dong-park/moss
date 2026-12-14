@@ -236,7 +236,8 @@
       "linkPreview": "미리보기 가져오기",
       "linkPreviewBusy": "가져오는 중…",
       "linkPreviewNote": "주소만 moss 서버를 거쳐요",
-      "linkPreviewFailed": "미리보기를 가져오지 못했어요"
+      "linkPreviewFailed": "미리보기를 가져오지 못했어요",
+      "sticker": "스티커"
     },
     "todo": {
       "titlePlaceholder": "제목",
@@ -432,6 +433,18 @@
         "color": "색",
         "width": "굵기",
         "erase": "지우개 = 천으로 닦기 · 손바닥으로 문지르기"
+      }
+    },
+    "sticker": {
+      "picker": "스티커 고르기",
+      "recent": "최근",
+      "rotate": "스티커 돌리기",
+      "groups": {
+        "face": "얼굴",
+        "hand": "손",
+        "animal": "동물",
+        "food": "음식",
+        "object": "사물"
       }
     }
   },
@@ -879,7 +892,8 @@
       "photo": "사진을 골라 캔버스에 놓기",
       "textbox": "캔버스 위 짧은 글",
       "index": "판을 구역으로 나누는 작은 색 메모지",
-      "board": "폴더와 캔버스를 Finder 창에서 찾는다"
+      "board": "폴더와 캔버스를 Finder 창에서 찾는다",
+      "sticker": "이모지 스티커를 골라 벽에 붙이기"
     },
     "emptyTitle": "첫 생각을 메모로 남겨보세요",
     "emptyBody": "아래 도구를 누르거나 캔버스로 끌어 놓아 시작해요."

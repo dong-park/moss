@@ -2,6 +2,7 @@
 
 import { FrameCardContent } from "./frame/Content";
 import { PhotoCardContent } from "./photo/Content";
+import { StickerCardContent } from "./sticker/Content";
 import { TextCardContent } from "./text/Content";
 import { TextboxCardContent } from "./textbox/Content";
 import type { CardContentProps } from "./_shared/types";
@@ -31,6 +32,9 @@ export function CardContent({
           onCommitEdit={onCommitEdit}
         />
       );
+    // spec 210: 벽에 붙이는 스티커.
+    case "sticker":
+      return <StickerCardContent card={card} />;
     // FEAT-text-tool: 캔버스 평문 텍스트.
     case "textbox":
       return (
