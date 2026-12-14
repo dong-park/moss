@@ -135,7 +135,8 @@ describe("그림", () => {
 
   it("팩의 모든 이모지 그림 파일과 MIT 라이선스가 public에 있다", () => {
     const dir = path.join(process.cwd(), "public/stickers/fluent");
-    for (const entries of Object.values(STICKER_GROUPS)) {
+    for (const [g, entries] of Object.entries(STICKER_GROUPS)) {
+      if (g === "moss") continue; // moss 팩은 sticker.moss.test.ts
       for (const [ch] of entries) expect(fs.existsSync(path.join(process.cwd(), "public", stickerSrc(ch)!))).toBe(true);
     }
     expect(fs.readFileSync(path.join(dir, "LICENSE"), "utf8")).toContain("MIT License");
