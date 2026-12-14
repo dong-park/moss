@@ -12,6 +12,13 @@ export type MobileOperation =
   | { kind: "connect"; cardId: string; boardId: string }
   | { kind: "resize"; cardId: string; boardId: string };
 let token = 0;
+type WorkspaceState = ReturnType<typeof useWorkspace.getState>;
+/** 폰 조작 바가 붙을 카드 — 딱 한 장 고름. 바와 간편모드 단추(moss/190)가 같은 조건을 쓴다. */
+export const mobileBarCard = (s: WorkspaceState): Card | undefined =>
+  s.selectedIds.length === 1 ? s.cards.find((c) => c.id === s.selectedIds[0]) : undefined;
+/** 펼침·제자리 편집·펜 모드에는 조작 바를 두지 않는다. */
+export const mobileBarHidden = (s: WorkspaceState): boolean => !!s.expandedCardId || !!s.editingId || s.penMode;
+
 export function linkUrl(card: Card): string | null {
   if (card.kind !== "text") return null;
   const face = memoFace(card.content);

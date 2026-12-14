@@ -1,7 +1,8 @@
 .actions {
   position: fixed; z-index: var(--z-panel); left: 50%; translate: -50% 0;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  display: flex; align-items: center; justify-content: center; gap: 4px;
+  /* 넘치면 가로로 민다 — center 면 넘친 왼쪽(첫 단추)이 스크롤 앞으로 잘린다(moss/190). 폭이 max-content 라 안 넘치면 모양은 같다. */
+  display: flex; align-items: center; justify-content: flex-start; gap: 4px;
   width: max-content; max-width: calc(100vw - 16px); min-height: 64px; padding: 6px;
   box-sizing: border-box; border: 1px solid var(--color-border); border-radius: 20px;
   background: var(--color-bg); box-shadow: var(--shadow-card); overflow-x: auto;
