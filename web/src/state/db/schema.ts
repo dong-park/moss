@@ -72,6 +72,11 @@ export interface Note {
    */
   frameId?: string;
   /**
+   * spec 220: 스티커가 붙은 카드 id(같은 boardId, 스티커·메모판이 아닌 카드). 카드를 옮기면 같은
+   * 거리만큼 따라가고, 카드를 지우면 함께 휴지통에 간다. 벽에 붙은 스티커는 undefined.
+   */
+  stickerOn?: string;
+  /**
    * FEAT-memo-title: 메모 제목. 평문 한 줄, 최대 80자. normalizeTitle 통과 값만
    * 저장되고 비면 undefined다. 비인덱스 optional — Dexie stores() 변경 불필요.
    */

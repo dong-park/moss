@@ -171,6 +171,13 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       s.draggingId === card.id ||
       (s.draggingMulti && s.selectedIds.includes(card.id)),
   );
+  // spec 220: 붙은 카드의 층(0 보통·1 고름·2 들림) — 스티커는 늘 그 카드보다 한 층 위에 그린다.
+  const holderLayer = useWorkspace((s) => {
+    const on = card.kind === "sticker" ? card.stickerOn : undefined;
+    if (on === undefined) return -1;
+    if (s.draggingId === on || (s.draggingMulti && s.selectedIds.includes(on))) return 2;
+    return s.selectedIds.includes(on) ? 1 : 0;
+  });
   // KS-5 D5: 검색으로 날아온 카드 — 시작 시각을 구독해 같은 카드를 다시 골라도 처음부터 반짝인다.
   const flashStartedAt = useWorkspace((s) =>
     s.flashCardId === card.id ? s.flashStartedAt : null,
@@ -1086,7 +1093,12 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         // 항상 양수 z-index를 가진 메모보다 아래로 그려진다(§7 요구 그대로 유지).
         // 들어올림(40)도 frame엔 주지 않는다 — 판 배경이 불투명(화이트보드 이미지)이라
         // 끄는 동안 판이 멤버 메모(10) 위로 올라오면 메모가 통째로 가려진다.
-        zIndex: card.kind === "frame" ? undefined : lifted ? 40 : selected ? 20 : 10,
+        zIndex:
+          card.kind === "frame"
+            ? undefined
+            : holderLayer >= 0
+              ? Math.max(lifted ? 40 : selected ? 20 : 10, [10, 20, 40][holderLayer]) + 1
+              : lifted ? 40 : selected ? 20 : 10,
         outline: selected ? "2px solid rgba(79, 124, 243, 0.45)" : "none",
         outlineOffset: 2,
         borderRadius: 8,
