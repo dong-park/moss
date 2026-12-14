@@ -385,7 +385,8 @@
       "smaller": "줄이기",
       "larger": "늘리기",
       "invalidSize": "0보다 큰 크기를 입력해 주세요",
-      "moveToCanvas": "다른 캔버스로 옮기기"
+      "moveToCanvas": "다른 캔버스로 옮기기",
+      "delete": "지우기"
     },
     "wallHint": "마카를 집거나, 아무 데나 두 번 눌러 포스트잇",
     "memoSearch": {
