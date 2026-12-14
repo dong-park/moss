@@ -41,7 +41,7 @@ function StickerGlyph({ content, size }: { content: string; size: number }) {
 
 /**
  * spec 210 — 스티커 고르기 창. 도크 위에 뜬다.
- * 최근 줄(기기에 16개) · 묶음 탭 · 이모지 칸. 클릭하면 화면 가운데, 끌어 놓으면 놓은 자리에 붙는다.
+ * 최근 줄(기기에 16개) · 묶음 탭(첫 탭 moss 전용, spec 230) · 스티커 칸. 클릭하면 화면 가운데, 끌어 놓으면 놓은 자리에 붙는다.
  * 붙인 뒤에도 창은 열려 있어 여러 장을 잇달아 붙일 수 있다. Esc·바깥 클릭·도크 버튼·S로 닫는다.
  */
 export function StickerPicker() {
@@ -52,7 +52,7 @@ export function StickerPicker() {
 function StickerPickerPanel() {
   const t = useT();
   const close = useStickerPicker((s) => s.close);
-  const [group, setGroup] = useState<StickerGroupId>("face");
+  const [group, setGroup] = useState<StickerGroupId>("moss");
   // 열 때마다 기기의 최근 목록을 읽는다(창은 열릴 때 새로 마운트된다).
   const [recent, setRecent] = useState<string[]>(() => loadRecentStickers());
   const [ghost, setGhost] = useState<{ content: string; x: number; y: number } | null>(null);

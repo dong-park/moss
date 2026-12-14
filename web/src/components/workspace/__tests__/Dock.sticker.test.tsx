@@ -78,7 +78,8 @@ describe("도크 스티커", () => {
     expect(picker()).toBeNull();
     fireEvent.click(screen.getByLabelText("스티커"));
     expect(picker()).not.toBeNull();
-    expect(screen.getByRole("tab", { name: "얼굴" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "moss" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "얼굴" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "손" })).toBeTruthy();
     expect(useWorkspace.getState().cards).toHaveLength(0);
     fireEvent.click(screen.getByLabelText("스티커"));
@@ -95,10 +96,31 @@ describe("도크 스티커", () => {
     expect(picker()).toBeNull();
   });
 
+  it("첫 탭 moss에 스티커 12개가 그림으로 있고, 클릭하면 moss:<이름> 스티커가 붙는다", () => {
+    renderDock();
+    fireEvent.click(screen.getByLabelText("스티커"));
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs[0]).toBe("moss");
+    const items = [...document.querySelectorAll<HTMLElement>("[role=tabpanel] [data-sticker-item]")];
+    expect(items).toHaveLength(12);
+    for (const it of items) {
+      expect(it.dataset.stickerItem).toMatch(/^moss:/);
+      expect(it.querySelector("img")?.getAttribute("src")).toMatch(/^\/stickers\/moss\/[a-z-]+\.svg$/);
+    }
+    const heart = items.find((b) => b.dataset.stickerItem === "moss:heart")!;
+    fireEvent.pointerDown(heart, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 10, pointerId: 1 });
+    const card = useWorkspace.getState().cards.at(-1)!;
+    expect(card.kind).toBe("sticker");
+    expect(card.content).toBe("moss:heart");
+    expect(card.width).toBe(96);
+  });
+
   it("이모지를 클릭하면 화면 가운데에 96px 스티커가 −8°~8°로 붙고 최근 줄 맨 앞에 온다", () => {
     useWorkspace.setState({ viewport: { x: -100, y: 50, scale: 2 } });
     renderDock();
     fireEvent.click(screen.getByLabelText("스티커"));
+    fireEvent.click(screen.getByRole("tab", { name: "얼굴" }));
     const item = [...document.querySelectorAll<HTMLElement>("[data-sticker-item]")].find((b) => b.dataset.stickerItem === "😍")!;
     fireEvent.pointerDown(item, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 10, clientY: 10, pointerId: 1 });
