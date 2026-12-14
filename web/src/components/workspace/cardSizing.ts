@@ -91,7 +91,7 @@ export function applyCardResize(id: string, next: Resize): boolean {
 export function finishCardResize(id: string): void {
   const state = useWorkspace.getState();
   if (state.cards.find((c) => c.id === id)?.kind === "frame") {
-    state.resolveMembership(state.cards.filter((c) => c.kind !== "frame").map((c) => c.id));
+    state.resolveMembership(state.cards.filter((c) => c.kind !== "frame").map((c) => c.id), []);
   }
 }
 

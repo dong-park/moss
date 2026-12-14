@@ -7,6 +7,8 @@ import { useWorkspace, __trashIdleForTest } from "@/state/workspace";
 import { getDB } from "@/state/db/schema";
 import { flushAll } from "@/state/cardPersist";
 import { readNote } from "@/state/ydoc/model";
+import { useMemoTable } from "@/state/memoTable";
+import { applyCardResize, resizeFromHandle } from "@/components/workspace/cardSizing";
 import {
   addMemo,
   bootBoard,
@@ -204,6 +206,77 @@ describe("카드를 지우면 함께 간다", () => {
     expect(card(s)!.x - card(a)!.x).toBe(off.x);
     expect(card(s)!.y - card(a)!.y).toBe(off.y);
     await waitFor(async () => (await getDB().trash.count()) === 0, "휴지통 비움");
+  });
+});
+
+describe("리뷰에서 나온 길", () => {
+  it("표 보기에서 카드를 지워도 붙은 스티커가 함께 휴지통에 간다", async () => {
+    await bootBoard();
+    const a = memoAt(100, 100);
+    const s = ws().addStickerAt(150, 150, "😍");
+    await flushAll();
+    await useMemoTable.getState().ensureLoaded();
+    useMemoTable.getState().setSelectedIds(new Set([a]));
+    await useMemoTable.getState().trashSelected();
+    const trashed = (await getDB().trash.toArray()).map((e) => e.id).sort();
+    expect(trashed).toEqual([a, s].sort());
+    expect(card(s)).toBeUndefined();
+    useMemoTable.getState().dispose();
+  });
+
+  it("따로 먼저 지운 스티커는 카드를 되살려도 휴지통에 남는다", async () => {
+    const p = await bootBoard();
+    const a = memoAt(100, 100);
+    const s = ws().addStickerAt(150, 150, "😍");
+    await readyCheck(p);
+    ws().remove(s);
+    await waitFor(async () => (await getDB().trash.count()) === 1, "스티커 휴지통");
+    await new Promise((r) => setTimeout(r, 2100));
+    ws().remove(a);
+    await waitFor(async () => (await getDB().trash.count()) === 2, "카드 휴지통");
+    await ws().restoreFromTrash(a);
+    expect(card(a)).toBeDefined();
+    expect(card(s)).toBeUndefined();
+    expect((await getDB().trash.toArray()).map((e) => e.id)).toEqual([s]);
+  });
+
+  it("스티커만 되살렸는데 카드가 그 자리를 떠났으면 벽 스티커로 돌아온다", async () => {
+    const p = await bootBoard();
+    const a = memoAt(100, 100);
+    const s = ws().addStickerAt(150, 150, "😍");
+    await readyCheck(p);
+    ws().remove(s);
+    await waitFor(async () => (await getDB().trash.count()) === 1, "스티커 휴지통");
+    drop(a, 2000, 2000);
+    await ws().restoreFromTrash(s);
+    expect(card(s)).toBeDefined();
+    expect(card(s)!.stickerOn).toBeUndefined();
+    await flushAll();
+    expect(note(s)?.stickerOn).toBeUndefined();
+  });
+
+  it("메모판을 끌어 카드를 벽 스티커 밑으로 옮겨도 스티커가 저절로 붙지 않는다", async () => {
+    await bootBoard();
+    const f = ws().addFrameAt(0, 0);
+    const a = memoAt(20, 20);
+    expect(card(a)!.frameId).toBe(f);
+    const wall = ws().addStickerAt(1060, 60, "⭐");
+    expect(card(wall)!.stickerOn).toBeUndefined();
+    ws().moveFrame(f, 1000, 0);
+    ws().commitMove([f]);
+    ws().resolveMembership(ws().cards.filter((c) => c.kind !== "frame").map((c) => c.id), []);
+    expect(card(wall)!.stickerOn).toBeUndefined();
+  });
+
+  it("왼쪽 위 손잡이로 카드 크기를 바꾸면 스티커는 카드 왼쪽 위 기준 거리를 지킨다", async () => {
+    await bootBoard();
+    const a = memoAt(100, 100);
+    const s = ws().addStickerAt(250, 250, "😍");
+    const off = { x: card(s)!.x - card(a)!.x, y: card(s)!.y - card(a)!.y };
+    applyCardResize(a, resizeFromHandle(card(a)!, card(a)!.height ?? card(a)!.width, "nw", -40, -40));
+    expect(card(a)!.x).not.toBe(100);
+    expect(card(s)!.x - card(a)!.x).toBe(off.x);
+    expect(card(s)!.y - card(a)!.y).toBe(off.y);
   });
 });
 

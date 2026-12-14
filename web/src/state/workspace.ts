@@ -834,7 +834,7 @@ interface WorkspaceState {
    * 정렬을 보장) 우선. frame 카드 자신은 대상에서 제외.
    * 드롭 종료·판 드롭·판 리사이즈 시점에만 호출한다.
    */
-  resolveMembership: (cardIds: string[]) => void;
+  resolveMembership: (cardIds: string[], attachIds?: string[]) => void;
   /**
    * 판과 그 판에 속한 메모 전부를 같은 델타로 옮긴다. 로컬 state는 즉시 갱신하고,
    * DB 반영은 판+멤버를 한 Dexie 트랜잭션으로 쓰는 그룹 쓰기를 각 카드 키로 디바운스 예약한다(동시성 §: 일부만 저장 금지).
@@ -1527,6 +1527,9 @@ export function findStickerTarget(
 }
 
 /** ids에 그 카드들에 붙은 스티커 id까지 더한 새 Set. 스티커는 스티커에 붙지 않아 한 단계면 된다. */
+/** 카드와 스티커가 "함께" 휴지통에 갔다고 보는 지운 시각 차이(ms). 한 번 지우기는 같은 묶음 쓰기다. */
+const STICKER_TRASH_TOGETHER_MS = 2000;
+
 export function withAttachedStickers(cards: readonly Card[], ids: Iterable<string>): Set<string> {
   const out = new Set(ids);
   if (out.size === 0) return out;
@@ -3970,6 +3973,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (next.x !== undefined && !Number.isFinite(next.x)) return;
     if (next.y !== undefined && !Number.isFinite(next.y)) return;
     let updated: Card | undefined;
+    const prevCard = get().cards.find((c) => c.id === id);
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id) return c;
@@ -4009,6 +4013,26 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }));
     if (updated) {
       persistCardDebounced(updated, get().currentBoardId);
+      // spec 220: 왼쪽·위 손잡이로 카드 왼쪽 위가 옮겨지면 붙은 스티커도 같은 거리만큼 옮긴다(비율은 맞추지 않는다).
+      const before = prevCard;
+      if (before && before.kind !== "sticker" && (updated.x !== before.x || updated.y !== before.y)) {
+        const dx = updated.x - before.x;
+        const dy = updated.y - before.y;
+        const followers = withAttachedStickers(get().cards, [id]);
+        followers.delete(id);
+        if (followers.size > 0) {
+          const moved: Card[] = [];
+          set((s) => ({
+            cards: s.cards.map((c) => {
+              if (!followers.has(c.id)) return c;
+              const n = { ...c, x: c.x + dx, y: c.y + dy };
+              moved.push(n);
+              return n;
+            }),
+          }));
+          for (const c of moved) persistCardDebounced(c, get().currentBoardId);
+        }
+      }
     }
   },
 
@@ -4036,8 +4060,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return get().addFrameAt(x, y);
   },
 
-  resolveMembership: (cardIds) => {
+  resolveMembership: (cardIds, attachIds = cardIds) => {
     const state = get();
+    // spec 220: 스티커의 stickerOn 은 그 스티커를 직접 놓았을 때(attachIds)만 다시 정한다.
+    // 메모판을 끌거나 크기를 바꿔 전체를 다시 잴 때 벽 스티커가 저절로 붙지 않게 한다.
+    const dropped = new Set(attachIds);
     // cards 배열 순서 = createdAt 오름차순(loadCards 보장 + addFrameAt append) → 나중 판이 뒤.
     const frames = state.cards.filter((c) => c.kind === "frame");
     const requested = new Set(cardIds);
@@ -4058,7 +4085,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (!idSet.has(card.id) || card.kind !== "sticker") continue;
       let stickerOn = card.stickerOn;
       // 스티커를 직접 놓았으면(붙은 카드와 함께 옮긴 게 아니면) 가운데 아래 맨 위 카드에 붙는다.
-      if (requested.has(card.id) && !(stickerOn !== undefined && requested.has(stickerOn))) {
+      if (dropped.has(card.id) && !(stickerOn !== undefined && requested.has(stickerOn))) {
         stickerOn = findStickerTarget(state.cards, cardCenter(card))?.id;
       }
       const target = stickerOn !== undefined ? state.cards.find((c) => c.id === stickerOn) : undefined;
@@ -4234,6 +4261,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         get()
           .cards.filter((c) => c.kind !== "frame")
           .map((c) => c.id),
+        [],
       );
     }
   },
@@ -5120,8 +5148,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       // spec 220: 이 카드에 붙어 함께 휴지통에 간 스티커도 카드와 같은 거리로 되살린다.
       const stickers: Note[] = [];
       if (entry.note.kind !== "sticker") {
+        // 카드와 함께 휴지통에 간 것만 — 따로 먼저 지운 스티커는 남긴다.
         const parked = (await getDB().trash.toArray()).filter(
-          (e) => e.note.kind === "sticker" && e.note.stickerOn === id,
+          (e) =>
+            e.note.kind === "sticker" &&
+            e.note.stickerOn === id &&
+            Math.abs(e.deletedAt - entry.deletedAt) <= STICKER_TRASH_TOGETHER_MS,
         );
         for (const e of parked) {
           stickers.push(
@@ -5144,6 +5176,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return;
     }
     const note = restoredAll[0];
+    // spec 220: 스티커만 되살렸는데 붙었던 카드가 없거나 그 자리를 떠났으면 벽 스티커로 돌아온다.
+    if (note.kind === "sticker" && note.stickerOn !== undefined) {
+      const holder = get().cards.find((c) => c.id === note.stickerOn);
+      const center = { x: note.x + note.width / 2, y: note.y + (note.height ?? note.width) / 2 };
+      if (!holder || findStickerTarget([holder], center) === undefined) {
+        delete note.stickerOn;
+        await getDB().notes.update(note.id, { stickerOn: undefined }).catch(() => undefined);
+      }
+    }
     if (note.boardId === boardId && !get().cards.some((c) => c.id === id)) {
       const back = restoredAll.filter((n) => n.boardId === boardId && !get().cards.some((c) => c.id === n.id));
       set((s) => ({ cards: [...s.cards, ...back.map(decodeNoteToCard)] }));

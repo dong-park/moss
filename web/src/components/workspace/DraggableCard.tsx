@@ -948,7 +948,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
             .getState()
             .cards.filter((c) => c.kind !== "frame")
             .map((c) => c.id);
-          resolveMembership(ids);
+          // spec 220: 벽 스티커는 직접 끈 것(선택)만 카드에 붙는다.
+          resolveMembership(ids, selectedIds);
         } else {
           resolveMembership(selectedIds);
         }
@@ -961,7 +962,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
             .cards.filter((c) => c.kind !== "frame")
             .map((c) => [c.id, c.frameId] as const),
         );
-        resolveMembership([...before.keys()]);
+        resolveMembership([...before.keys()], []);
         if (!reducedMotion) {
           for (const c of useWorkspace.getState().cards) {
             if (c.frameId === card.id && before.get(c.id) !== card.id) {
