@@ -211,6 +211,7 @@ export function CanvasTabs({
                     <button
                       type="button"
                       aria-label={t("workspace.canvasTabs.close", { name: label })}
+                      data-tab-close={active ? "shown" : "hidden"}
                       onClick={(e) => {
                         e.stopPropagation();
                         close(board.id);
