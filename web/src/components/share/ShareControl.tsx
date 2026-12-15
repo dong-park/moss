@@ -93,7 +93,9 @@ export function ShareControl({
 
   const toggle = () => {
     // 아직 서버에 없는 벽은 시트가 먼저다. 공유 중(로그아웃 포함)이면 지금의 팝오버다.
-    if (status !== "shared") {
+    // moss/160: 기본 캔버스는 로그인하면 계정 기본 캔버스로 서버에 있지만(shared), 남과 나누려면
+    // 여전히 새 벽으로 옮겨 공유한다 — 계정 기본 캔버스에 남을 들이지 않는다.
+    if (status !== "shared" || firstWall) {
       setSheetOpen(true);
       return;
     }

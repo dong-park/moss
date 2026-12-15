@@ -26,8 +26,10 @@ import {
 import { useToasts } from "./notifications";
 import { realFolderApi, realShareApi, type FolderApi, type ShareApi } from "./share/api";
 import { askMemberDelete } from "./share/memberDeleteConfirm";
+import { resolveLocalOwner } from "./auth/localOwner";
 import { reconcileDeviceShared, useShare } from "./share/store";
 import { useStorage } from "./storage";
+import { systemBoardName } from "./systemBoardName";
 import { SYSTEM_BOARD_ID, useWorkspace } from "./workspace";
 import { deleteBoardDoc } from "./ydoc/activeDoc";
 
@@ -73,6 +75,7 @@ export function resetMembershipDeps(): void {
   tooLargeBoards.clear();
   removing.clear();
   syncing = null;
+  homePushedFor = null;
 }
 
 /** 같은 보드의 해제 알림을 한 번만 띄운다 (AC-13 "한 번"). */
@@ -271,6 +274,12 @@ async function runSyncMyBoards(): Promise<void> {
   const renames: { id: string; name: string; folderId?: string }[] = [];
   for (const summary of summaries) {
     if (hidden.has(summary.id)) continue;
+    if (summary.id === SYSTEM_BOARD_ID) {
+      // moss/160: 계정 기본 캔버스는 이 기기의 기본 캔버스다 — 원격 사본을 만들지 않고, 이름은 기기마다
+      // 표시 이름(systemBoardName)을 그대로 둔다. 폴더도 없다(언제나 root).
+      useShare.getState().restoreShared(summary.id, summary.role);
+      continue;
+    }
     if (localIds.has(summary.id) && !pending.has(summary.id)) {
       // moss/130: 옮기기를 다시 알릴 캔버스는 그 호출이 이름도 올린다.
       const local = localBoards.find((b) => b.id === summary.id);
@@ -327,7 +336,7 @@ async function runSyncMyBoards(): Promise<void> {
   const fresh = await storage.loadBoards();
   useWorkspace.setState({ boards: fresh, folders: await storage.loadFolders() });
   await shareFolderTrees(session, new Map(summaries.map((s) => [s.id, s.folderId ?? null])));
-  await registerNewBoards();
+  await registerLocalBoards();
 }
 
 /**
@@ -672,13 +681,13 @@ async function ensureFolderChain(session: AuthSession, folderId: string): Promis
 
 /**
  * 공유 폴더 줄에서 빠져 서버 사본이 지워진 캔버스를 혼자 쓰는 보드로 되돌린다. 로그인한 사용자의 보드는
- * 모두 서버에 둔다(remote-mcp n1) — 고르기를 끝낸 계정이면 따로 저장한 보드로 다시 올린다.
+ * 모두 서버에 둔다(remote-mcp n1·moss/160) — 따로 저장한 보드로 다시 올린다.
  */
 async function returnToSolo(boardIds: string[]): Promise<void> {
   for (const id of boardIds) useShare.getState().setLocal(id);
   const userId = useAuth.getState().user?.id;
   if (!userId || boardIds.length === 0) return;
-  if (useStorage.getState().settings?.serverStoreSince?.[userId] == null) return;
+  if (resolveLocalOwner(useStorage.getState().settings?.ownerUserId, userId) === "mismatch") return;
   await registerBoards(boardIds);
 }
 
@@ -1191,7 +1200,7 @@ export async function canCreateBoard(): Promise<boolean> {
 }
 
 /**
- * 이 기기에만 있는 보드.
+ * 이 기기에만 있는 보드(기본 캔버스 포함).
  * 공유 폴더 줄 안의 캔버스도 아니다 — 따로 저장하면 그 폴더에 넣지 못한다. 폴더 공유가 올린다.
  */
 export async function listUploadCandidates(): Promise<Board[]> {
@@ -1201,7 +1210,8 @@ export async function listUploadCandidates(): Promise<Board[]> {
   const folders = await getDB().folders.toArray();
   return (await storage.loadBoards()).filter(
     (b) =>
-      !b.isSystem &&
+      // moss/160: 기본 캔버스도 올린다 — 서버에서는 계정 기본 캔버스 id 로 바뀐다(accountHome.ts).
+      (!b.isSystem || b.id === SYSTEM_BOARD_ID) &&
       !b.remote &&
       byBoard[b.id]?.status !== "shared" &&
       !sharedFolderOf(folders, b.folderId),
@@ -1234,10 +1244,13 @@ export async function registerBoards(boardIds: string[]): Promise<RegisterResult
   const boards = await storage.loadBoards();
   for (const id of boardIds) {
     const board = boards.find((b) => b.id === id);
-    if (!board || useShare.getState().byBoard[id]?.status === "shared") continue;
+    // moss/160: 기본 캔버스는 행이 없어도 있다(이름·재질을 바꾸기 전에는 행을 만들지 않는다).
+    if ((!board && id !== SYSTEM_BOARD_ID) || useShare.getState().byBoard[id]?.status === "shared") continue;
     if (tooLargeBoards.has(id)) continue;
+    // 기본 캔버스의 서버 이름은 화면에 보이는 이름이다 — 비어 있으면 서버가 "이름 없는 보드"로 적는다.
+    const name = id === SYSTEM_BOARD_ID ? systemBoardName(boards) : (board as Board).name;
     try {
-      await useShare.getState().registerBoard(id, board.name);
+      await useShare.getState().registerBoard(id, name);
     } catch (err) {
       if (isQuotaExceeded(err)) {
         result.blocked = err.message;
@@ -1265,68 +1278,48 @@ export async function registerBoards(boardIds: string[]): Promise<RegisterResult
 }
 
 /**
- * 고르기를 끝낸 계정이면, 그 뒤에 만든 로컬 보드를 서버에 저장한다 (T1).
- * 고르기 전이면 아무것도 하지 않는다 — 고르지 않은 보드는 올리지 않는다 (D1).
+ * moss/160: 로그인한 기기의 개인 캔버스를 모두 서버에 저장한다 — 기본 캔버스도 함께다.
+ * 캔버스마다 켜는 단추도, 처음 한 번 고르는 창도 없다(결정 2026-12-15). 다른 계정의 데이터가 남은
+ * 기기(mismatch)는 올리지 않는다 — AccountOwnerGuard 가 먼저 안내한다. 주인 기록이 아직 없는 기기는
+ * 지금 계정이 주인이 되므로(claim) 올린다.
+ * 기본 캔버스는 이 기기의 내용이 계정 기본 캔버스에 더해지도록 세션마다 한 번 내용을 올린다 —
+ * 다른 기기가 먼저 만든 계정 기본 캔버스는 서버에 이미 있어 등록으로는 올라가지 않는다.
  */
-export async function registerNewBoards(): Promise<void> {
+export async function registerLocalBoards(): Promise<void> {
   const userId = useAuth.getState().user?.id;
   if (!userId) return;
-  const since = useStorage.getState().settings?.serverStoreSince?.[userId];
-  if (since == null) return;
-  const fresh = (await listUploadCandidates()).filter((b) => b.createdAt >= since);
-  if (fresh.length === 0) return;
-  await registerBoards(fresh.map((b) => b.id));
-}
-
-const preparingChoice = new Set<string>();
-
-/**
- * D1: 처음 로그인한 계정에게 보여 줄 "올릴 보드 고르기" 대상을 준비한다.
- * 계정의 서버 보드를 먼저 받아 이미 올라간 보드를 뺀다. 고를 보드가 없으면 창 없이 끝낸다.
- * 이미 끝낸 계정이거나 준비 중이면 null.
- */
-export async function prepareUploadChoice(
-  userId: string,
-): Promise<{ boards: Board[]; since: number } | null> {
-  if (useStorage.getState().settings?.serverStoreSince?.[userId] != null) return null;
-  if (preparingChoice.has(userId)) return null;
-  preparingChoice.add(userId);
-  try {
-    await syncMyBoards();
-    // syncMyBoards는 로그인이 풀렸거나 오프라인이면 아무것도 못 한다 — 그때 고르기를 끝내지 않는다.
-    try {
-      await useAuth.getState().ensureSession();
-    } catch {
-      return null;
-    }
-    const since = Date.now();
-    const boards = await listUploadCandidates();
-    if (boards.length === 0) {
-      await markUploadChoiceDone(userId, since);
-      return null;
-    }
-    return { boards, since };
-  } finally {
-    preparingChoice.delete(userId);
+  const storage = useStorage.getState();
+  if (!storage.initialized) await storage.init();
+  if (resolveLocalOwner(useStorage.getState().settings?.ownerUserId, userId) === "mismatch") return;
+  const ids = (await listUploadCandidates()).map((b) => b.id);
+  // 기본 캔버스 행이 아직 없는 기기도 기본 캔버스를 올린다.
+  if (!ids.includes(SYSTEM_BOARD_ID) && useShare.getState().byBoard[SYSTEM_BOARD_ID]?.status !== "shared") {
+    ids.unshift(SYSTEM_BOARD_ID);
   }
+  const result = ids.length > 0 ? await registerBoards(ids) : null;
+  await pushHomeOnce(userId, result?.registered.includes(SYSTEM_BOARD_ID) === true);
 }
 
-async function markUploadChoiceDone(userId: string, since: number): Promise<void> {
-  const current = useStorage.getState().settings?.serverStoreSince ?? {};
-  await useStorage.getState().updateSettings({ serverStoreSince: { ...current, [userId]: since } });
-}
+/** 이 세션에서 기본 캔버스 내용을 올린 계정. 계정이 바뀌면 다시 올린다. */
+let homePushedFor: string | null = null;
 
-/** 고른 보드를 올리고 이 계정의 고르기를 끝낸다. 고르지 않은 보드는 이 기기에만 남는다. */
-export async function finishUploadChoice(
-  userId: string,
-  since: number,
-  selectedIds: string[],
-): Promise<RegisterResult> {
-  const result: RegisterResult =
-    selectedIds.length > 0
-      ? await registerBoards(selectedIds)
-      : { registered: [], failed: [], blocked: null };
-  // 일시 오류로 못 올린 보드가 있으면 끝내지 않는다 — 창이 열린 채 다시 시도할 수 있다.
-  if (result.failed.length === 0) await markUploadChoiceDone(userId, since);
-  return result;
+async function pushHomeOnce(userId: string, justRegistered: boolean): Promise<void> {
+  if (homePushedFor === userId) return;
+  if (justRegistered) {
+    homePushedFor = userId; // registerBoards 가 방금 올렸다.
+    return;
+  }
+  const info = useShare.getState().byBoard[SYSTEM_BOARD_ID];
+  if (info?.status !== "shared" || info.unconfirmed) return;
+  let session;
+  try {
+    session = await useAuth.getState().ensureSession();
+  } catch {
+    return;
+  }
+  homePushedFor = userId;
+  // 보고 있는 중이면 uploadDoc 은 건너뛴다 — CollabSession 연결이 같은 일을 한다.
+  await deps.uploadDoc(SYSTEM_BOARD_ID, session.accessToken).catch(() => {
+    homePushedFor = null; // 다음 동기화가 다시 올린다.
+  });
 }

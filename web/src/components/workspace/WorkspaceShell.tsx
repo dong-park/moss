@@ -27,7 +27,6 @@ import { AuthBootstrap } from "@/components/auth/AuthBootstrap";
 import { AuthSessionOverlay } from "@/components/auth/SessionExpiredCard";
 import { WorkspaceGate } from "@/components/auth/WorkspaceGate";
 import { CollabSession } from "@/components/collab/CollabSession";
-import { UploadChoiceDialog } from "@/components/collab/UploadChoiceDialog";
 import { ShareControlMount } from "@/components/share/ShareControlMount";
 import { AccountMenu } from "@/components/auth/AccountMenu";
 import { DesktopSettingsControl } from "@/components/workspace/DesktopSettingsDialog";
@@ -310,7 +309,6 @@ export function WorkspaceShell() {
               {isCanvas ? <Canvas /> : <MemoTable />}
             </div>
             <CollabSession />
-            <UploadChoiceDialog />
             {isCanvas && (
               <>
                 {/* finder-folders N7: 캔버스 탭 줄 — 좌상단 고정. 좁은 화면 탭 줄은 아래(N10).

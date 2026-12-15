@@ -4,6 +4,8 @@ import { resetAuthStore, useAuth, type AuthSession } from "@/state/auth";
 import { useToasts } from "@/state/notifications";
 import type { CollabAwareness, CollabProviderConfig, CollabProviderFactory } from "../provider";
 import { configureCollab, resetCollabStore, useCollab } from "../store";
+import { SYSTEM_BOARD_ID } from "@/state/boardIds";
+import { accountHomeBoardId } from "@/state/share/accountHome";
 
 const NOW = 1_700_000_000_000;
 
@@ -118,6 +120,24 @@ describe("useCollab.connect", () => {
     expect(created[0].config.document).toBe(doc);
     expect(created[0].handle.connect).toHaveBeenCalledTimes(1);
     expect(useCollab.getState().boardId).toBe("b1");
+  });
+
+  it("moss/160: 기본 캔버스는 계정 기본 캔버스 문서 이름으로 붙는다", async () => {
+    const doc = new Y.Doc();
+    const { factory, created } = makeFactory();
+    configureCollab({
+      providerFactory: factory,
+      fetchBoardToken: vi.fn(async () => ({ boardToken: "bt-1", expiresInSeconds: 3600 })),
+      getBoardDoc: () => doc,
+      syncUrl: () => "ws://sync.test",
+      now: () => NOW,
+    });
+    authenticate();
+
+    await useCollab.getState().connect(SYSTEM_BOARD_ID);
+
+    expect(created[0].config.name).toBe(accountHomeBoardId(session.user.id));
+    expect(useCollab.getState().boardId).toBe(SYSTEM_BOARD_ID);
   });
 
   it("같은 보드에 중복 connect해도 provider를 하나만 만든다", async () => {

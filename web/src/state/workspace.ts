@@ -2672,7 +2672,7 @@ async function serverStoreAllowsNewBoard(): Promise<boolean> {
 function storeNewBoardOnServer(): void {
   if (!useAuth.getState().session) return;
   void import("./membership")
-    .then((m) => m.registerNewBoards())
+    .then((m) => m.registerLocalBoards())
     .catch(() => {
       /* 오프라인 — 다음 syncMyBoards가 다시 시도한다 */
     });
