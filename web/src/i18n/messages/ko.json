@@ -818,6 +818,7 @@
         "strong": "이 벽은 moss 서버에 올라갑니다.",
         "rest": "다른 벽은 그대로 이 기기에만 있어요.",
         "firstWall": "이 벽을 새 벽으로 옮겨 공유해요",
+        "firstWallCopy": "이 벽을 새 벽으로 복사해 공유해요. 이 벽은 그대로 남아요",
         "loginAndShare": "Google로 로그인하고 공유",
         "share": "공유",
         "cancel": "취소",

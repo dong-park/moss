@@ -65,6 +65,8 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
   const t = useT();
   const signedIn = useAuth((s) => s.status === "authenticated");
   const storeBusy = useShare((s) => s.busyByBoard[boardId] ?? false);
+  // moss/160: 첫 벽이 계정 기본 캔버스로 동기화 중이면 옮기지 않고 복사한다 — 안내도 그렇게 말한다.
+  const homeSynced = useShare((s) => s.byBoard[boardId]?.status === "shared" && !s.byBoard[boardId]?.unconfirmed);
   // 주인 기록이 없는 기기의 첫 벽 — 로그인 전에 쓴 메모가 모두 올라간다. 한 번 더 확인받는다.
   // 세션이 복원돼 주인이 곧바로 기록된 기기는 기록 시점에 익명 메모가 있었다는 표시로 안다.
   const ownerUnknown = useStorage((s) => s.initialized && !s.settings?.ownerUserId);
@@ -214,7 +216,7 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
               </p>
               {firstWall ? (
                 <p data-testid="share-sheet-first-wall" className="mt-1.5">
-                  {t("collab.share.sheet.firstWall")}
+                  {t(homeSynced ? "collab.share.sheet.firstWallCopy" : "collab.share.sheet.firstWall")}
                 </p>
               ) : null}
               {needsAnonymousConfirm ? (

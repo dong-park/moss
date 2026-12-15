@@ -31,7 +31,6 @@ vi.mock("@/components/export/ImportDialog", () => ({ ImportDialog: () => <div />
 vi.mock("@/components/auth/AuthBootstrap", () => ({ AuthBootstrap: () => <div /> }));
 vi.mock("@/components/auth/SessionExpiredCard", () => ({ AuthSessionOverlay: () => <div /> }));
 vi.mock("@/components/collab/CollabSession", () => ({ CollabSession: () => <div /> }));
-vi.mock("@/components/collab/UploadChoiceDialog", () => ({ UploadChoiceDialog: () => <div /> }));
 vi.mock("@/components/share/ShareControlMount", () => ({ ShareControlMount: () => <div /> }));
 vi.mock("@/components/auth/AccountMenu", () => ({ AccountMenu: () => <div /> }));
 vi.mock("@/components/presence/OfflineBadge", () => ({ OfflineBadge: () => <div /> }));

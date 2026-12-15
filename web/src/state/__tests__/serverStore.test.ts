@@ -13,11 +13,9 @@ import {
   canCreateBoard,
   clearServerDeletes,
   configureMembership,
-  finishUploadChoice,
   markServerDeletes,
-  prepareUploadChoice,
   registerBoards,
-  registerNewBoards,
+  registerLocalBoards,
   resetMembershipDeps,
   syncMyBoards,
   unshareRemovedBoards,
@@ -26,13 +24,16 @@ import { configureShare, useShare, type BoardMember } from "@/state/share";
 import type { ShareApi } from "@/state/share";
 import { resetShareStore } from "@/state/share/store";
 import { useStorage } from "@/state/storage";
+import { SYSTEM_BOARD_ID } from "@/state/boardIds";
 import { BOARD_UNDO_MS, useWorkspace } from "@/state/workspace";
 import { destroyBoardDocs } from "@/state/ydoc/activeDoc";
 
 const NOW = 1_700_000_000_000;
 
 const LOCAL_ONLY_BOARDS = "보드는 100개까지 저장할 수 있어요. 서버에 올리지 못한 보드는 이 기기에만 있어요.";
-const OWNER: BoardMember = { id: "me", name: "동환", avatar: null, role: "owner" };
+/** 서버 계정 id 는 UUID 다 — 기본 캔버스 서버 id 가 여기서 나온다. */
+const ME = "5f9e0de3-54d7-4386-b8cc-ea70035bf029";
+const OWNER: BoardMember = { id: ME, name: "동환", avatar: null, role: "owner" };
 const EDITOR: BoardMember = { id: "u2", name: "지수", avatar: null, role: "editor" };
 
 function makeToken(exp: number): string {
@@ -44,7 +45,7 @@ function makeToken(exp: number): string {
 const session: AuthSession = {
   accessToken: makeToken(NOW / 1000 + 600),
   refreshToken: makeToken(NOW / 1000 + 600),
-  user: { id: "me", name: "동환", avatar: null },
+  user: { id: ME, name: "동환", avatar: null },
 };
 
 function summary(id: string): BoardSummary {
@@ -95,7 +96,7 @@ async function seedSharedFolder(): Promise<void> {
     id: "shared",
     name: "공유",
     parentFolderId: null,
-    share: { role: "owner", ownerName: "동환", userId: "me", top: true },
+    share: { role: "owner", ownerName: "동환", userId: ME, top: true },
     createdAt: now,
     updatedAt: now,
   });
@@ -213,72 +214,112 @@ describe("T1 · 보드를 서버에 저장한다 (초대 링크 없이)", () => 
     expect(notified).toEqual([]);
   });
 
-  it("고르기를 끝낸 뒤에 만든 보드만 자동으로 올린다", async () => {
+  it("moss/160: 고르기 없이 이 기기의 캔버스를 모두 올린다 — 기본 캔버스도, 원격 사본은 빼고", async () => {
     const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
     install(fakeApi({ share }));
-    const since = NOW + 1000;
     await getDB().boards.bulkPut([
-      makeBoard("old", { createdAt: NOW }),
-      makeBoard("fresh", { createdAt: since + 1 }),
-      makeBoard("remote", { createdAt: since + 3, remote: true }),
+      makeBoard(SYSTEM_BOARD_ID, { isSystem: true, name: "" }),
+      makeBoard("old", { createdAt: NOW - 10_000 }),
+      makeBoard("fresh", { createdAt: NOW }),
+      makeBoard("remote", { remote: true }),
     ]);
 
-    // 고르기 전에는 아무것도 올리지 않는다 (D1).
-    await registerNewBoards();
-    expect(share).not.toHaveBeenCalled();
+    await registerLocalBoards();
 
-    await useStorage.getState().updateSettings({ serverStoreSince: { me: since } });
-    await registerNewBoards();
-    expect(share.mock.calls.map((c) => c[0])).toEqual(["fresh"]);
+    const ids = share.mock.calls.map((c) => c[0]).sort();
+    expect(ids).toEqual([SYSTEM_BOARD_ID, "fresh", "old"].sort());
+    // 기본 캔버스의 서버 이름은 화면 이름(계정 이름)이다.
+    expect(share.mock.calls.find((c) => c[0] === SYSTEM_BOARD_ID)?.[1]).toBe("동환");
+    for (const id of ids) expect(useShare.getState().byBoard[id]).toMatchObject({ status: "shared", role: "owner" });
   });
 });
 
-describe("D1 · 처음 로그인하면 올릴 보드를 고른다", () => {
-  it("로컬 보드가 있으면 목록을 주고, 고른 것만 올리고, 로그아웃해도 로컬 사본이 남는다", async () => {
+describe("moss/160 · 로그인한 기기끼리 개인 캔버스가 같아진다", () => {
+  it("syncMyBoards 한 번으로 local 캔버스가 모두 서버 행을 얻고 shared 가 된다", async () => {
     const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
     install(fakeApi({ share }));
-    await getDB().boards.bulkPut([makeBoard("a"), makeBoard("b")]);
+    await getDB().boards.bulkPut([makeBoard("a"), makeBoard("b"), makeBoard("c")]);
 
-    const prepared = await prepareUploadChoice("me");
-    expect(prepared?.boards.map((b) => b.id).sort()).toEqual(["a", "b"]);
+    await syncMyBoards();
+
+    for (const id of [SYSTEM_BOARD_ID, "a", "b", "c"]) {
+      expect(useShare.getState().byBoard[id]?.status).toBe("shared");
+    }
+    expect(share).toHaveBeenCalledTimes(4);
+  });
+
+  it("다른 기기가 이미 올린 캔버스는 원격 사본으로 받고, 기본 캔버스는 이 기기의 기본 캔버스에 붙어 내용을 한 번 올린다", async () => {
+    const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
+    // 서버 목록 — api 가 계정 기본 캔버스 id 를 이미 SYSTEM_BOARD_ID 로 돌려준다(accountHome.ts).
+    const myBoards = vi.fn(async () => [summary(SYSTEM_BOARD_ID), summary("fromA")]);
+    install(fakeApi({ share, myBoards }));
+
+    await syncMyBoards();
+
+    const fromA = await getDB().boards.get("fromA");
+    expect(fromA).toMatchObject({ remote: true, name: "보드 fromA" });
+    // 기본 캔버스는 원격 사본을 따로 만들지 않는다 — 이 기기의 기본 캔버스가 곧 계정 기본 캔버스다.
+    expect((await getDB().boards.get(SYSTEM_BOARD_ID))?.remote).not.toBe(true);
+    expect(useShare.getState().byBoard[SYSTEM_BOARD_ID]?.status).toBe("shared");
+    // 서버에 이미 있으니 다시 등록하지 않지만, 이 기기의 내용은 한 번 올려 합친다.
+    expect(share.mock.calls.map((c) => c[0])).not.toContain(SYSTEM_BOARD_ID);
+    expect(uploadDoc).toHaveBeenCalledWith(SYSTEM_BOARD_ID, session.accessToken);
+
+    uploadDoc.mockClear();
+    await syncMyBoards();
+    expect(uploadDoc).not.toHaveBeenCalledWith(SYSTEM_BOARD_ID, expect.anything()); // 세션마다 한 번
+  });
+
+  it("다른 계정의 데이터가 남은 기기는 올리지 않는다", async () => {
+    const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
+    install(fakeApi({ share }));
+    await useStorage.getState().updateSettings({ ownerUserId: "someone-else" });
+    await getDB().boards.put(makeBoard("a"));
+
+    await registerLocalBoards();
+    await syncMyBoards();
+
     expect(share).not.toHaveBeenCalled();
-    expect(useStorage.getState().settings?.serverStoreSince?.me).toBeUndefined();
+    expect(uploadDoc).not.toHaveBeenCalled();
+  });
 
-    const result = await finishUploadChoice("me", prepared!.since, ["a"]);
-    expect(result.registered).toEqual(["a"]);
-    expect(share.mock.calls.map((c) => c[0])).toEqual(["a"]);
-    expect(useStorage.getState().settings?.serverStoreSince?.me).toBe(prepared!.since);
-    // 한 번 끝낸 계정에는 다시 묻지 않는다.
-    expect(await prepareUploadChoice("me")).toBeNull();
+  it("다른 계정의 데이터가 남은 기기는 서버에 계정 기본 캔버스가 있어도 이 기기의 기본 캔버스를 붙이지 않는다", async () => {
+    const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
+    const myBoards = vi.fn(async () => [summary(SYSTEM_BOARD_ID), summary("fromA")]);
+    install(fakeApi({ share, myBoards }));
+    await useStorage.getState().updateSettings({ ownerUserId: "someone-else" });
+    await getDB().boards.put(makeBoard(SYSTEM_BOARD_ID, { isSystem: true, name: "" }));
 
-    // 로그아웃해도 올리지 않은 보드를 포함한 로컬 사본은 그대로다.
+    await syncMyBoards();
+    await syncMyBoards();
+
+    // shared 가 아니면 CollabSession 이 붙지 않는다 — 남의 기본 캔버스가 이 계정 문서에 섞이지 않는다.
+    expect(useShare.getState().byBoard[SYSTEM_BOARD_ID]?.status).not.toBe("shared");
+    expect(share).not.toHaveBeenCalled();
+    expect(uploadDoc).not.toHaveBeenCalledWith(SYSTEM_BOARD_ID, expect.anything());
+    // 다른 캔버스는 이 계정의 것이라 원격 사본으로 받는다(올리지는 않는다).
+    expect((await getDB().boards.get("fromA"))?.remote).toBe(true);
+  });
+
+  it("로그인하지 않았으면 네트워크를 부르지 않는다 (AC-1)", async () => {
+    const api = fakeApi();
+    install(api);
+    useAuth.setState({ session: null, user: null, status: "anonymous" });
+    await getDB().boards.put(makeBoard("a"));
+
+    await registerLocalBoards();
+    await syncMyBoards();
+
+    for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
+    expect(uploadDoc).not.toHaveBeenCalled();
+  });
+
+  it("로그아웃해도 로컬 사본은 그대로다", async () => {
+    await getDB().boards.bulkPut([makeBoard(SYSTEM_BOARD_ID, { isSystem: true, name: "" }), makeBoard("a"), makeBoard("b")]);
+    await syncMyBoards();
     await useAuth.getState().logout();
-    const ids = (await getDB().boards.toArray()).map((b) => b.id).sort();
-    expect(ids).toEqual(expect.arrayContaining(["a", "b"]));
-  });
-
-  it("고를 보드가 없으면 창 없이 끝내고, 이후 만든 보드는 자동으로 올라간다", async () => {
-    expect(await prepareUploadChoice("me")).toBeNull();
-    expect(useStorage.getState().settings?.serverStoreSince?.me).toBeTypeOf("number");
-  });
-
-  it("서버에 닿지 못하면 끝낸 것으로 기록하지 않는다", async () => {
-    install(fakeApi({ share: vi.fn(async () => { throw new TypeError("network"); }) }));
-    await getDB().boards.put(makeBoard("a"));
-    const prepared = await prepareUploadChoice("me");
-    const result = await finishUploadChoice("me", prepared!.since, ["a"]);
-    expect(result.failed).toEqual(["a"]);
-    expect(useStorage.getState().settings?.serverStoreSince?.me).toBeUndefined();
-  });
-
-  it("건너뛰기는 아무것도 올리지 않고 끝낸다", async () => {
-    const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
-    install(fakeApi({ share }));
-    await getDB().boards.put(makeBoard("a"));
-    const prepared = await prepareUploadChoice("me");
-    await finishUploadChoice("me", prepared!.since, []);
-    expect(share).not.toHaveBeenCalled();
-    expect(await prepareUploadChoice("me")).toBeNull();
+    const ids = (await getDB().boards.toArray()).map((b) => b.id);
+    expect(ids).toEqual(expect.arrayContaining([SYSTEM_BOARD_ID, "a", "b"]));
   });
 });
 
@@ -326,11 +367,14 @@ describe("지운 최상위 보드는 서버에서도 지운다", () => {
 });
 
 describe("저장 상한(413)은 조용히 묻히지 않는다", () => {
+  // moss/160: 기본 캔버스도 올라간다 — 여기서는 이미 서버에 있다고 두고 다른 캔버스만 본다.
+  beforeEach(() => useShare.getState().restoreShared(SYSTEM_BOARD_ID, "owner"));
+
   it("413 too_large(크기 초과)는 저장 상한 안내 대신 크기 안내를 한 번 띄우고, 같은 세션에서 다시 올리지 않는다", async () => {
     const share = vi.fn<ShareApi["share"]>(async () => {
       throw new AuthRequestError("보드 용량(500MB)을 넘었어요", 413, "too_large");
     });
-    install(fakeApi({ share }));
+    install(fakeApi({ share, myBoards: vi.fn(async () => [summary(SYSTEM_BOARD_ID)]) }));
     await seedSharedFolder();
     await getDB().boards.bulkPut([makeBoard("box1", { folderId: "shared" })]);
 
@@ -343,16 +387,15 @@ describe("저장 상한(413)은 조용히 묻히지 않는다", () => {
     expect(await getDB().boards.get("box1")).toBeDefined();
   });
 
-  it("최상위 보드 등록이 too_large면 한 번 안내하고 다음 registerNewBoards는 다시 올리지 않는다", async () => {
+  it("최상위 보드 등록이 too_large면 한 번 안내하고 다음 registerLocalBoards는 다시 올리지 않는다", async () => {
     const share = vi.fn<ShareApi["share"]>(async () => {
       throw new AuthRequestError("", 413, "too_large");
     });
     install(fakeApi({ share }));
-    await useStorage.getState().updateSettings({ serverStoreSince: { me: NOW - 1000 } });
     await getDB().boards.put(makeBoard("big", { createdAt: NOW }));
 
-    await registerNewBoards();
-    await registerNewBoards();
+    await registerLocalBoards();
+    await registerLocalBoards();
 
     expect(share).toHaveBeenCalledTimes(1);
     expect(notified).toEqual(["보드가 너무 커요. 서버에 올리지 못한 보드는 이 기기에만 있어요."]);
@@ -363,7 +406,6 @@ describe("저장 상한(413)은 조용히 묻히지 않는다", () => {
       throw new AuthRequestError("보드는 100개까지 저장할 수 있어요", 413, "quota_exceeded");
     });
     install(fakeApi({ share, usage: vi.fn(async () => { throw new TypeError("network"); }) }));
-    await useStorage.getState().updateSettings({ serverStoreSince: { me: Date.now() - 1000 } });
 
     const id = await useWorkspace.getState().createBoard("새 보드");
 
@@ -371,7 +413,7 @@ describe("저장 상한(413)은 조용히 묻히지 않는다", () => {
     expect(await getDB().boards.get(id)).toBeDefined();
     expect(useShare.getState().byBoard[id]?.status).not.toBe("shared");
 
-    await registerNewBoards(); // 다음 동기화가 다시 시도한다
+    await registerLocalBoards(); // 다음 동기화가 다시 시도한다
     expect(share).toHaveBeenCalledTimes(2);
     expect(notified).toHaveLength(1);
   });
@@ -380,7 +422,7 @@ describe("저장 상한(413)은 조용히 묻히지 않는다", () => {
     const share = vi.fn<ShareApi["share"]>(async () => {
       throw new AuthRequestError("보드는 100개까지 저장할 수 있어요", 413, "quota_exceeded");
     });
-    install(fakeApi({ share }));
+    install(fakeApi({ share, myBoards: vi.fn(async () => [summary(SYSTEM_BOARD_ID)]) }));
     await seedSharedFolder();
     await getDB().boards.bulkPut([
       makeBoard("box1", { folderId: "shared" }),
@@ -412,9 +454,6 @@ describe("새 보드 만들기 배선 (workspace)", () => {
   it("상한 아래면 만들고 서버에 저장한다", async () => {
     const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
     install(fakeApi({ share }));
-    const since = Date.now() - 1000;
-    await useStorage.getState().updateSettings({ serverStoreSince: { me: since } });
-
     const id = await useWorkspace.getState().createBoard("새 보드");
 
     await vi.waitFor(() => expect(share).toHaveBeenCalledWith(id, "새 보드", session.accessToken));
@@ -535,7 +574,7 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
   });
 
   /** "이 기기에서 이 계정(me)이 지운 보드" 표시 — Dexie에서 다시 읽는다. */
-  async function storedMarks(userId = "me"): Promise<string[]> {
+  async function storedMarks(userId = ME): Promise<string[]> {
     const marks = await getDB().serverDeletes.where("userId").equals(userId).toArray();
     return marks.map((m) => m.boardId).sort();
   }
@@ -762,7 +801,7 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
 
     await useWorkspace.getState().removeBoardWithUndo("together");
 
-    const mark = await getDB().serverDeletes.get(["me", "together"]);
+    const mark = await getDB().serverDeletes.get([ME, "together"]);
     expect(mark?.approvedMemberIds).toEqual(["u2"]);
   });
 

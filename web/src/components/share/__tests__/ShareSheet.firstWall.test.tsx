@@ -78,6 +78,13 @@ describe("T15 · 첫 벽 시트", () => {
     expect(sheet.textContent).toContain(LINE);
   });
 
+  test("moss/160: 로그인으로 서버에 저장된(shared) 첫 벽도 팝오버가 아니라 옮겨 공유하는 시트를 연다", async () => {
+    useShare.setState({ byBoard: { system: { status: "shared", inviteToken: null, role: "owner" } } });
+    mount();
+    const sheet = await openSheet();
+    expect(sheet.textContent).toContain("이 벽을 새 벽으로 복사해 공유해요. 이 벽은 그대로 남아요");
+  });
+
   test("첫 벽이 아니면 그 줄이 없다", async () => {
     mount({ boardId: "a", firstWall: false });
     const sheet = await openSheet();
