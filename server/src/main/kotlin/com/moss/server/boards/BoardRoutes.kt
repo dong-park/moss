@@ -188,6 +188,16 @@ internal suspend fun removeRootMember(server: MossServer, root: ShareRoot, actor
     boards.forEach { server.syncClose.closeBoard(it, target) }
 }
 
+/**
+ * moss/160: 남의 계정 기본 캔버스 자리에 보드를 만들지 못하게 한다. 그 자리의 주인 계정이 있고
+ * 요청자가 아니면 거절한다 — 먼저 차지해 그 계정의 기본 캔버스 동기화를 막는 일을 막는다.
+ */
+internal suspend fun requireHomeSlot(server: MossServer, boardId: String, userId: java.util.UUID) {
+    val owner = AccountHome.ownerCandidate(boardId) ?: return
+    if (owner == userId) return
+    if (server.repo.userById(owner) != null) throw ForbiddenException("다른 사람의 기본 캔버스 자리예요")
+}
+
 fun Route.boardRoutes(server: MossServer) {
 
     // Owner adds the board to the server (AC-4). Idempotent for the same owner.
@@ -207,7 +217,10 @@ fun Route.boardRoutes(server: MossServer) {
             if (server.repo.folderRoleOf(folderId, userId) == null) throw ForbiddenException("이 폴더의 멤버가 아니에요")
             val oldFolder = existing?.folderId
             when {
-                existing == null -> server.repo.shareBoardInFolder(boardId, folderId, name)
+                existing == null -> {
+                    requireHomeSlot(server, boardId, userId)
+                    server.repo.shareBoardInFolder(boardId, folderId, name)
+                }
                 // 폴더 밖 캔버스: 소유자 혼자 쓰던 것만 넣는다. 다른 멤버·초대가 있으면 따로 공유 중이다.
                 oldFolder == null -> {
                     when (server.repo.moveSoloBoardIntoFolder(boardId, userId, folderId)) {
@@ -239,6 +252,7 @@ fun Route.boardRoutes(server: MossServer) {
         if (existing != null && existing.ownerId != userId) throw ForbiddenException("이미 다른 사람이 공유한 보드예요")
         // 공유 폴더 안 캔버스를 따로 공유하지 않는다. 폴더 밖으로 빼면 공유가 닫힌다.
         if (existing?.folderId != null) throw ForbiddenException("이미 다른 곳에 공유된 보드예요")
+        if (existing == null) requireHomeSlot(server, boardId, userId)
         // Idempotent insert; a concurrent share keeps the first row.
         server.repo.shareBoard(boardId, userId, name)
         val board = server.repo.board(boardId) ?: throw NotFoundException("보드를 찾을 수 없어요")

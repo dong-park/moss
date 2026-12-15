@@ -21,6 +21,7 @@ import {
   isActiveBoard,
 } from "@/state/ydoc/activeDoc";
 import { realShareApi } from "@/state/share/api";
+import { toServerBoardId } from "@/state/share/accountHome";
 import type { BoardToken } from "@/state/share/types";
 import { createThrottle, type Throttled } from "@/state/presence/throttle";
 import type {
@@ -195,7 +196,8 @@ export const useCollab = create<CollabState>((set) => ({
 
       const provider = deps.providerFactory.create({
         url: deps.syncUrl(),
-        name: boardId,
+        // moss/160: 문서 이름은 서버 id 다 — 기본 캔버스는 계정 기본 캔버스로 붙는다.
+        name: toServerBoardId(boardId),
         document: doc,
         token: async () => {
           if (cached && cached.expiresAt - deps.now() > BOARD_TOKEN_SKEW_MS) {
@@ -388,7 +390,8 @@ async function syncOnce(
       };
       provider = deps.providerFactory.create({
         url: deps.syncUrl(),
-        name: boardId,
+        // moss/160: 문서 이름은 서버 id 다 — 기본 캔버스는 계정 기본 캔버스로 붙는다.
+        name: toServerBoardId(boardId),
         document: handle.doc,
         token: async () => cached.value,
         onStatus: (status) => {

@@ -64,9 +64,6 @@ vi.mock("@/components/auth/SessionExpiredCard", () => ({
 vi.mock("@/components/collab/CollabSession", () => ({
   CollabSession: () => <div />,
 }));
-vi.mock("@/components/collab/UploadChoiceDialog", () => ({
-  UploadChoiceDialog: () => <div />,
-}));
 vi.mock("@/components/share/ShareControlMount", () => ({
   ShareControlMount: () => <div />,
 }));
