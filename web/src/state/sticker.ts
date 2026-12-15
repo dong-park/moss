@@ -4,6 +4,7 @@
  * content 규약: 이모지면 이모지 문자 그대로(옛 앱도 글자로 보여 준다). moss 팩은 `moss:<이름>`.
  * 크기는 32~480px, 비율 고정. 기울기는 아무 각도나 된다. 새 스티커는 −8°~8° 사이로 기운다.
  * 이모지 그림은 Fluent Emoji Color SVG(MIT, public/stickers/fluent/LICENSE)다.
+ * moss 팩(spec 230)은 일꾼이 직접 그린 SVG 12장이다(public/stickers/moss/<이름>.svg, 한 장 8KB 이하).
  */
 
 export const STICKER_DEFAULT_SIZE = 96;
@@ -15,12 +16,24 @@ export const STICKER_NEW_TILT_MAX = 8;
 export const STICKER_RECENT_MAX = 16;
 export const STICKER_RECENT_KEY = "moss.sticker.recent";
 
-export type StickerGroupId = "face" | "hand" | "animal" | "food" | "object";
+export type StickerGroupId = "moss" | "face" | "hand" | "animal" | "food" | "object";
 
-/** [이모지, Fluent 파일 이름(코드포인트, FE0F 뺌)] */
+/** [content, 그림 파일 이름] — 이모지는 Fluent 코드포인트(FE0F 뺌), moss 팩은 영문 이름. */
 type Entry = readonly [string, string];
 
+/**
+ * moss 팩(spec 230) — 표시 도장 4개(고무 도장 잉크)와 손그림 작은 그림 8개. content는 `moss:<이름>`.
+ */
+export const MOSS_STICKERS = [
+  "star-stamp", "question-stamp", "exclaim-stamp", "check-stamp",
+  "heart", "sparkle", "thumbs-up", "cloud", "sprout", "coffee", "bulb", "speech",
+] as const;
+export type MossStickerName = (typeof MOSS_STICKERS)[number];
+
+const MOSS_PREFIX = "moss:";
+
 export const STICKER_GROUPS: Record<StickerGroupId, readonly Entry[]> = {
+  moss: MOSS_STICKERS.map((name) => [`${MOSS_PREFIX}${name}`, name] as const),
   face: [
     ["😀", "1f600"], ["😂", "1f602"], ["🤣", "1f923"], ["😊", "1f60a"], ["😍", "1f60d"], ["🥰", "1f970"],
     ["😘", "1f618"], ["😎", "1f60e"], ["🤩", "1f929"], ["🥳", "1f973"], ["😇", "1f607"], ["🙃", "1f643"],
@@ -51,11 +64,16 @@ export const STICKER_GROUPS: Record<StickerGroupId, readonly Entry[]> = {
 export const STICKER_GROUP_IDS = Object.keys(STICKER_GROUPS) as StickerGroupId[];
 
 const FILE_BY_EMOJI = new Map<string, string>(
-  Object.values(STICKER_GROUPS).flatMap((entries) => entries.map(([ch, file]) => [ch, file] as const)),
+  STICKER_GROUP_IDS.filter((g) => g !== "moss").flatMap((g) => STICKER_GROUPS[g].map(([ch, file]) => [ch, file] as const)),
 );
+const MOSS_NAMES = new Set<string>(MOSS_STICKERS);
 
-/** 스티커 그림 주소. 팩에 없는 이모지·moss 팩은 null — 글자로 그린다. */
+/** 스티커 그림 주소. 팩에 없는 이모지·모르는 moss 이름은 null — 글자로 그린다. */
 export function stickerSrc(content: string): string | null {
+  if (content.startsWith(MOSS_PREFIX)) {
+    const name = content.slice(MOSS_PREFIX.length);
+    return MOSS_NAMES.has(name) ? `/stickers/moss/${name}.svg` : null;
+  }
   const file = FILE_BY_EMOJI.get(content);
   return file ? `/stickers/fluent/${file}.svg` : null;
 }

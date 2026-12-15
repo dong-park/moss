@@ -437,7 +437,8 @@ export function Dock({
 
   return (
     <>
-    {!compact && <StickerPicker />}
+    {/* moss/240: 폰에서는 아래에서 올라오는 시트로 뜬다. */}
+    <StickerPicker />
     <motion.div
       ref={dockRef}
       data-canvas-control="dock"
@@ -478,7 +479,7 @@ export function Dock({
         showLabel={hoveredId === "marker"}
       />
 
-      {DOCK_ITEMS.filter((item) => (item.draggable || (item.toolId === "sticker" && !compact)) && (!compact || ["text", "todo", "photo"].includes(item.toolId))).map((item) => (
+      {DOCK_ITEMS.filter((item) => (item.draggable || item.toolId === "sticker") && (!compact || ["text", "todo", "photo", "sticker"].includes(item.toolId))).map((item) => (
         <Fragment key={item.toolId}>
         {/* 만드는 도구와 성격이 다른 폴더·휴지통을 macOS 독처럼 구분선으로 나눈다. */}
         {item.toolId === "board" && <div data-dock-separator className="mx-1.5 h-10 w-px shrink-0 self-center bg-black/15" aria-hidden />}
