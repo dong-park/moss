@@ -1649,7 +1649,9 @@ function persistCardDebounced(
     return;
   }
   schedulePersist(card.id, async () => {
-    await persistCardDexie(card, boardId);
+    // 끌기 중 예약한 사본은 놓을 때 바뀐 frameId·stickerOn 을 모른다 — 실행 시점의 카드를 쓴다.
+    const latest = useWorkspace.getState().cards.find((c) => c.id === card.id) ?? card;
+    await persistCardDexie(latest, boardId);
   }, boardId);
 }
 
