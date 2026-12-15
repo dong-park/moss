@@ -23,18 +23,25 @@ describe("accountHomeBoardId", () => {
   test("같은 계정이면 어느 기기에서나 같은 UUID, 계정이 다르면 다르다", () => {
     const a = accountHomeBoardId(ME);
     expect(a).toMatch(UUID_RE);
+    // server AccountHomeTest 와 같은 값이다 — 서버가 거꾸로 풀어 자리의 주인을 안다.
+    expect(accountHomeBoardId("5f9e0de3-54d7-4386-b8cc-ea70035bf029")).toBe("32f17e90-3cb8-4ee3-98ad-89136c2e9e5d");
     expect(accountHomeBoardId(ME)).toBe(a);
     expect(accountHomeBoardId(OTHER)).not.toBe(a);
     expect(a).not.toBe(SYSTEM_BOARD_ID);
+  });
+
+  test("계정 id 가 UUID 가 아니면 서버 id 를 정하지 않고 기본 캔버스를 바꾸지 않는다", () => {
+    expect(accountHomeBoardId("me")).toBeNull();
+    expect(toServerBoardId(SYSTEM_BOARD_ID, "me")).toBe(SYSTEM_BOARD_ID);
   });
 
   test("기본 캔버스만 바꾸고, 로그인 전에는 그대로 둔다", () => {
     expect(toServerBoardId(SYSTEM_BOARD_ID, ME)).toBe(accountHomeBoardId(ME));
     expect(toServerBoardId("b1", ME)).toBe("b1");
     expect(toServerBoardId(SYSTEM_BOARD_ID, null)).toBe(SYSTEM_BOARD_ID);
-    expect(fromServerBoardId(accountHomeBoardId(ME), ME)).toBe(SYSTEM_BOARD_ID);
+    expect(fromServerBoardId(accountHomeBoardId(ME)!, ME)).toBe(SYSTEM_BOARD_ID);
     // 남의 계정 기본 캔버스는 내 기본 캔버스가 아니다.
-    expect(fromServerBoardId(accountHomeBoardId(OTHER), ME)).toBe(accountHomeBoardId(OTHER));
+    expect(fromServerBoardId(accountHomeBoardId(OTHER)!, ME)).toBe(accountHomeBoardId(OTHER));
   });
 });
 

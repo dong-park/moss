@@ -139,6 +139,72 @@ async function moveContents(plan: FirstWallPlan, fromId: string, toId: string): 
   }
 }
 
+/**
+ * moss/160: 기본 캔버스가 계정 기본 캔버스로 서버에 있으면(로그인한 기기끼리 맞춘다) 옮기지 않고 복사한다.
+ * 옮기면 기본 캔버스에서 지운 것이 계정 기본 캔버스 문서를 따라 같은 계정의 다른 기기에서도 사라진다.
+ * 복사는 메모·연결선·벽 획에 새 id 를 매기고 연결선 끝과 메모판(frameId) 참조를 새 id 로 다시 잇는다.
+ * 첨부는 같은 로컬 참조를 가리키고, 새 벽이 공유된 뒤 backfill 이 새 벽 경로로 올린다.
+ */
+export function copyPlan(plan: FirstWallPlan, makeId: (prefix: string) => string = freshId): FirstWallPlan {
+  const ids = new Map<string, string>();
+  for (const n of plan.notes) ids.set(n.id, makeId("c"));
+  const remap = (id: string | undefined) => (id !== undefined ? ids.get(id) ?? id : undefined);
+  return {
+    name: plan.name,
+    notes: plan.notes.map((n) => {
+      const next: Note = { ...n, id: ids.get(n.id) as string };
+      if (n.frameId !== undefined) next.frameId = remap(n.frameId);
+      return next;
+    }),
+    connections: plan.connections.map((c) => ({
+      ...c,
+      id: makeId("k"),
+      sourceNoteId: ids.get(c.sourceNoteId) as string,
+      targetNoteId: ids.get(c.targetNoteId) as string,
+    })),
+    strokes: plan.strokes.map((st) => {
+      const next: WallStroke = { ...st, id: makeId("s") };
+      if (st.frameId !== undefined) next.frameId = remap(st.frameId);
+      return next;
+    }),
+  };
+}
+
+function freshId(prefix: string): string {
+  return `${prefix}-${newBoardId()}`;
+}
+
+/** 복사한 것만 대상 보드에 쓴다. 원본(기본 캔버스)은 건드리지 않는다. */
+async function writeCopy(copy: FirstWallPlan, toId: string): Promise<void> {
+  const notes: Note[] = copy.notes.map((n) => ({ ...n, boardId: toId }));
+  const strokes: WallStroke[] = copy.strokes.map((st) => ({ ...st, boardId: toId }));
+  await getDB().notes.bulkPut(notes);
+  await writeToBoardDoc(toId, (doc) => {
+    for (const note of notes) putNote(doc, note);
+    for (const c of copy.connections) putConnection(doc, c);
+    applyStrokeChanges(doc, { put: strokes });
+  });
+  for (const note of notes) setSharedSnapshot(note.id, toSharedNote(note));
+}
+
+/** 복사 실패를 되돌린다 — 기본 캔버스는 처음부터 그대로라 새 벽과 복사한 미러 행만 지운다. */
+async function discardCopy(copy: FirstWallPlan, newId: string): Promise<void> {
+  try {
+    await getDB().notes.bulkDelete(copy.notes.map((n) => n.id));
+    for (const n of copy.notes) forgetSharedSnapshot(n.id);
+    await useStorage.getState().removeBoard(newId);
+    await deleteBoardDoc(newId);
+  } catch {
+    /* 지우지 못한 새 벽은 남는다 — 기본 캔버스 내용은 그대로다 */
+  }
+  useShare.getState().forgetBoard(newId);
+  try {
+    await refreshBoards();
+  } catch {
+    /* 목록은 다음 갱신에 맞춰진다 */
+  }
+}
+
 async function refreshBoards(): Promise<void> {
   const boards = await useStorage.getState().loadBoards();
   useWorkspace.setState({ boards });
@@ -182,6 +248,12 @@ async function rollbackBlocked(plan: FirstWallPlan, newId: string): Promise<bool
 /** 되돌리지 못했으면 내용이 있는 새 벽 id를 오류에 싣는다. 시트가 그 벽으로 가는 길을 준다. */
 function notRestored(restored: boolean, newId: string): ShareLeftover {
   return restored ? {} : { contentNotRestored: true, contentBoardId: newId };
+}
+
+/** 기본 캔버스가 계정 기본 캔버스로 서버와 맞춰지는 중인가(moss/160). */
+function isHomeSynced(): boolean {
+  const info = useShare.getState().byBoard[SYSTEM_BOARD_ID];
+  return info?.status === "shared" && !info.unconfirmed;
 }
 
 let running: Promise<string> | null = null;
@@ -247,6 +319,8 @@ async function run(): Promise<string> {
   // 3. 새 벽을 만든다.
   const storage = useStorage.getState();
   const newId = newBoardId();
+  // moss/160: 계정 기본 캔버스로 동기화 중이면 옮기지 않고 복사한다(다른 기기의 기본 캔버스를 비우지 않게).
+  const copy = isHomeSynced() ? copyPlan(plan) : null;
   let created = false;
   try {
     await storage.saveBoard({ id: newId, name: plan.name, isSystem: false });
@@ -255,10 +329,13 @@ async function run(): Promise<string> {
     await writeBoardRecord(board);
     await refreshBoards();
 
-    // 4. 내용을 옮긴다.
-    await moveContents(plan, SYSTEM_BOARD_ID, newId);
+    // 4. 내용을 옮긴다(동기화 중이면 복사한다).
+    if (copy) await writeCopy(copy, newId);
+    else await moveContents(plan, SYSTEM_BOARD_ID, newId);
   } catch (err) {
-    const restored = created ? await rollback(plan, newId) : true;
+    let restored = true;
+    if (created && copy) await discardCopy(copy, newId);
+    else if (created) restored = await rollback(plan, newId);
     unblock();
     throw new ShareStartError("share", err, notRestored(restored, newId));
   }
@@ -271,6 +348,12 @@ async function run(): Promise<string> {
       throw new Error("공유가 시작되지 않았어요");
     }
   } catch (err) {
+    if (copy) {
+      // 복사였다 — 기본 캔버스는 그대로다. 새 벽만 지운다.
+      await discardCopy(copy, newId);
+      if (err instanceof ShareStartError) throw err;
+      throw new ShareStartError("share", err);
+    }
     const restored = await rollback(plan, newId);
     if (err instanceof ShareStartError) {
       if (restored) throw err;
@@ -283,7 +366,7 @@ async function run(): Promise<string> {
     throw new ShareStartError("share", err, notRestored(restored, newId));
   }
 
-  // 6. 새 벽으로 이동한다. 첫 벽은 비어 이 기기에 남는다.
+  // 6. 새 벽으로 이동한다. 첫 벽은 비어 이 기기에 남는다(동기화 중이면 복사라 그대로 남는다).
   await useWorkspace.getState().navigateToBoard(newId);
   return newId;
 }

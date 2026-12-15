@@ -27,6 +27,7 @@ import { useToasts } from "./notifications";
 import { realFolderApi, realShareApi, type FolderApi, type ShareApi } from "./share/api";
 import { askMemberDelete } from "./share/memberDeleteConfirm";
 import { resolveLocalOwner } from "./auth/localOwner";
+import { accountHomeBoardId } from "./share/accountHome";
 import { reconcileDeviceShared, useShare } from "./share/store";
 import { useStorage } from "./storage";
 import { systemBoardName } from "./systemBoardName";
@@ -277,7 +278,9 @@ async function runSyncMyBoards(): Promise<void> {
     if (summary.id === SYSTEM_BOARD_ID) {
       // moss/160: 계정 기본 캔버스는 이 기기의 기본 캔버스다 — 원격 사본을 만들지 않고, 이름은 기기마다
       // 표시 이름(systemBoardName)을 그대로 둔다. 폴더도 없다(언제나 root).
-      useShare.getState().restoreShared(summary.id, summary.role);
+      // 이 기기의 기본 캔버스가 다른 계정의 것이면(mismatch) 붙이지 않는다 — shared 로 두면 CollabSession 이
+      // 남의 기본 캔버스 문서를 이 계정의 계정 기본 캔버스에 붙여 두 계정 메모가 섞인다.
+      if (homeSyncable(session.user.id)) useShare.getState().restoreShared(summary.id, summary.role);
       continue;
     }
     if (localIds.has(summary.id) && !pending.has(summary.id)) {
@@ -1291,13 +1294,22 @@ export async function registerLocalBoards(): Promise<void> {
   const storage = useStorage.getState();
   if (!storage.initialized) await storage.init();
   if (resolveLocalOwner(useStorage.getState().settings?.ownerUserId, userId) === "mismatch") return;
-  const ids = (await listUploadCandidates()).map((b) => b.id);
+  const ids = (await listUploadCandidates()).map((b) => b.id).filter((id) => id !== SYSTEM_BOARD_ID);
   // 기본 캔버스 행이 아직 없는 기기도 기본 캔버스를 올린다.
-  if (!ids.includes(SYSTEM_BOARD_ID) && useShare.getState().byBoard[SYSTEM_BOARD_ID]?.status !== "shared") {
+  if (homeSyncable(userId) && useShare.getState().byBoard[SYSTEM_BOARD_ID]?.status !== "shared") {
     ids.unshift(SYSTEM_BOARD_ID);
   }
   const result = ids.length > 0 ? await registerBoards(ids) : null;
   await pushHomeOnce(userId, result?.registered.includes(SYSTEM_BOARD_ID) === true);
+}
+
+/**
+ * 이 기기의 기본 캔버스를 이 계정의 계정 기본 캔버스로 맞춰도 되는가. 기기 데이터가 다른 계정의
+ * 것(mismatch)이거나 계정 id 로 서버 id 를 못 정하면(UUID 아님) 맞추지 않는다.
+ */
+function homeSyncable(userId: string): boolean {
+  if (accountHomeBoardId(userId) === null) return false;
+  return resolveLocalOwner(useStorage.getState().settings?.ownerUserId, userId) !== "mismatch";
 }
 
 /** 이 세션에서 기본 캔버스 내용을 올린 계정. 계정이 바뀌면 다시 올린다. */

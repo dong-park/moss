@@ -497,6 +497,60 @@ describe("T15 · 첫 벽을 공유하면 같은 내용의 새 벽이 공유되�
   });
 });
 
+describe("moss/160 · 계정 기본 캔버스로 동기화 중인 첫 벽은 옮기지 않고 복사해 공유한다", () => {
+  test("첫 벽(=계정 기본 캔버스)은 그대로 남아 다른 기기가 비지 않고, 새 벽에는 새 id 의 복사본이 연결선까지 이어진다", async () => {
+    await seedFirstWall();
+    const handle = getOrOpenBoardDoc(SYSTEM_BOARD_ID);
+    const stroke: WallStroke = {
+      id: "s1", boardId: SYSTEM_BOARD_ID, points: [{ x: 0, y: 0 }], color: "blue", width: "thick", frameId: "n1", createdAt: 1, updatedAt: 1,
+    };
+    putStroke(handle.doc, stroke);
+    useShare.getState().restoreShared(SYSTEM_BOARD_ID, "owner"); // 로그인한 기기 — 계정 기본 캔버스로 서버에 있다
+    const api = fakeShareApi();
+    configureShare({ api, uploadDoc: vi.fn(async () => {}), onBoardShared: vi.fn() });
+
+    const newId = await shareFirstWall();
+
+    // 첫 벽: 하나도 지우지 않았다 — 계정 기본 캔버스 문서가 같으니 다른 기기도 그대로다.
+    const first = await docState(SYSTEM_BOARD_ID);
+    expect(first.notes).toEqual(["n1", "n2", "old-card"]);
+    expect(first.connections).toEqual(["k1"]);
+    expect(readStrokes(getOrOpenBoardDoc(SYSTEM_BOARD_ID).doc).map((st) => st.id)).toEqual(["s1"]);
+    expect(await mirrorIds(SYSTEM_BOARD_ID)).toEqual(["n1", "n2", "old-card"]);
+    expect(useShare.getState().byBoard[SYSTEM_BOARD_ID]?.status).toBe("shared");
+
+    // 새 벽: 같은 내용, 새 id. 연결선 끝과 획의 메모판 참조가 새 id 를 가리킨다.
+    const doc = getOrOpenBoardDoc(newId).doc;
+    const notes = readNotes(doc);
+    expect(notes.map((n) => n.content).sort()).toEqual(["본문 n1", "본문 n2"]);
+    for (const n of notes) expect(["n1", "n2"]).not.toContain(n.id);
+    const byContent = new Map(notes.map((n) => [n.content, n.id]));
+    const [conn] = readConnections(doc);
+    expect(conn.id).not.toBe("k1");
+    expect(conn.sourceNoteId).toBe(byContent.get("본문 n1"));
+    expect(conn.targetNoteId).toBe(byContent.get("본문 n2"));
+    const [copied] = readStrokes(doc);
+    expect(copied.id).not.toBe("s1");
+    expect(copied.frameId).toBe(byContent.get("본문 n1"));
+    expect((await mirrorIds(newId)).sort()).toEqual([...byContent.values()].sort());
+    expect(useShare.getState().byBoard[newId]?.status).toBe("shared");
+  });
+
+  test("공유가 실패하면 새 벽과 복사본만 지우고 첫 벽은 손대지 않는다", async () => {
+    await seedFirstWall();
+    useShare.getState().restoreShared(SYSTEM_BOARD_ID, "owner");
+    const api = fakeShareApi();
+    (api.share as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("down"));
+    configureShare({ api, uploadDoc: vi.fn(async () => {}), onBoardShared: vi.fn() });
+
+    await expect(shareFirstWall()).rejects.toThrow();
+
+    expect((await docState(SYSTEM_BOARD_ID)).notes).toEqual(["n1", "n2", "old-card"]);
+    expect(await otherBoardIds()).toEqual([]);
+    expect((await getDB().notes.toArray()).map((n) => n.id).sort()).toEqual(["n1", "n2", "old-card"]);
+  });
+});
+
 describe("H1 · 첫 벽 공유는 탭 사이에서도 한 번에 하나만 돈다", () => {
   // 탭마다 새 벽 id를 만들어 벽별 락이 겹치지 않으므로, 첫 벽 공유는 고정 키 하나를 쥔다.
   const LOCK_KEY = "moss:shareStarting:first-wall";

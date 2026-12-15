@@ -133,10 +133,13 @@ describe("useCollab.connect", () => {
       now: () => NOW,
     });
     authenticate();
+    const me = "5f9e0de3-54d7-4386-b8cc-ea70035bf029";
+    useAuth.setState({ user: { ...session.user, id: me } });
 
     await useCollab.getState().connect(SYSTEM_BOARD_ID);
 
-    expect(created[0].config.name).toBe(accountHomeBoardId(session.user.id));
+    expect(created[0].config.name).toBe(accountHomeBoardId(me));
+    expect(created[0].config.name).not.toBe(SYSTEM_BOARD_ID);
     expect(useCollab.getState().boardId).toBe(SYSTEM_BOARD_ID);
   });
 

@@ -31,7 +31,9 @@ import { destroyBoardDocs } from "@/state/ydoc/activeDoc";
 const NOW = 1_700_000_000_000;
 
 const LOCAL_ONLY_BOARDS = "보드는 100개까지 저장할 수 있어요. 서버에 올리지 못한 보드는 이 기기에만 있어요.";
-const OWNER: BoardMember = { id: "me", name: "동환", avatar: null, role: "owner" };
+/** 서버 계정 id 는 UUID 다 — 기본 캔버스 서버 id 가 여기서 나온다. */
+const ME = "5f9e0de3-54d7-4386-b8cc-ea70035bf029";
+const OWNER: BoardMember = { id: ME, name: "동환", avatar: null, role: "owner" };
 const EDITOR: BoardMember = { id: "u2", name: "지수", avatar: null, role: "editor" };
 
 function makeToken(exp: number): string {
@@ -43,7 +45,7 @@ function makeToken(exp: number): string {
 const session: AuthSession = {
   accessToken: makeToken(NOW / 1000 + 600),
   refreshToken: makeToken(NOW / 1000 + 600),
-  user: { id: "me", name: "동환", avatar: null },
+  user: { id: ME, name: "동환", avatar: null },
 };
 
 function summary(id: string): BoardSummary {
@@ -94,7 +96,7 @@ async function seedSharedFolder(): Promise<void> {
     id: "shared",
     name: "공유",
     parentFolderId: null,
-    share: { role: "owner", ownerName: "동환", userId: "me", top: true },
+    share: { role: "owner", ownerName: "동환", userId: ME, top: true },
     createdAt: now,
     updatedAt: now,
   });
@@ -279,6 +281,24 @@ describe("moss/160 · 로그인한 기기끼리 개인 캔버스가 같아진다
 
     expect(share).not.toHaveBeenCalled();
     expect(uploadDoc).not.toHaveBeenCalled();
+  });
+
+  it("다른 계정의 데이터가 남은 기기는 서버에 계정 기본 캔버스가 있어도 이 기기의 기본 캔버스를 붙이지 않는다", async () => {
+    const share = vi.fn<ShareApi["share"]>(async (id) => summary(id));
+    const myBoards = vi.fn(async () => [summary(SYSTEM_BOARD_ID), summary("fromA")]);
+    install(fakeApi({ share, myBoards }));
+    await useStorage.getState().updateSettings({ ownerUserId: "someone-else" });
+    await getDB().boards.put(makeBoard(SYSTEM_BOARD_ID, { isSystem: true, name: "" }));
+
+    await syncMyBoards();
+    await syncMyBoards();
+
+    // shared 가 아니면 CollabSession 이 붙지 않는다 — 남의 기본 캔버스가 이 계정 문서에 섞이지 않는다.
+    expect(useShare.getState().byBoard[SYSTEM_BOARD_ID]?.status).not.toBe("shared");
+    expect(share).not.toHaveBeenCalled();
+    expect(uploadDoc).not.toHaveBeenCalledWith(SYSTEM_BOARD_ID, expect.anything());
+    // 다른 캔버스는 이 계정의 것이라 원격 사본으로 받는다(올리지는 않는다).
+    expect((await getDB().boards.get("fromA"))?.remote).toBe(true);
   });
 
   it("로그인하지 않았으면 네트워크를 부르지 않는다 (AC-1)", async () => {
@@ -554,7 +574,7 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
   });
 
   /** "이 기기에서 이 계정(me)이 지운 보드" 표시 — Dexie에서 다시 읽는다. */
-  async function storedMarks(userId = "me"): Promise<string[]> {
+  async function storedMarks(userId = ME): Promise<string[]> {
     const marks = await getDB().serverDeletes.where("userId").equals(userId).toArray();
     return marks.map((m) => m.boardId).sort();
   }
@@ -781,7 +801,7 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
 
     await useWorkspace.getState().removeBoardWithUndo("together");
 
-    const mark = await getDB().serverDeletes.get(["me", "together"]);
+    const mark = await getDB().serverDeletes.get([ME, "together"]);
     expect(mark?.approvedMemberIds).toEqual(["u2"]);
   });
 
