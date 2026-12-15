@@ -147,6 +147,8 @@ describe("끌어내면 떨어진다", () => {
     expect(card(s)!.stickerOn).toBeUndefined();
     await flushAll();
     expect(note(s)?.stickerOn).toBeUndefined();
+    // 끄는 동안 예약된 Dexie 저장이 놓은 뒤에 옛 stickerOn 을 다시 쓰지 않는다(표 보기 지우기가 읽는다).
+    expect((await getDB().notes.get(s))?.stickerOn).toBeUndefined();
     drop(a, 400, 400);
     expect(card(s)).toMatchObject({ x: 1000, y: 1000 });
     expect(card(s)!.stickerOn).toBeUndefined();
