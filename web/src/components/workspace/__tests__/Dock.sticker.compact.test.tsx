@@ -67,6 +67,8 @@ function renderPhone() {
 const sheet = () => document.querySelector<HTMLElement>("[data-sticker-sheet]");
 const itemOf = (ch: string) =>
   [...document.querySelectorAll<HTMLElement>("[data-sticker-sheet] [data-sticker-item]")].find((b) => b.dataset.stickerItem === ch)!;
+const openFaceTab = () =>
+  fireEvent.click(document.querySelector<HTMLElement>('[data-sticker-sheet] [data-sticker-group="face"]')!);
 const tap = (el: Element, x = 10, y = 10) => {
   fireEvent.pointerDown(el, { button: 0, clientX: x, clientY: y, pointerId: 1 });
   fireEvent.pointerUp(window, { clientX: x, clientY: y, pointerId: 1 });
@@ -87,6 +89,7 @@ describe("폰 스티커 시트", () => {
     useWorkspace.setState({ viewport: { x: -100, y: 50, scale: 2 } });
     renderPhone();
     fireEvent.click(screen.getByLabelText("스티커"));
+    openFaceTab();
     tap(itemOf("😍"));
     expect(sheet()).toBeNull();
     const card = useWorkspace.getState().cards.at(-1)!;
@@ -99,6 +102,7 @@ describe("폰 스티커 시트", () => {
   it("칸을 밀면(스크롤) 붙이지 않는다", () => {
     renderPhone();
     fireEvent.click(screen.getByLabelText("스티커"));
+    openFaceTab();
     const el = itemOf("😍");
     fireEvent.pointerDown(el, { button: 0, clientX: 10, clientY: 100, pointerId: 1 });
     fireEvent.pointerMove(window, { clientX: 10, clientY: 40, pointerId: 1 });
@@ -142,7 +146,7 @@ describe("폰 스티커 시트", () => {
     fireEvent.click(screen.getByLabelText("스티커"));
     expect(STICKER_CELL_PX).toBeGreaterThanOrEqual(44);
     const buttons = [...sheet()!.querySelectorAll<HTMLElement>("button")];
-    // 최근 2 + 탭 5 + 얼굴 묶음 칸
+    // 최근 2 + 탭 6 + moss 묶음 칸
     expect(buttons.length).toBeGreaterThan(7);
     expect(sheet()!.querySelectorAll("[data-sticker-recent] [data-sticker-item]")).toHaveLength(2);
     for (const b of buttons) {
@@ -158,6 +162,7 @@ describe("폰 스티커 시트", () => {
   it("붙인 스티커를 고르면 지우기 단추가 보이고 누르면 지워진다", () => {
     renderPhone();
     fireEvent.click(screen.getByLabelText("스티커"));
+    openFaceTab();
     tap(itemOf("😂"));
     const id = useWorkspace.getState().cards.at(-1)!.id;
     act(() => { useWorkspace.getState().selectOne(id); });
