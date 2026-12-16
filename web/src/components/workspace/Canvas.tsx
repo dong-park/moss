@@ -12,7 +12,7 @@ import {
 import { useToasts } from "@/state/notifications";
 import { useT } from "@/i18n/Provider";
 import { useTouchCanvas } from "./touchCanvas";
-import { DraggableCard } from "./DraggableCard";
+import { DraggableCard, frameMarqueeStarts } from "./DraggableCard";
 import { MobileCardActions } from "./MobileCardActions";
 import { MobileUndoButton } from "./MobileUndoButton";
 import {
@@ -715,7 +715,9 @@ export function Canvas() {
     if (useWorkspace.getState().heldTool && strokeOwnerOf(e.target, e.currentTarget).kind !== "none") {
       return;
     }
-    if (e.target !== e.currentTarget) return;
+    // 고르지 않은 판의 바탕에서 시작한 끌기도 고르기 상자다 — 판 자신은 고르지 않는다.
+    const originFrameId = frameMarqueeStarts.get(e.nativeEvent) ?? null;
+    if (e.target !== e.currentTarget && !originFrameId) return;
 
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -753,6 +755,16 @@ export function Canvas() {
       const ey = ev.clientY - rect.top;
       const dist = Math.hypot(ex - sx, ey - sy);
 
+      if (dist <= MARQUEE_THRESHOLD && originFrameId) {
+        // 판 바탕을 누르기만 했다 — 판을 고른다(⇧·⌘면 더하거나 뺀다).
+        const ws = useWorkspace.getState();
+        if (additive) ws.toggleSelect(originFrameId);
+        else ws.selectOne(originFrameId);
+        setMarquee(null);
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        return;
+      }
       if (dist <= MARQUEE_THRESHOLD) {
         // 단순 클릭 → modifier 없으면 선택 해제(카드도, 고른 벽 획 묶음도)
         if (!additive) {
@@ -782,7 +794,7 @@ export function Canvas() {
           const cy = r.top - rect.top;
           if (rectsIntersect(boxL, boxT, boxW, boxH, cx, cy, r.width, r.height)) {
             const id = el.dataset.cardId;
-            if (id) hits.push(id);
+            if (id && id !== originFrameId) hits.push(id);
           }
         });
       }

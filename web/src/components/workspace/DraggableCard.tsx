@@ -39,6 +39,9 @@ import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { beginUndoGroup, endUndoGroup, type UndoGroupToken } from "@/state/ydoc/undo";
 import { canEditCanvas, notifyCanvasViewOnly } from "@/state/canvasEdit";
 
+/** 판 바탕에서 시작한 누름 → 그 판 id. 캔버스가 이 누름으로 판 안 고르기 상자를 연다. */
+export const frameMarqueeStarts = new WeakMap<Event, string>();
+
 const DRAG_THRESHOLD = 3; // px — 이 거리 넘으면 드래그로 인식
 
 const FRAME_BG_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
@@ -341,11 +344,15 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     touchCardDrags.set(el, (point) => (touchDragRef.current = onMouseDown({
       ...point, button: 0, target: el, shiftKey: false, metaKey: false, ctrlKey: false,
       stopPropagation: () => {},
-    })));
+    }, true)));
     return () => { touchCardDrags.delete(el); };
   });
 
-  const onMouseDown = (e: Pick<React.MouseEvent, "clientX" | "clientY" | "button" | "target" | "shiftKey" | "metaKey" | "ctrlKey" | "stopPropagation">): TouchDrag | undefined => {
+  const onMouseDown = (
+    e: Pick<React.MouseEvent, "clientX" | "clientY" | "button" | "target" | "shiftKey" | "metaKey" | "ctrlKey" | "stopPropagation"> &
+      Partial<Pick<React.MouseEvent, "nativeEvent">>,
+    viaTouch = false,
+  ): TouchDrag | undefined => {
     if (toolHeld || penMode) return; // 펜 모드: 드래그 대신 그리기 (DrawingLayer가 포인터 처리)
     // 제목 입력 위에서 누르면 글자 선택·커서 이동이라 끌지 않는다. 앞면 본문은
     // 읽기 전용이므로 편집 중이어도 종이 아무 데나 잡아 카드를 끌 수 있다.
@@ -362,6 +369,21 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       return;
     }
     if (e.button !== 0) return; // 좌클릭만
+    // 고르지 않은 판의 바탕을 마우스로 끌면 캔버스의 고르기 상자가 맡는다(Figma·FigJam).
+    // 판은 이름표를 끌어 옮긴다. 이름표가 없는 간편모드와 터치는 지금처럼 바탕으로 옮긴다.
+    if (
+      card.kind === "frame" &&
+      !viaTouch &&
+      !touchControls &&
+      e.nativeEvent &&
+      !(e.target as HTMLElement).closest("[data-frame-label]")
+    ) {
+      const st = useWorkspace.getState();
+      if (!st.simpleMode && !st.selectedIds.includes(card.id)) {
+        frameMarqueeStarts.set(e.nativeEvent, card.id);
+        return;
+      }
+    }
     e.stopPropagation();
 
     const modifier = e.shiftKey || e.metaKey || e.ctrlKey;

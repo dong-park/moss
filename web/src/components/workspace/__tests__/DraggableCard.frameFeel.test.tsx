@@ -117,7 +117,8 @@ describe("FEAT-frame-feel T1 · 무거운 들기", () => {
     expect(el.style.transform).toBe("");
     expect(el.style.boxShadow).toBe("");
 
-    fireEvent.mouseDown(el, { button: 0, clientX: 0, clientY: 0 });
+    // 고르지 않은 판은 이름표를 끌어 옮긴다(바탕을 끌면 고르기 상자다).
+    fireEvent.mouseDown(el.querySelector("[data-frame-label]")!, { button: 0, clientX: 0, clientY: 0 });
     fireEvent.mouseMove(window, { clientX: 40, clientY: 20 });
 
     expect(el.style.transform).toBe("");
@@ -296,7 +297,8 @@ describe("FEAT-frame-feel T3 · '착' 모션", () => {
       const fEl = root(container, "f1");
       const mEl = root(container, "m1");
 
-      fireEvent.mouseDown(fEl, { button: 0, clientX: 0, clientY: 0 });
+      // 고르지 않은 판은 이름표를 끌어 옮긴다(바탕을 끌면 고르기 상자다).
+      fireEvent.mouseDown(fEl.querySelector("[data-frame-label]")!, { button: 0, clientX: 0, clientY: 0 });
       fireEvent.mouseMove(window, { clientX: 800, clientY: 900 });
       fireEvent.mouseUp(window, { clientX: 800, clientY: 900 });
 

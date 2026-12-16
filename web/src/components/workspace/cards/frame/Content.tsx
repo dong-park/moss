@@ -91,8 +91,8 @@ export function FrameCardContent({ card }: { card: Card }) {
             startEditing();
           }}
           onMouseDown={(e) => {
-            // 이름표 위에서는 드래그(카드 이동)를 시작하지 않는다 — 더블클릭 진입 보장.
-            e.stopPropagation();
+            // 이름표를 끌면 판이 움직인다(카드가 받는다). 이름을 고치는 중에는 입력칸 몫이다.
+            if (editing) e.stopPropagation();
           }}
           // n10 브라우저 결함8: 판 위쪽에 멤버 메모가 붙으면 이름표가 가려졌다 —
           // 판의 DraggableCard 루트가 z-index:1~2(스택 컨텍스트)라 이름표에 아무리
