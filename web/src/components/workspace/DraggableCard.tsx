@@ -1231,6 +1231,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
           }}
           aria-label={t("workspace.memoEditor.expand")}
           data-card-expand
+          data-selected={selected}
           className={`${controlStyles.cardExpand} absolute right-1 top-1 z-[31] flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-bg text-text-soft opacity-0 shadow-card transition-opacity hover:text-text focus-visible:opacity-100 group-hover:opacity-100`}
         >
           <ExpandIcon size={13} />

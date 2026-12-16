@@ -50,12 +50,16 @@
   }
 }
 
-/* Touch has no hover; keep the explicit editor entry visible and tappable. */
+/* Touch has no hover; the editor entry shows on the selected card only.
+   화면 44px 단추를 모든 카드에 띄우면 축소했을 때 작은 카드를 덮는다. */
 @media (hover: none), (pointer: coarse) {
   .cardExpand {
     opacity: 1;
     min-width: calc(44px * var(--zoom-inv, 1));
     min-height: calc(44px * var(--zoom-inv, 1));
+  }
+  .cardExpand:not([data-selected="true"]) {
+    display: none;
   }
 }
 
