@@ -12,6 +12,7 @@ const ACCEPTED_KINDS: ReadonlySet<NoteKind> = new Set([
   "frame",
   "textbox",
   "photo",
+  "sticker",
 ]);
 
 function isNoteShape(row: unknown): row is Note {

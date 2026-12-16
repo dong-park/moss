@@ -57,6 +57,12 @@ export function MobileCardActions({ canvasRef }: { canvasRef: RefObject<HTMLDivE
         onPointerCancel={() => { drag.current?.cancel(); drag.current = undefined; pointerId.current = null; }}>
         ↔ {t("workspace.memoEditor.move")}
       </button>
+      {/* moss/240: 폰에서 고른 스티커를 지운다(휴지통으로, ⌘Z·되돌리기 단추로 되살린다). */}
+      {card.kind === "sticker" && (
+        <button type="button" data-sticker-delete onClick={() => useWorkspace.getState().removeSelected([card.id])}>
+          {t("workspace.mobile.delete")}
+        </button>
+      )}
     </> : null} />
   );
 }

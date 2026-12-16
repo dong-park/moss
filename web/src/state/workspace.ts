@@ -183,6 +183,7 @@ import {
   nearestSide,
 } from "@/components/workspace/connectors/geometry";
 import { useAuth } from "./auth";
+import { STICKER_DEFAULT_SIZE, newStickerTilt, normalizeStickerAngle, stickerSize } from "./sticker";
 
 /**
  * 시스템 보드 "머무는 생각"의 가상 id. DB에는 row를 두지 않고
@@ -297,6 +298,8 @@ export interface Card {
    * frame 카드 자신은 항상 undefined. [[resolveMembership]]이 갱신한다.
    */
   frameId?: string;
+  /** spec 220: 붙은 카드 id(스티커만). [[resolveMembership]]이 스티커를 놓을 때 정한다. */
+  stickerOn?: string;
   /** FEAT-memo-title: 메모 제목. 평문 한 줄(최대 80자). 비면 undefined. */
   title?: string;
   /**
@@ -559,6 +562,8 @@ const CARD_ASPECT_BY_KIND: Record<CardKind, number> = {
   // FEAT-photo-card: 사진은 원본 비율을 height에 저장한다. addPhotoAt이 실제 비율을
   // 쓰고, 리사이즈는 card.width÷card.height를 쓴다 — 이 표의 값은 미사용 폴백.
   photo: 1,
+  // spec 210: 스티커는 card.width÷card.height를 지킨다(state/sticker.ts).
+  sticker: 1,
 };
 
 export function aspectForKind(kind: CardKind): number {
@@ -780,6 +785,13 @@ interface WorkspaceState {
    * 새 카드 종류가 아니라 본문이 [[INDEX_CONTENT]]인 메모다(spec/card-faces.md 관례).
    */
   addIndexAt: (x: number, y: number) => string;
+  /**
+   * spec 210: 스티커를 (cx, cy) 월드 좌표가 가운데가 되게 96px로 붙인다. −8°~8°로 기운다.
+   * content는 이모지 문자 그대로(또는 `moss:<이름>`). 편집에 들어가지 않는다.
+   */
+  addStickerAt: (cx: number, cy: number, content: string) => string;
+  /** spec 210: 화면 가운데에 스티커를 붙인다(고르기 창에서 클릭). */
+  addStickerAtViewportCenter: (content: string, viewportSize?: { width: number; height: number }) => string;
   /** moss/070: 화면 가운데에 인덱스 메모지를 만든다(도크 클릭·글자 키 I). */
   addIndexAtViewportCenter: (viewportSize?: { width: number; height: number }) => string;
   /** 화면 중앙의 world 좌표에 카드 생성 (단축키 진입). viewport 크기는 인자로 주입. */
@@ -822,7 +834,7 @@ interface WorkspaceState {
    * 정렬을 보장) 우선. frame 카드 자신은 대상에서 제외.
    * 드롭 종료·판 드롭·판 리사이즈 시점에만 호출한다.
    */
-  resolveMembership: (cardIds: string[]) => void;
+  resolveMembership: (cardIds: string[], attachIds?: string[]) => void;
   /**
    * 판과 그 판에 속한 메모 전부를 같은 델타로 옮긴다. 로컬 state는 즉시 갱신하고,
    * DB 반영은 판+멤버를 한 Dexie 트랜잭션으로 쓰는 그룹 쓰기를 각 카드 키로 디바운스 예약한다(동시성 §: 일부만 저장 금지).
@@ -1140,7 +1152,7 @@ function isCaptureKind(kind: CardKind): boolean {
   // frame은 텍스트 입력 카드가 아니다 — drop/더블클릭 시 편집 모드로 들어가지 않는다.
   // FEAT-photo-card: 사진도 인라인 편집(editingId)으로 들어가지 않는다 — 캡션은 우클릭
   // 메뉴로만 열고, 더블클릭은 크게 보기다. next-card 양산 흐름(Enter)에서도 제외된다.
-  return kind !== "frame" && kind !== "photo";
+  return kind !== "frame" && kind !== "photo" && kind !== "sticker";
 }
 
 function kindToDefaultToolId(kind: CardKind): ToolId {
@@ -1216,6 +1228,8 @@ export function widthForKind(kind: CardKind): number {
     // FEAT-photo-card: 새 사진 카드 폭(spec 성공 기준 3). 높이는 원본 비율로 계산.
     case "photo":
       return PHOTO_DEFAULT_WIDTH;
+    case "sticker":
+      return STICKER_DEFAULT_SIZE;
     case "text":
     default:
       return 240;
@@ -1382,6 +1396,7 @@ function decodeNoteToCard(note: Note): Card {
     overlay: note.overlay,
     // FEAT-sticky-redesign: 메모판 소속 — frame 행 자신은 항상 undefined로 저장돼 있다.
     frameId: note.frameId,
+    stickerOn: note.stickerOn,
     // FEAT-memo-title: 제목. 옛 행은 필드가 없다 — undefined = 제목 없음.
     title: note.title,
     rotation: note.rotation ? note.rotation : undefined,
@@ -1487,6 +1502,43 @@ export function findOwningFrame(
   return winner;
 }
 
+/* ─────────── spec 220: 카드에 붙인 스티커 ─────────── */
+
+/** 스티커가 붙을 수 있는 카드 — 스티커·메모판이 아닌 카드. 메모판에 놓인 스티커는 frameId로 붙는다. */
+function canHoldSticker(card: Card): boolean {
+  return card.kind !== "sticker" && card.kind !== "frame";
+}
+
+/**
+ * 점(스티커 가운데) 아래 맨 위 카드. cards 배열 뒤가 위에 그려진다. 기울기는 보지 않는다.
+ * 스티커 크기를 바꿀 때 비율로 맞추지 않는다 — 스티커는 카드 왼쪽 위 기준 거리를 지킨다.
+ */
+export function findStickerTarget(
+  cards: readonly Card[],
+  pt: { x: number; y: number },
+): Card | undefined {
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const c = cards[i];
+    if (!canHoldSticker(c)) continue;
+    const h = memoHeight(c.kind, c.width, c.height) ?? c.width;
+    if (pt.x >= c.x && pt.x <= c.x + c.width && pt.y >= c.y && pt.y <= c.y + h) return c;
+  }
+  return undefined;
+}
+
+/** ids에 그 카드들에 붙은 스티커 id까지 더한 새 Set. 스티커는 스티커에 붙지 않아 한 단계면 된다. */
+/** 카드와 스티커가 "함께" 휴지통에 갔다고 보는 지운 시각 차이(ms). 한 번 지우기는 같은 묶음 쓰기다. */
+const STICKER_TRASH_TOGETHER_MS = 2000;
+
+export function withAttachedStickers(cards: readonly Card[], ids: Iterable<string>): Set<string> {
+  const out = new Set(ids);
+  if (out.size === 0) return out;
+  for (const c of cards) {
+    if (c.kind === "sticker" && c.stickerOn !== undefined && out.has(c.stickerOn)) out.add(c.id);
+  }
+  return out;
+}
+
 function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
   const storage = useStorage.getState();
   if (!storage.initialized) return Promise.resolve(initialNoteFromCard(card, boardId));
@@ -1526,6 +1578,7 @@ function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
     // FEAT-sticky-redesign: 메모판 소속. resolveMembership/moveFrame이 별도 트랜잭션으로
     // 갱신하는 경로도 있지만, 일반 persist 경로(setContent 등)에서도 값이 실려야 유실이 없다.
     frameId: card.frameId,
+    stickerOn: card.stickerOn,
     title: card.title,
     aiOptOut: !!card.aiOptOut,
     rotation: card.rotation ?? 0,
@@ -1596,7 +1649,9 @@ function persistCardDebounced(
     return;
   }
   schedulePersist(card.id, async () => {
-    await persistCardDexie(card, boardId);
+    // 끌기 중 예약한 사본은 놓을 때 바뀐 frameId·stickerOn 을 모른다 — 실행 시점의 카드를 쓴다.
+    const latest = useWorkspace.getState().cards.find((c) => c.id === card.id) ?? card;
+    await persistCardDexie(latest, boardId);
   }, boardId);
 }
 
@@ -1631,6 +1686,7 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
     mediaType: card.mediaType,
     overlay: card.overlay,
     frameId: card.frameId,
+    ...(card.stickerOn !== undefined ? { stickerOn: card.stickerOn } : {}),
     title: card.title,
     aiOptOut: !!card.aiOptOut,
     createdAt: now,
@@ -2631,7 +2687,7 @@ async function moveCardBetweenDocs(
  * (같은 테이블의 부분집합 트랜잭션 전파) — 아니면 새로 연다.
  */
 async function setFrameMembership(
-  updates: { id: string; frameId: string | undefined }[],
+  updates: { id: string; frameId: string | undefined; stickerOn?: string }[],
 ): Promise<void> {
   if (updates.length === 0) return;
   const storage = useStorage.getState();
@@ -2639,7 +2695,10 @@ async function setFrameMembership(
   const db = getDB();
   await db.transaction("rw", db.notes, async () => {
     await Promise.all(
-      updates.map((u) => db.notes.update(u.id, { frameId: u.frameId })),
+      // spec 220: stickerOn 키가 있을 때만 쓴다(값 undefined = 떼어 냄).
+      updates.map((u) =>
+        db.notes.update(u.id, "stickerOn" in u ? { frameId: u.frameId, stickerOn: u.stickerOn } : { frameId: u.frameId }),
+      ),
     );
   });
 }
@@ -3652,11 +3711,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   duplicateCards: (source, dx, dy) => {
     const frames = get().cards.filter((c) => c.kind === "frame");
     const now = Date.now();
+    const copyIdOf = new Map<string, string>();
     const copies: Card[] = source
       .map((c) => {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { frameId: _frameId, ...rest } = c;
+        const { frameId: _frameId, stickerOn: _stickerOn, ...rest } = c;
         const copy: Card = { ...rest, id: nextId(), x: c.x + dx, y: c.y + dy, lastVisitedAt: now };
+        copyIdOf.set(c.id, copy.id);
         if (copy.kind !== "frame") {
           const owner = findOwningFrame(frames, cardCenter(copy));
           if (owner) copy.frameId = owner.id;
@@ -3664,6 +3725,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         return copy;
       });
     if (copies.length === 0) return [];
+    // spec 220: 붙은 카드도 함께 복제했으면 그 사본에 붙는다. 아니면 놓인 자리 맨 위 카드다.
+    const byCopyId = new Map(copies.map((c) => [c.id, c]));
+    for (let i = 0; i < source.length; i++) {
+      const src = source[i];
+      const copy = copies[i];
+      if (copy.kind !== "sticker") continue;
+      const pairedId = src.stickerOn ? copyIdOf.get(src.stickerOn) : undefined;
+      const target = pairedId
+        ? byCopyId.get(pairedId)
+        : findStickerTarget([...get().cards, ...copies], cardCenter(copy));
+      if (!target) continue;
+      copy.stickerOn = target.id;
+      if (target.frameId) copy.frameId = target.frameId;
+      else delete copy.frameId;
+    }
     set((s) => ({
       cards: [...s.cards, ...copies],
       selectedIds: copies.map((c) => c.id),
@@ -3707,6 +3783,48 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return id;
   },
 
+  addStickerAt: (cx, cy, content) => {
+    const id = nextId();
+    const size = STICKER_DEFAULT_SIZE;
+    const card: Card = {
+      id,
+      kind: "sticker",
+      x: cx - size / 2,
+      y: cy - size / 2,
+      width: size,
+      height: size,
+      content,
+      rotation: newStickerTilt() || undefined,
+      lastVisitedAt: Date.now(),
+    };
+    // spec 220: 가운데 아래 맨 위 카드에 붙는다. 붙은 스티커는 그 카드의 메모판을 따른다.
+    const target = findStickerTarget(get().cards, cardCenter(card));
+    if (target) {
+      card.stickerOn = target.id;
+      if (target.frameId) card.frameId = target.frameId;
+    } else {
+      const owner = findOwningFrame(
+        get().cards.filter((c) => c.kind === "frame"),
+        cardCenter(card),
+      );
+      if (owner) card.frameId = owner.id;
+    }
+    set((s) => ({
+      cards: [...s.cards, card],
+      selectedIds: [id],
+      snapCardId: card.frameId && !card.stickerOn ? id : s.snapCardId,
+      editingId: null,
+    }));
+    void persistCard(card, get().currentBoardId);
+    return id;
+  },
+
+  addStickerAtViewportCenter: (content, viewportSize) => {
+    const v = get().viewport;
+    const { sx, sy } = viewportCenterScreenPoint(viewportSize);
+    return get().addStickerAt((sx - v.x) / v.scale, (sy - v.y) / v.scale, content);
+  },
+
   addIndexAtViewportCenter: (viewportSize) => {
     const v = get().viewport;
     const { sx, sy } = viewportCenterScreenPoint(viewportSize);
@@ -3729,20 +3847,36 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   moveCard: (id, x, y) => {
-    let updated: Card | undefined;
+    const prev = get().cards.find((c) => c.id === id);
+    if (!prev) return;
+    const dx = x - prev.x;
+    const dy = y - prev.y;
+    // spec 220: 카드에 붙은 스티커도 같은 거리만큼 따라간다.
+    const followers = prev.kind === "sticker" ? new Set<string>() : withAttachedStickers(get().cards, [id]);
+    followers.delete(id);
+    const moved: Card[] = [];
     set((s) => ({
       cards: s.cards.map((c) => {
-        if (c.id !== id) return c;
-        updated = { ...c, x, y };
-        return updated;
+        if (c.id === id) {
+          const next = { ...c, x, y };
+          moved.push(next);
+          return next;
+        }
+        if (followers.has(c.id) && (dx !== 0 || dy !== 0)) {
+          const next = { ...c, x: c.x + dx, y: c.y + dy };
+          moved.push(next);
+          return next;
+        }
+        return c;
       }),
     }));
-    if (updated) persistCardDebounced(updated, get().currentBoardId, { doc: false });
+    const boardId = get().currentBoardId;
+    for (const card of moved) persistCardDebounced(card, boardId, { doc: false });
   },
 
   moveSelectedBy: (dx, dy) => {
     if (dx === 0 && dy === 0) return;
-    const ids = new Set(get().selectedIds);
+    let ids = new Set(get().selectedIds);
     if (ids.size === 0) return;
     // 2단계 리뷰 P1: 선택에 판이 있으면 그 판의 비선택 멤버도 같이 옮긴다
     // (§4 "판을 옮기면 속한 메모가 같이 옮겨진다"). 이미 선택돼 `ids`에 있는
@@ -3757,6 +3891,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         if (c.frameId !== undefined && frameIdSet.has(c.frameId)) ids.add(c.id);
       }
     }
+    // spec 220: 옮기는 카드에 붙은 스티커도 한 번만 함께 옮긴다.
+    ids = withAttachedStickers(state.cards, ids);
     const moved: Card[] = [];
     set((s) => ({
       cards: s.cards.map((c) => {
@@ -3793,11 +3929,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           .cards.filter((c) => requested.has(c.id) && c.kind === "frame")
           .map((c) => c.id),
       );
-      const targets = get().cards.filter(
-        (c) =>
-          requested.has(c.id) ||
-          (c.frameId !== undefined && frameIds.has(c.frameId)),
+      const moved = withAttachedStickers(
+        get().cards,
+        get()
+          .cards.filter(
+            (c) => requested.has(c.id) || (c.frameId !== undefined && frameIds.has(c.frameId)),
+          )
+          .map((c) => c.id),
       );
+      // spec 220: 카드에 붙어 따라간 스티커 좌표도 같은 트랜잭션에 쓴다.
+      const targets = get().cards.filter((c) => moved.has(c.id));
       if (targets.length === 0) return;
       transactLocal(doc, () => {
         for (const card of targets) {
@@ -3834,9 +3975,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (next.x !== undefined && !Number.isFinite(next.x)) return;
     if (next.y !== undefined && !Number.isFinite(next.y)) return;
     let updated: Card | undefined;
+    const prevCard = get().cards.find((c) => c.id === id);
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id) return c;
+        // spec 210: 스티커는 32~480, 처음 비율 그대로.
+        if (c.kind === "sticker") {
+          const size = stickerSize(next.width, c.width / (c.height ?? c.width));
+          if (!size) return c;
+          updated = {
+            ...c,
+            ...size,
+            x: next.x !== undefined ? next.x : c.x,
+            y: next.y !== undefined ? next.y : c.y,
+          };
+          return updated;
+        }
         const w = clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH);
         const clamped = clamp(next.height, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT);
         // 손잡이로 높이를 정하면(fixHeight) 메모·텍스트도 폭과 높이를 따로 갖는다.
@@ -3861,6 +4015,26 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }));
     if (updated) {
       persistCardDebounced(updated, get().currentBoardId);
+      // spec 220: 왼쪽·위 손잡이로 카드 왼쪽 위가 옮겨지면 붙은 스티커도 같은 거리만큼 옮긴다(비율은 맞추지 않는다).
+      const before = prevCard;
+      if (before && before.kind !== "sticker" && (updated.x !== before.x || updated.y !== before.y)) {
+        const dx = updated.x - before.x;
+        const dy = updated.y - before.y;
+        const followers = withAttachedStickers(get().cards, [id]);
+        followers.delete(id);
+        if (followers.size > 0) {
+          const moved: Card[] = [];
+          set((s) => ({
+            cards: s.cards.map((c) => {
+              if (!followers.has(c.id)) return c;
+              const n = { ...c, x: c.x + dx, y: c.y + dy };
+              moved.push(n);
+              return n;
+            }),
+          }));
+          for (const c of moved) persistCardDebounced(c, get().currentBoardId);
+        }
+      }
     }
   },
 
@@ -3888,26 +4062,50 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return get().addFrameAt(x, y);
   },
 
-  resolveMembership: (cardIds) => {
+  resolveMembership: (cardIds, attachIds = cardIds) => {
     const state = get();
+    // spec 220: 스티커의 stickerOn 은 그 스티커를 직접 놓았을 때(attachIds)만 다시 정한다.
+    // 메모판을 끌거나 크기를 바꿔 전체를 다시 잴 때 벽 스티커가 저절로 붙지 않게 한다.
+    const dropped = new Set(attachIds);
     // cards 배열 순서 = createdAt 오름차순(loadCards 보장 + addFrameAt append) → 나중 판이 뒤.
     const frames = state.cards.filter((c) => c.kind === "frame");
-    const idSet = new Set(cardIds);
-    const updates: { id: string; frameId: string | undefined }[] = [];
+    const requested = new Set(cardIds);
+    // spec 220: 옮긴 카드에 붙은 스티커도 다시 잰다 — 카드와 함께 판에 들어가고 빠진다.
+    const idSet = withAttachedStickers(state.cards, requested);
+    const updates: { id: string; frameId: string | undefined; stickerOn?: string }[] = [];
+    const nextFrameOf = new Map<string, string | undefined>();
+    // 카드 먼저, 스티커는 붙은 카드의 새 판을 따르므로 뒤에 잰다.
     for (const card of state.cards) {
-      if (!idSet.has(card.id) || card.kind === "frame") continue;
-      const winner = findOwningFrame(frames, cardCenter(card));
-      const nextFrameId = winner?.id;
+      if (!idSet.has(card.id) || card.kind === "frame" || card.kind === "sticker") continue;
+      const nextFrameId = findOwningFrame(frames, cardCenter(card))?.id;
+      nextFrameOf.set(card.id, nextFrameId);
       if (card.frameId !== nextFrameId) {
         updates.push({ id: card.id, frameId: nextFrameId });
       }
     }
+    for (const card of state.cards) {
+      if (!idSet.has(card.id) || card.kind !== "sticker") continue;
+      let stickerOn = card.stickerOn;
+      // 스티커를 직접 놓았으면(붙은 카드와 함께 옮긴 게 아니면) 가운데 아래 맨 위 카드에 붙는다.
+      if (dropped.has(card.id) && !(stickerOn !== undefined && requested.has(stickerOn))) {
+        stickerOn = findStickerTarget(state.cards, cardCenter(card))?.id;
+      }
+      const target = stickerOn !== undefined ? state.cards.find((c) => c.id === stickerOn) : undefined;
+      const nextFrameId = target
+        ? (nextFrameOf.has(target.id) ? nextFrameOf.get(target.id) : target.frameId)
+        : findOwningFrame(frames, cardCenter(card))?.id;
+      if (card.frameId !== nextFrameId || card.stickerOn !== stickerOn) {
+        updates.push({ id: card.id, frameId: nextFrameId, stickerOn });
+      }
+    }
     if (updates.length === 0) return;
-    const byId = new Map(updates.map((u) => [u.id, u.frameId]));
+    const byId = new Map(updates.map((u) => [u.id, u]));
     set((s) => ({
-      cards: s.cards.map((c) =>
-        byId.has(c.id) ? { ...c, frameId: byId.get(c.id) } : c,
-      ),
+      cards: s.cards.map((c) => {
+        const u = byId.get(c.id);
+        if (!u) return c;
+        return "stickerOn" in u ? { ...c, frameId: u.frameId, stickerOn: u.stickerOn } : { ...c, frameId: u.frameId };
+      }),
     }));
     const boardId = get().currentBoardId;
     const updatedById = new Map(get().cards.map((c) => [c.id, c]));
@@ -3927,9 +4125,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       (c) => c.id === frameId && c.kind === "frame",
     );
     if (!frame) return;
-    const memberIds = new Set(
+    const memberIds = withAttachedStickers(
+      before.cards,
       before.cards.filter((c) => c.frameId === frameId).map((c) => c.id),
     );
+    memberIds.delete(frameId);
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id === frameId || memberIds.has(c.id)) {
@@ -4063,6 +4263,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         get()
           .cards.filter((c) => c.kind !== "frame")
           .map((c) => c.id),
+        [],
       );
     }
   },
@@ -4224,15 +4425,29 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     for (const c of alignCards(picked, edge)) aligned.set(c.id, c);
     // 옮겨진 판의 고르지 않은 멤버는 판과 같은 만큼 따라간다.
     const frameDelta = new Map<string, { dx: number; dy: number }>();
+    // spec 220: 옮겨진 카드에 붙은(고르지 않은) 스티커도 같은 만큼 따라간다.
+    const holderDelta = new Map<string, { dx: number; dy: number }>();
     for (const c of picked) {
       const next = aligned.get(c.id)!;
-      if (c.kind === "frame" && next !== c) frameDelta.set(c.id, { dx: next.x - c.x, dy: next.y - c.y });
+      if (next === c) continue;
+      const d = { dx: next.x - c.x, dy: next.y - c.y };
+      if (c.kind === "frame") frameDelta.set(c.id, d);
+      else holderDelta.set(c.id, d);
+    }
+    // 판을 따라 옮겨진 고르지 않은 멤버 카드의 스티커도 그 판만큼.
+    for (const c of state.cards) {
+      if (ids.has(c.id) || c.frameId === undefined || holderDelta.has(c.id)) continue;
+      const d = frameDelta.get(c.frameId);
+      if (d && c.kind !== "sticker") holderDelta.set(c.id, d);
     }
     const moved: Card[] = [];
     set((s) => ({
       cards: s.cards.map((c) => {
         let next = aligned.get(c.id) ?? c;
-        const d = !ids.has(c.id) && c.frameId !== undefined ? frameDelta.get(c.frameId) : undefined;
+        const d = ids.has(c.id)
+          ? undefined
+          : (c.kind === "sticker" && c.stickerOn !== undefined ? holderDelta.get(c.stickerOn) : undefined) ??
+            (c.frameId !== undefined ? frameDelta.get(c.frameId) : undefined);
         if (d) next = { ...c, x: c.x + d.dx, y: c.y + d.dy };
         if (next === c) return c;
         moved.push(next);
@@ -4273,11 +4488,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setCardRotation: (id, deg) => {
     if (!Number.isFinite(deg)) return;
-    const next = clamp(Math.round(deg * 100) / 100, -10, 10);
     let updated: Card | undefined;
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id || c.kind === "frame") return c;
+        // spec 210: 스티커는 아무 각도나 된다. 다른 카드는 ±10°.
+        const next = c.kind === "sticker"
+          ? normalizeStickerAngle(deg)
+          : clamp(Math.round(deg * 100) / 100, -10, 10);
+        if ((c.rotation ?? 0) === next) return c;
         updated = { ...c, rotation: next === 0 ? undefined : next };
         return updated;
       }),
@@ -4743,6 +4962,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       get().deleteFrame(id);
       return;
     }
+    // spec 220: 붙은 스티커가 있으면 함께 휴지통에 간다 — 한 단계로 지우는 removeSelected 길을 탄다.
+    if (card && card.kind !== "sticker" && withAttachedStickers(get().cards, [id]).size > 1) {
+      get().removeSelected([id]);
+      return;
+    }
     const boardAtDeletion = get().currentBoardId;
     set((s) => ({
       cards: s.cards.filter((c) => c.id !== id),
@@ -4800,14 +5024,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       .cards.filter((c) => ids.includes(c.id) && c.kind === "frame")
       .map((c) => c.id);
     for (const fid of frameIds) get().deleteFrame(fid);
-    const remainingIds = ids.filter((id) => !frameIds.includes(id));
+    // spec 220: 지우는 카드에 붙은 스티커도 같은 단계로 휴지통에 간다. 되돌리면 함께 돌아온다.
+    const remainingIds = [
+      ...withAttachedStickers(
+        get().cards,
+        ids.filter((id) => !frameIds.includes(id)),
+      ),
+    ];
     if (remainingIds.length === 0) return;
     const idSet = new Set(remainingIds);
     const boardAtDeletion = get().currentBoardId;
     const cardsBefore = get().cards;
     set((s) => ({
       cards: s.cards.filter((c) => !idSet.has(c.id)),
-      selectedIds: s.selectedIds.filter((x) => !ids.includes(x)),
+      selectedIds: s.selectedIds.filter((x) => !ids.includes(x) && !idSet.has(x)),
       editingId: s.editingId && idSet.has(s.editingId) ? null : s.editingId,
       expandedCardId:
         s.expandedCardId && idSet.has(s.expandedCardId)
@@ -4906,33 +5136,78 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const boardId = get().currentBoardId;
     // n5: 휴지통 쓰기 차례에 await 없이 바로 넣는다. 살리는 도중 원격이나 되돌리기가 같은 메모를
     // 되살려도 관찰자의 휴지통 빼기가 이 살리기 뒤에 돈다. 그새 행이 빠졌으면 아무것도 안 한다.
-    const note = await runTrashJob(async () => {
+    const restoredAll = await runTrashJob(async () => {
       // 화면 가운데 정렬 — 카드 폭 절반을 빼고 상단 여백 20px(중앙 생성과 같은 규약).
       const entry = await getDB().trash.get(id);
       if (!entry) return null;
       const w = entry.note.width ?? 0;
       // n5(U8·W2): 지금 보드 id를 넘겨 다른 보드로 살리면 연결선 쓰기도 기록하지 않게 한다.
-      return storage.restoreNote(
+      const main = await storage.restoreNote(
         id,
         { boardId, x: (sx - v.x) / v.scale - w / 2, y: (sy - v.y) / v.scale - 20 },
         { currentBoardId: boardId },
       );
+      // spec 220: 이 카드에 붙어 함께 휴지통에 간 스티커도 카드와 같은 거리로 되살린다.
+      const stickers: Note[] = [];
+      if (entry.note.kind !== "sticker") {
+        // 카드와 함께 휴지통에 간 것만 — 따로 먼저 지운 스티커는 남긴다.
+        const parked = (await getDB().trash.toArray()).filter(
+          (e) =>
+            e.note.kind === "sticker" &&
+            e.note.stickerOn === id &&
+            Math.abs(e.deletedAt - entry.deletedAt) <= STICKER_TRASH_TOGETHER_MS,
+        );
+        for (const e of parked) {
+          stickers.push(
+            await storage.restoreNote(
+              e.id,
+              {
+                boardId: main.boardId,
+                x: main.x + (e.note.x - entry.note.x),
+                y: main.y + (e.note.y - entry.note.y),
+              },
+              { currentBoardId: boardId },
+            ),
+          );
+        }
+      }
+      return [main, ...stickers];
     });
-    if (!note) {
+    if (!restoredAll) {
       void get().refreshTrashCount();
       return;
     }
+    const note = restoredAll[0];
+    // spec 220: 스티커만 되살렸는데 붙었던 카드가 없거나 그 자리를 떠났으면 벽 스티커로 돌아온다.
+    if (note.kind === "sticker" && note.stickerOn !== undefined) {
+      const holder = get().cards.find((c) => c.id === note.stickerOn);
+      const center = { x: note.x + note.width / 2, y: note.y + (note.height ?? note.width) / 2 };
+      if (!holder || findStickerTarget([holder], center) === undefined) {
+        delete note.stickerOn;
+        await getDB().notes.update(note.id, { stickerOn: undefined }).catch(() => undefined);
+      }
+    }
     if (note.boardId === boardId && !get().cards.some((c) => c.id === id)) {
-      set((s) => ({ cards: [...s.cards, decodeNoteToCard(note)] }));
+      const back = restoredAll.filter((n) => n.boardId === boardId && !get().cards.some((c) => c.id === n.id));
+      set((s) => ({ cards: [...s.cards, ...back.map(decodeNoteToCard)] }));
       // n3: 복구한 메모를 문서에도 되돌린다.
       // n5: 단계 meta에 휴지통 뺌과 그때의 메모·연결선 내용을 적는다 — 되돌리면 휴지통으로 돌려보낸다.
+      // spec 220: 붙은 스티커도 같은 단계다 — 되돌리면 함께 휴지통으로 간다.
       withActiveDoc(boardId, (doc) => {
-        const { item } = captureUndoStep(() => putNoteDoc(doc, note));
-        const connections = docConnectionsTouching(doc, new Set([id]));
-        if (item) addTrashStep(item, [{ action: "take", note, connections }]);
+        const { item } = captureUndoStep(() =>
+          transactLocal(doc, () => {
+            for (const n of back) putNoteDoc(doc, n);
+          }),
+        );
+        if (item) {
+          addTrashStep(
+            item,
+            back.map((n) => ({ action: "take" as const, note: n, connections: docConnectionsTouching(doc, new Set([n.id])) })),
+          );
+        }
       });
       // n23 재심사 2R-2: 복구도 문서 쓰기 — 스냅샷을 맞춘다.
-      setSharedSnapshot(note.id, toSharedNote(note));
+      for (const n of back) setSharedSnapshot(n.id, toSharedNote(n));
     }
     // AC-7: 복원으로 양 끝이 다시 살아난 선(trashConnections → connections)을 화면에 반영.
     set({ connections: await loadBoardConnections(get().cards.map((c) => c.id)) });
@@ -5086,10 +5361,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const origin = currentWriteOrigin();
     const cards = get().cards;
     const byId = new Map(cards.map((c) => [c.id, c] as const));
-    const picked = new Set(cardIds.filter((id) => byId.has(id)));
+    let picked = new Set(cardIds.filter((id) => byId.has(id)));
     for (const c of cards) {
       if (c.frameId && picked.has(c.frameId)) picked.add(c.id);
     }
+    // spec 220: 붙은 스티커는 카드와 함께 간다.
+    picked = withAttachedStickers(cards, picked);
     if (picked.size === 0) return false;
     const ids = [...picked];
 
@@ -5153,6 +5430,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       y: n.y + dy,
       // 함께 간 판에만 소속이 남는다. 다른 캔버스로 나가면 판 소속은 풀린다.
       frameId: n.frameId && picked.has(n.frameId) ? n.frameId : undefined,
+      stickerOn: n.stickerOn && picked.has(n.stickerOn) ? n.stickerOn : undefined,
       updatedAt: now,
     }));
     const allConns = readConnections(fromDoc);
@@ -5540,6 +5818,8 @@ const CREATING_ACTIONS = [
   "addPhotoAt",
   "addIndexAt",
   "addIndexAtViewportCenter",
+  "addStickerAt",
+  "addStickerAtViewportCenter",
   "duplicateCards",
   "addFrameAt",
   "addCardAtViewportCenter",

@@ -5,6 +5,7 @@ import {
 } from "@/state/workspace";
 import { normalizeFrameBg, readFrameContent } from "@/state/frameContent";
 import { memoFace } from "./cards/text/face";
+import { stickerResizeFromCorner, stickerSize, type StickerCorner } from "@/state/sticker";
 
 export type ResizeDirection = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 type Dimensions = { width: number; height?: number };
@@ -25,6 +26,8 @@ export function isFreeSizeCard(card: Card): boolean {
 /** The same finite, clamp and shape rules serve pointer drags and discrete controls. */
 function dimensions(card: Card, next: Resize): Dimensions | undefined {
   if (!Number.isFinite(next.width) || (next.height !== undefined && !Number.isFinite(next.height))) return;
+  // spec 210: 스티커는 32~480, 처음 비율 그대로.
+  if (card.kind === "sticker") return stickerSize(next.width, card.width / (card.height ?? card.width));
   if (card.kind === "frame") {
     const width = clampFrameWidth(next.width);
     const bg = card.attachmentRef ? normalizeFrameBg(readFrameContent(card.content).bg) : undefined;
@@ -88,7 +91,7 @@ export function applyCardResize(id: string, next: Resize): boolean {
 export function finishCardResize(id: string): void {
   const state = useWorkspace.getState();
   if (state.cards.find((c) => c.id === id)?.kind === "frame") {
-    state.resolveMembership(state.cards.filter((c) => c.kind !== "frame").map((c) => c.id));
+    state.resolveMembership(state.cards.filter((c) => c.kind !== "frame").map((c) => c.id), []);
   }
 }
 
@@ -108,6 +111,12 @@ export function resizeCardDimensions(id: string, next: Dimensions): Dimensions |
 
 /** Opposite edges stay anchored to the drag-start geometry, including at clamp limits. */
 export function resizeFromHandle(card: Card, measuredHeight: number, dir: ResizeDirection, dx: number, dy: number): Resize {
+  if (card.kind === "sticker") {
+    // 스티커는 모서리만 잡는다(ResizeHandles). 변을 받으면 가까운 모서리로 친다.
+    const corner = (dir.length === 2 ? dir : dir === "n" || dir === "w" ? "nw" : "se") as StickerCorner;
+    return stickerResizeFromCorner({ x: card.x, y: card.y, width: card.width, height: card.height ?? card.width }, corner, dx, dy)
+      ?? { width: NaN };
+  }
   if (isFreeSizeCard(card)) return freeResize(card, measuredHeight, dir, dx, dy);
   const autoHeight = isAutoHeightCard(card);
   const height = card.kind === "text" && !autoHeight ? card.width : (card.height ?? measuredHeight);

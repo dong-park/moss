@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { Board, Note } from "./db/schema";
+import { getDB, type Board, type Note } from "./db/schema";
 import { useStorage } from "./storage";
 import { countBlocks, type BlockCounts } from "./blocks";
 import { plainTextRaw, searchMemoEntries } from "./memoSearch";
@@ -577,11 +577,17 @@ export const useMemoTable = create<MemoTableStore>((set, get) => ({
   },
 
   trashSelected: async () => {
-    const ids = tableTrashTargetIds(get().notes, get().selectedIds);
-    if (ids.length === 0) return;
+    const picked = tableTrashTargetIds(get().notes, get().selectedIds);
+    if (picked.length === 0) return;
     set({ selectedIds: new Set() });
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
+    // spec 220: 카드에 붙은 스티커도 함께 휴지통에 간다(캔버스 지우기와 같다). 토스트 수는 고른 카드만 센다.
+    const pickedSet = new Set(picked);
+    const stickers = await getDB()
+      .notes.filter((n) => n.kind === "sticker" && n.stickerOn !== undefined && pickedSet.has(n.stickerOn))
+      .primaryKeys();
+    const ids = [...picked, ...stickers.filter((id) => !pickedSet.has(id))];
     // 캔버스 removeSelected와 동일하게 대기 중인 디바운스 영속을 먼저 버린다(P2-1).
     // 안 그러면 타이핑 중이던 제목이 커밋돼 지운 메모를 되살릴 수 있다.
     for (const id of ids) cancelPersist(id);
@@ -603,7 +609,7 @@ export const useMemoTable = create<MemoTableStore>((set, get) => ({
     // 연결선도 양 끝이 살아 있으면 함께 되돌아온다(AC-7).
     useToasts.getState().push({
       tone: "calm",
-      title: t("workspace.table.trashToast.message", { count: ids.length }),
+      title: t("workspace.table.trashToast.message", { count: picked.length }),
       action: {
         label: t("workspace.table.trashToast.undo"),
         onClick: async () => {

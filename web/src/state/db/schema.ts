@@ -35,7 +35,10 @@ export type NoteKind =
   | "textbox"
   // FEAT-photo-card: 메모 종이 없이 사진 자체가 카드. attachmentRef=OPFS 참조,
   // mediaType=MIME, content=캡션 평문(빈 값이면 그냥 사진, 있으면 폴라로이드).
-  | "photo";
+  | "photo"
+  // spec 210: 벽에 붙이는 스티커. content=이모지 문자 그대로(옛 앱도 글자로 보인다) 또는 `moss:<이름>`.
+  // width/height는 32~480px, 비율 고정. rotation은 아무 각도나.
+  | "sticker";
 
 /**
  * FEAT-text-tool: textbox 글자 크기 4단. px는 [[TEXT_SIZE_PX]]에 있다.
@@ -68,6 +71,11 @@ export interface Note {
    * frame 행 자신은 항상 undefined.
    */
   frameId?: string;
+  /**
+   * spec 220: 스티커가 붙은 카드 id(같은 boardId, 스티커·메모판이 아닌 카드). 카드를 옮기면 같은
+   * 거리만큼 따라가고, 카드를 지우면 함께 휴지통에 간다. 벽에 붙은 스티커는 undefined.
+   */
+  stickerOn?: string;
   /**
    * FEAT-memo-title: 메모 제목. 평문 한 줄, 최대 80자. normalizeTitle 통과 값만
    * 저장되고 비면 undefined다. 비인덱스 optional — Dexie stores() 변경 불필요.

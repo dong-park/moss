@@ -197,6 +197,7 @@ describe("AC-1: 독 버튼 (펜·시그널스 임시 숨김 + 휴지통)", () =>
       "사진",
       "텍스트",
       "인덱스",
+      "스티커",
       "폴더",
       "휴지통",
     ]);
@@ -658,7 +659,7 @@ describe("compact dock", () => {
     window.innerWidth = width;
     renderDock();
     expect(screen.getAllByRole("button").map(b => b.getAttribute("aria-label")))
-      .toEqual(["마카", "메모", "할 일", "사진", "더 보기", "휴지통"]);
+      .toEqual(["마카", "메모", "할 일", "사진", "스티커", "더 보기", "휴지통"]);
     expect(screen.queryByLabelText("펜")).toBeNull();
     expect(screen.queryByLabelText("시그널스")).toBeNull();
   });

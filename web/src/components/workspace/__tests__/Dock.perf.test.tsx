@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
-    const order = ["메모판", "메모", "할 일", "링크", "사진", "텍스트", "인덱스", "폴더", "휴지통"];
+    const order = ["메모판", "메모", "할 일", "링크", "사진", "텍스트", "인덱스", "스티커", "폴더", "휴지통"];
     const label = this.getAttribute("aria-label") ?? "";
     // 마카도 확대·이름표를 받는 독 아이콘이다 — 실제처럼 독 왼쪽 밖 제 자리에 둔다(Dock.test RECTS와 같다).
     if (label === "마카") {
