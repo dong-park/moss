@@ -67,9 +67,13 @@
 .dock[data-compact="true"] > button[data-dock-id] {
   height: 48px !important;
 }
+/* 아이콘은 확대용으로 72px 절대 위치·축소 transform 을 쓴다. 폰에는 확대가 없어 이름표 위 제자리에 둔다. */
 .dock[data-compact="true"] > button[data-dock-id] > span:first-child {
+  position: static !important;
   width: 28px !important;
   height: 28px !important;
+  margin: 0 !important;
+  transform: none !important;
   flex-shrink: 0;
 }
 .dock[data-compact="true"] [data-dock-label="true"] {

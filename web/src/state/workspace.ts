@@ -3030,6 +3030,9 @@ async function loadBoardConnections(cardIds: string[]): Promise<Connection[]> {
   );
 }
 
+/** 판 이름표 높이(화면 px) — cards/frame/Content.tsx 의 글자 20 + 아래 여백 4. */
+const FRAME_LABEL_SCREEN_HEIGHT = 24;
+
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   cards: [],
   selectedIds: [],
@@ -5730,12 +5733,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   fitAllCards: ({ width, height, insets = canvasControlInsets(width, height), contentOnly = false }) => {
     if (get().desktopMode) return;
-    const w = width - insets.left - insets.right;
-    const h = height - insets.top - insets.bottom;
-    if (w <= 0 || h <= 0) return;
     const allCards = get().cards;
     const content = contentOnly ? allCards.filter(c => c.kind !== "frame") : allCards;
     const cards = content.length ? content : allCards;
+    // 판 이름표는 판 윗변 바깥에 화면 기준 24px(글자 20 + 여백 4)로 그린다 — 줌과 상관없이 그만큼 더 비운다.
+    const labelTop = !get().simpleMode && cards.some(c => c.kind === "frame") ? FRAME_LABEL_SCREEN_HEIGHT : 0;
+    const top = insets.top + labelTop;
+    const w = width - insets.left - insets.right;
+    const h = height - top - insets.bottom;
+    if (w <= 0 || h <= 0) return;
     if (!cards.length) { set({ canvasHasFitted: true, viewport: { x: 0, y: 0, scale: 1 } }); return; }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const c of cards) {
@@ -5748,7 +5754,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ canvasHasFitted: true, viewport: {
       scale,
       x: insets.left + w / 2 - (minX + maxX) / 2 * scale,
-      y: insets.top + h / 2 - (minY + maxY) / 2 * scale,
+      y: top + h / 2 - (minY + maxY) / 2 * scale,
     } });
   },
 

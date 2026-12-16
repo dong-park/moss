@@ -96,7 +96,7 @@ it("overview reserves measured safe-area controls relative to the canvas", () =>
   try {
     fireEvent.click(btn("전체 보기"));
     expect(fit).toHaveBeenCalledWith({ width: 390, height: 700,
-      insets: { top: 64, left: 24, right: 24, bottom: 197 } });
+      insets: { top: 116, left: 24, right: 24, bottom: 197 } });
   } finally {
     fit.mockRestore();
     root.remove();

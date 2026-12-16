@@ -171,7 +171,8 @@ it("overview button uses measured canvas bounds, includes a frame-only canvas an
   expect(v.scale).toBe(1);
   expect(3000 + v.x).toBeCloseTo(75);
   // Two mobile control rows reserve 148px rather than the old 96px.
-  expect(4000 + v.y).toBeCloseTo(228);
+  // 위는 탭 줄 아래 116px 에 판 이름표 24px 를 더 비운다 — (140 + 700 - 148) / 2 - 80.
+  expect(4000 + v.y).toBeCloseTo(266);
   useWorkspace.setState({ cards: [] });
   fireEvent.click(root.querySelector('[aria-label="전체 보기"]')!);
   expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale: 1 });
