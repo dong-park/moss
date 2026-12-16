@@ -242,6 +242,18 @@ html[data-desktop="1"] [data-canvas-root="true"] {
   to { opacity: 1; transform: scale(1); }
 }
 
+/* 천으로 지운 획이 흐려지며 사라진다. 지운 획을 잠깐 겹쳐 그리고 이 애니메이션이 끝나면 걷는다. */
+@keyframes moss-erase-wipe {
+  0% { opacity: 0.9; filter: blur(0); }
+  100% { opacity: 0; filter: blur(3px); }
+}
+.moss-erase-ghost {
+  animation: moss-erase-wipe 380ms ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .moss-erase-ghost { animation-duration: 1ms; }
+}
+
 /* KS-5 D5: 검색으로 날아온 포스트잇 반짝임 — 두 번 깜빡이고 1.2초 뒤 store가 걷는다.
  * 색은 기존 검색 강조(rgba(79,124,243))를 쓴다. 줄인 모션이면 깜빡이지 않고 테두리만 보인다. */
 @keyframes moss-card-flash {

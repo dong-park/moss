@@ -270,9 +270,10 @@ describe("AC-1: 독 버튼 (펜·시그널스 임시 숨김 + 휴지통)", () =>
 });
 
 describe("AC-2: 독 확대", () => {
-  /** motion 스프링은 rAF로 DOM style을 쓴다 — 크기가 목표에 수렴할 때까지 기다린다. */
-  const widthOf = (btn: HTMLElement) =>
-    parseFloat((btn.querySelector("span") as HTMLElement).style.width);
+  /** motion 스프링은 rAF로 DOM style을 쓴다 — 크기가 목표에 수렴할 때까지 기다린다.
+   * 보이는 아이콘 크기는 버튼 칸의 크기다. 안쪽 아이콘은 72px로 그려 배율로 줄인다. */
+  const widthOf = (btn: HTMLElement) => parseFloat(btn.style.width);
+  const iconOf = (btn: HTMLElement) => btn.querySelector("span") as HTMLElement;
 
   it("magnifiedSize: 거리 0이면 72px, 멀수록 작아지고 90px 이상이면 40px", () => {
     expect(magnifiedSize(0)).toBe(72);
@@ -301,6 +302,11 @@ describe("AC-2: 독 확대", () => {
     expect(neighborWidth).toBeLessThan(72);
     // 가운데가 가장 크다.
     expect(widthOf(memoBtn)).toBeGreaterThan(neighborWidth);
+    // 아이콘 그림 자체는 크기를 바꾸지 않는다 — 72px 그대로 두고 transform 배율만 바꾼다.
+    expect(iconOf(memoBtn).style.width).toBe("72px");
+    expect(iconOf(neighborBtn).style.width).toBe("72px");
+    await waitFor(() => expect(iconOf(memoBtn).style.transform).toMatch(/scale\((1|0\.99\d*)\)/));
+    expect(iconOf(neighborBtn).style.transform).toMatch(/scale\(0\.\d+\)/);
   });
 
   it("마카 트레이도 다른 버튼처럼 커서 밑에서 72px로 커지고 이름표가 뜬다", async () => {
@@ -592,18 +598,42 @@ describe("AC-3: 독에서 끌어 만들기", () => {
 });
 
 describe("마카는 독 버튼 하나", () => {
-  it("독 안에 마카 버튼만 있고, 색과 천은 메뉴를 열어야 보인다", () => {
+  function coarsePointer() {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes("coarse"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+  }
+
+  it("마우스로 마카를 누르면 메뉴 없이 마지막 색 마카를 들고, 다시 누르면 내려놓는다", () => {
+    useWorkspace.setState({ heldTool: null, lastMarkerColor: "green" });
+    renderDock();
+    fireEvent.click(screen.getByLabelText("마카"));
+    expect(screen.queryByLabelText("빨강")).toBeNull();
+    expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "green" });
+    fireEvent.click(screen.getByLabelText("마카"));
+    expect(useWorkspace.getState().heldTool).toBeNull();
+  });
+
+  it("터치에서는 독 안에 마카 버튼만 있고, 색과 천은 메뉴를 열어야 보인다", () => {
+    coarsePointer();
     renderDock();
     const dock = screen.getByRole("toolbar", { name: "독" });
     expect(dock.contains(screen.getByLabelText("마카"))).toBe(true);
     expect(screen.queryByLabelText("펜")).toBeNull();
-    expect(screen.queryByLabelText("천 지우개")).toBeNull();
+    expect(screen.queryByLabelText("지우개")).toBeNull();
     fireEvent.click(screen.getByLabelText("마카"));
     expect(screen.getByLabelText("빨강")).toBeTruthy();
-    expect(screen.getByLabelText("천 지우개")).toBeTruthy();
+    expect(screen.getByLabelText("지우개")).toBeTruthy();
   });
 
-  it("메뉴에서 색을 고르면 실제 스토어의 heldTool이 바뀐다", () => {
+  it("터치 메뉴에서 색을 고르면 실제 스토어의 heldTool이 바뀐다", () => {
+    coarsePointer();
     renderDock();
     fireEvent.click(screen.getByLabelText("마카"));
     fireEvent.click(screen.getByLabelText("빨강"));

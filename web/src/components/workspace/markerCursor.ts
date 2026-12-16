@@ -3,7 +3,7 @@ import type { HeldTool } from "@/state/marker/heldTool";
 
 /**
  * wall-marker n2: 벽 위 포인터 — 든 마카의 끝 모양(그 색)이거나 천 모양.
- * SVG data URL이다. hotspot은 마카 끝(좌하단)·천 한가운데.
+ * SVG data URL이다. hotspot은 마카 끝(좌하단)·천 한가운데. 천은 지우는 폭(지름 24px)만 한 빈 원이다.
  */
 
 function svgCursor(svg: string, hotX: number, hotY: number, fallback: string): string {
@@ -23,7 +23,8 @@ export function markerCursor(color: keyof typeof MARKER_COLOR_VALUE): string {
 export function clothCursor(): string {
   const svg =
     `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'>` +
-    `<rect x='4' y='8' width='20' height='13' rx='4' fill='#f4f1e8' stroke='%23555' stroke-width='1.4'/>` +
+    `<circle cx='14' cy='14' r='11.5' fill='rgba(255,255,255,0.55)' stroke='white' stroke-width='3'/>` +
+    `<circle cx='14' cy='14' r='11.5' fill='none' stroke='#111' stroke-width='1.5'/>` +
     `</svg>`;
   return svgCursor(svg, 14, 14, "cell");
 }

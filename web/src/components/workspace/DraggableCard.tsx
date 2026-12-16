@@ -32,7 +32,6 @@ import {
   memoLiftedTransform,
   type MemoColor,
 } from "./memoVariety"; // FEAT-memo-variety
-import { AIOptOutBadge } from "@/components/privacy/AIOptOutBadge";
 import { ExpandIcon } from "@/components/icons";
 import { useT } from "@/i18n/Provider";
 import { nextTiltAngle } from "./dragTilt";
@@ -1216,12 +1215,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         </button>
       )}
 
-      {/* Read-only badge; changing privacy lives in the named screen-space settings. */}
-      {card.aiOptOut && (
-        <span className="pointer-events-none absolute -right-1 -top-1 rounded-full bg-bg p-0.5 shadow-card">
-          <AIOptOutBadge size={12} />
-        </span>
-      )}
       {showResizeHandles && (
         <ResizeHandles card={card} measuredHeight={measuredHeight} mobile={touchControls} />
       )}

@@ -292,7 +292,7 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
     expect(cards[0].y).toBe(180);
   });
 
-  it("일반 웹 모드(simpleMode=false, desktopMode=false)에서는 빈 캔버스 우클릭을 가로채지 않는다", async () => {
+  it("일반 웹 모드(simpleMode=false, desktopMode=false)에서도 빈 캔버스 우클릭이 카드 팔레트를 연다", async () => {
     const { container } = await renderCanvas();
     const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
     stubCanvasRect(root);
@@ -305,8 +305,62 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
     });
     fireEvent(root, evt);
 
-    expect(evt.defaultPrevented).toBe(false);
+    expect(evt.defaultPrevented).toBe(true);
+    expect(screen.getByTestId("canvas-context-menu")).toBeTruthy();
+    expect(screen.getByTestId("canvas-context-menu-add-memo")).toBeTruthy();
+  });
+
+  it("카드 팔레트의 마카를 고르면 마지막 색 마카를 들고 카드는 만들지 않는다", async () => {
+    useWorkspace.setState({ lastMarkerColor: "blue" });
+    const { container } = await renderCanvas();
+    const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
+    stubCanvasRect(root);
+
+    fireEvent.contextMenu(root, { clientX: 300, clientY: 300 });
+    fireEvent.click(screen.getByTestId("canvas-context-menu-add-marker"));
+
     expect(screen.queryByTestId("canvas-context-menu")).toBeNull();
+    expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "blue" });
+    expect(useWorkspace.getState().cards).toHaveLength(0);
+  });
+
+  it("마카를 든 채 우클릭하면 색·굵기·천·마우스 팔레트가 열리고 고른 대로 바뀐다", async () => {
+    useWorkspace.setState({ heldTool: { kind: "marker", color: "black" }, markerWidth: "thin" });
+    const { container } = await renderCanvas();
+    const root = container.querySelector('[data-canvas-root="true"]') as HTMLElement;
+    stubCanvasRect(root);
+    const world = container.querySelector('[data-canvas-world="true"]') as HTMLElement;
+
+    const open = () => {
+      const evt = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 400, clientY: 300 });
+      fireEvent(world, evt);
+      expect(evt.defaultPrevented).toBe(true);
+    };
+
+    open();
+    const menu = screen.getByTestId("canvas-context-menu");
+    expect(menu.getAttribute("aria-label")).toBe("마카");
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(8);
+    expect(screen.queryByTestId("canvas-context-menu-add-memo")).toBeNull();
+    expect(screen.getByRole("menuitemradio", { name: "검정" }).getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "빨강" }));
+    expect(screen.queryByTestId("canvas-context-menu")).toBeNull();
+    expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "red" });
+
+    open();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "굵게" }));
+    expect(useWorkspace.getState().markerWidth).toBe("thick");
+    expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "red" });
+
+    open();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "지우개" }));
+    expect(useWorkspace.getState().heldTool).toEqual({ kind: "cloth" });
+
+    open();
+    fireEvent.click(screen.getByRole("menuitem", { name: "마우스" }));
+    expect(useWorkspace.getState().heldTool).toBeNull();
+    expect(useWorkspace.getState().cards).toHaveLength(0);
   });
 
   it("기존 카드([data-card-id]) 위 우클릭에서는 빈 캔버스 메뉴를 열지 않고 카드 기본 동작을 보존한다", async () => {

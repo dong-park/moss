@@ -32,6 +32,7 @@ import {
   preloadRadialPaletteIcons,
   type RadialPaletteItemId,
 } from "./CanvasContextMenu";
+import { MarkerRadialMenu } from "./MarkerRadialMenu";
 import {
   clientToWorld,
   isEmptyCanvasTarget,
@@ -143,6 +144,7 @@ export function Canvas() {
     worldX: number;
     worldY: number;
     openedAt: number;
+    kind: "cards" | "marker";
   } | null>(null);
   const contextMenuOpen = contextMenu !== null;
   const [canvasRect, setCanvasRect] = useState<{
@@ -814,10 +816,8 @@ export function Canvas() {
 
   /* ─ 데스크톱·간편모드 진입 시 원형 팔레트 SVG 아이콘을 미리 래스터화·디코딩 ─ */
   useEffect(() => {
-    if (desktopMode || simpleMode) {
-      preloadRadialPaletteIcons();
-    }
-  }, [desktopMode, simpleMode]);
+    preloadRadialPaletteIcons();
+  }, []);
 
   /* ─ 데스크톱 오버레이 자동 공존: 카드·팔레트·모달 사각형만 캡처하고 빈 바탕화면은 통과 ─ */
   const forceDesktopCaptureAll =
@@ -874,18 +874,23 @@ export function Canvas() {
         worldX: world.x,
         worldY: world.y,
         openedAt: Date.now(),
+        kind: "cards",
       });
     };
     window.addEventListener(MOSS_OPEN_PALETTE_EVENT, onOpenPalette);
     return () => window.removeEventListener(MOSS_OPEN_PALETTE_EVENT, onOpenPalette);
   }, []);
 
-  /* ─ 데스크톱 오버레이·간편모드 빈 캔버스 우클릭 → 새 메모 추가 컨텍스트 메뉴 ─
+  /* ─ 빈 캔버스 우클릭 → 새 카드 원형 팔레트 ─
    * 기존 카드([data-card-id])나 편집 중인 에디터 위 우클릭은 가로채지 않는다. */
   const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!(desktopMode || simpleMode)) return;
-    if (toolHeld || spaceDown) return;
-    if (!isEmptyCanvasTarget(e.target, e.currentTarget)) return;
+    if (spaceDown) return;
+    // 마카·천을 든 동안은 벽 어디서나 색·굵기 원형 팔레트를 연다.
+    const onWall =
+      e.target instanceof Element && e.target.closest("[data-canvas-world]") !== null;
+    if (toolHeld ? !(onWall || e.target === e.currentTarget) : !isEmptyCanvasTarget(e.target, e.currentTarget)) {
+      return;
+    }
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     e.preventDefault();
@@ -901,10 +906,12 @@ export function Canvas() {
       worldX: world.x,
       worldY: world.y,
       openedAt: Date.now(),
+      kind: toolHeld ? "marker" : "cards",
     });
   };
 
-  const handleContextSelect = (itemId: RadialPaletteItemId) => {
+  const handleContextSelect = (id: string) => {
+    const itemId = id as RadialPaletteItemId;
     if (!contextMenu) return;
     const { worldX, worldY } = contextMenu;
     setContextMenu(null);
@@ -941,6 +948,11 @@ export function Canvas() {
       case "frame":
         addFrameAt(worldX, worldY);
         break;
+      case "marker": {
+        const ws = useWorkspace.getState();
+        ws.holdMarker(ws.lastMarkerColor);
+        break;
+      }
     }
   };
 
@@ -1071,7 +1083,15 @@ export function Canvas() {
 
       {/* spec/simple-mode AC-1: 간편모드에서는 줌바를 그리지 않는다(휠·터치 줌은 그대로). */}
       {!simpleMode && <ZoomBar />}
-      {contextMenu && (desktopMode || simpleMode) && (
+      {contextMenu?.kind === "marker" && (
+        <MarkerRadialMenu
+          key={`${contextMenu.screenX}:${contextMenu.screenY}:${contextMenu.openedAt}`}
+          x={contextMenu.screenX}
+          y={contextMenu.screenY}
+          onClose={closeContextMenu}
+        />
+      )}
+      {contextMenu?.kind === "cards" && (
         <CanvasContextMenu
           key={`${contextMenu.screenX}:${contextMenu.screenY}:${contextMenu.openedAt}`}
           x={contextMenu.screenX}

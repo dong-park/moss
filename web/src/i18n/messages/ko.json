@@ -412,7 +412,8 @@
     },
     "marker": {
       "tray": "마카 트레이",
-      "cloth": "천 지우개",
+      "cloth": "지우개",
+      "release": "마우스",
       "item": {
         "black": "검정 마카",
         "blue": "파랑 마카",
@@ -523,7 +524,6 @@
       "toggleLabel": "전역 AI 옵트아웃"
     },
     "card": {
-      "badge": "이 메모는 AI를 거치지 않아요",
       "toggleEnable": "이 메모는 AI를 거치지 않게 하기",
       "toggleDisable": "AI 분석 허용으로 바꾸기"
     }

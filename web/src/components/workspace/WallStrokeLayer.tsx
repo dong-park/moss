@@ -292,6 +292,9 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
 
   /** 끌어 옮기는 중의 미리보기 이동(보드 단위). null이면 옮기는 중이 아니다. */
   const [moveDelta, setMoveDelta] = useState<Point | null>(null);
+  /** 방금 천으로 지운 획 — 흐려지는 효과가 끝날 때까지만 겹쳐 그린다. */
+  const [erasedGhosts, setErasedGhosts] = useState<{ key: number; strokes: WallStroke[] }[]>([]);
+  const ghostKeyRef = useRef(0);
   const moveRef = useRef<MoveSession | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -348,6 +351,10 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
     );
     if (before.length > 0 || after.length > 0) {
       ws.recordMarkerEdit({ kind: "wall", before, after });
+    }
+    if (before.length > 0) {
+      ghostKeyRef.current += 1;
+      setErasedGhosts((g) => [...g, { key: ghostKeyRef.current, strokes: before }]);
     }
   };
 
@@ -553,6 +560,8 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
 
   // 그리는 중 획만 미리 보인다 — 천의 draft는 문지른 경로일 뿐 획이 아니다.
   const draftPoints = !cloth && drawing.draft.length >= 1 ? drawing.draft : null;
+  // 천이 지나간 자리는 옅은 자국으로 보인다 — 손을 떼면 그 안의 획이 지워진다.
+  const wipePoints = cloth && drawing.draft.length >= 1 ? drawing.draft : null;
 
   return (
     <svg
@@ -565,7 +574,38 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
       // 메모판(z auto)보다 위, 연결선(z 5)·카드(z 10)보다 아래.
       style={{ overflow: "visible", zIndex: 1, pointerEvents: "none" }}
     >
+      {erasedGhosts.map((ghost) => (
+        <g
+          key={ghost.key}
+          data-wall-erase-ghost="true"
+          className="moss-erase-ghost"
+          onAnimationEnd={() => setErasedGhosts((g) => g.filter((x) => x.key !== ghost.key))}
+        >
+          {ghost.strokes.map((s) => (
+            <polyline
+              key={s.id}
+              points={pointsAttr(s)}
+              fill="none"
+              stroke={markerColorValue(s.color)}
+              strokeWidth={markerWidthUnits(s.width)}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+        </g>
+      ))}
       <WallStrokeList strokes={ordered} selectedSet={selectedSet} delta={moveDelta} />
+      {wipePoints && (
+        <polyline
+          data-wall-wipe="true"
+          points={wipePoints.map((p) => `${p.x},${p.y}`).join(" ")}
+          fill="none"
+          stroke="rgba(120, 120, 120, 0.16)"
+          strokeWidth={(WALL_CLOTH_RADIUS_PX * 2) / scale}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
       {selectionBounds && (
         <rect
           data-wall-selection="true"

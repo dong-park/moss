@@ -581,6 +581,11 @@ export function Dock({
 }
 
 /** 독 버튼 하나의 확대 크기. 커서·중심 MotionValue에서 파생하고 스프링으로 따라간다. 둘 다 React 렌더 밖에서 돈다. */
+/** 버튼 크기 → 72px로 그린 아이콘의 배율. */
+function useIconScale(size: MotionValue<number>): MotionValue<number> {
+  return useTransform(size, (s) => s / layout.dock.iconHover);
+}
+
 function useMagnifiedSize(
   id: MagnifyId,
   mouseX: MotionValue<number>,
@@ -665,6 +670,7 @@ function DockButton({
   const draggedRef = useRef(false);
   const [focused, setFocused] = useState(false);
   const size = useMagnifiedSize(item.toolId, mouseX, centers, registerSize, reducedMotion);
+  const iconScale = useIconScale(size);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!onDragStart || e.button !== 0) return;
@@ -759,11 +765,17 @@ function DockButton({
         transition: "transform 120ms ease-out",
       }}
     >
+      {/* 아이콘은 확대 최대 크기로 한 번만 그리고 transform으로 줄인다. 크기를 매 프레임 바꾸면
+          필터 든 SVG와 그림자를 매번 다시 그려 프레임을 놓친다(독 확대 덜컥임). */}
       <motion.span
-        className="relative flex items-center justify-center"
+        className="pointer-events-none absolute left-1/2 top-1/2 flex items-center justify-center"
         style={{
-          width: size,
-          height: size,
+          width: layout.dock.iconHover,
+          height: layout.dock.iconHover,
+          marginLeft: -layout.dock.iconHover / 2,
+          marginTop: -layout.dock.iconHover / 2,
+          scale: iconScale,
+          willChange: "transform",
           filter: pressed
             ? "drop-shadow(0 4px 8px rgba(0,0,0,0.18))"
             : "drop-shadow(0 1px 1px rgba(0,0,0,0.14)) drop-shadow(0 3px 5px rgba(0,0,0,0.1))",
