@@ -115,6 +115,9 @@ function playSnap(el: HTMLElement, baseDeg: number) {
  * P1: 카드 하나가 바뀌지 않았으면 다시 그리지 않는다. 드래그·가상화 중
  * 부모(Canvas)가 리렌더돼도 `card` 참조가 같으면 건너뛴다.
  */
+/** 이 배율보다 줄여 보면 폰에서 펼치기 단추를 숨긴다. */
+const EXPAND_BUTTON_MIN_SCALE = 0.75;
+
 export const DraggableCard = memo(function DraggableCard({ card }: { card: Card }) {
   const t = useT();
   const moveCard = useWorkspace((s) => s.moveCard);
@@ -152,6 +155,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
    * 100+ 카드에서 lag spike의 근본 원인.
    */
   const selected = useWorkspace((s) => s.selectedIds.includes(card.id));
+  // 손가락 화면의 펼치기 단추는 판과 함께 커지고 줄어든다 — 줄여 볼 때는 숨긴다.
+  const zoomedIn = useWorkspace((s) => s.viewport.scale >= EXPAND_BUTTON_MIN_SCALE);
   const touchControls = useTouchControls();
   const mobileOperation = useMobileCanvas((s) => s.operation);
   const editing = useWorkspace((s) => s.editingId === card.id);
@@ -1232,6 +1237,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
           aria-label={t("workspace.memoEditor.expand")}
           data-card-expand
           data-selected={selected}
+          data-zoomed-in={zoomedIn}
           className={`${controlStyles.cardExpand} absolute right-1 top-1 z-[31] flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-bg text-text-soft opacity-0 shadow-card transition-opacity hover:text-text focus-visible:opacity-100 group-hover:opacity-100`}
         >
           <ExpandIcon size={13} />
