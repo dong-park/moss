@@ -24,6 +24,7 @@ import {
 // import { useToasts } from "@/state/notifications"; // 무소속 토스트 숨김(2026-09-22)
 import { useT } from "@/i18n/Provider";
 import { layout } from "@/design/tokens";
+import { glassDock } from "@/design/canvasControls";
 import { PANEL_WIDTH as SIGNALS_PANEL_WIDTH } from "@/components/signals/SignalsPanel";
 import { PHOTO_DEFAULT_WIDTH } from "@/state/workspace";
 import { INDEX_WIDTH } from "@/state/indexContent";
@@ -464,12 +465,13 @@ export function Dock({
       aria-label={fanOpen ? t("workspace.dock.close") : t("workspace.dock.open")}
       aria-expanded={fanOpen}
       onClick={() => setFanOpen((v) => !v)}
-      className="fixed left-1/2 z-[var(--z-panel)] flex -translate-x-1/2 cursor-pointer items-center justify-center rounded-full bg-[#111111] text-[28px] leading-none text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-blue"
+      // 데스크톱 독을 한 칸으로 접은 모양 — 같은 유리·둥글기.
+      className="fixed left-1/2 z-[var(--z-panel)] flex -translate-x-1/2 cursor-pointer items-center justify-center rounded-[22px] text-[30px] font-light leading-none text-[#111111] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-blue"
       style={{
         bottom: `calc(${layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`,
         width: layout.dock.height,
         height: layout.dock.height,
-        boxShadow: "0 6px 20px rgba(0,0,0,0.18)",
+        ...glassDock,
       }}
     >
       <span aria-hidden className="transition-transform duration-150" style={{ transform: fanOpen ? "rotate(45deg)" : undefined }}>+</span>
@@ -515,11 +517,7 @@ export function Dock({
         bottom: `calc(${compact ? layout.dock.bottomMargin + layout.dock.height + 12 : layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`,
         height: layout.dock.height,
         // macOS 독 오마주 — 반투명 유리.
-        background: "linear-gradient(rgba(255,255,255,0.86), rgba(255,255,255,0.7))",
-        backdropFilter: "blur(24px) saturate(180%)",
-        WebkitBackdropFilter: "blur(24px) saturate(180%)",
-        boxShadow:
-          "inset 0 0 0 0.5px rgba(255,255,255,0.8), inset 0 1px 0 rgba(255,255,255,0.9), 0 0 0 0.5px rgba(0,0,0,0.12), 0 12px 36px rgba(20,30,60,0.16)",
+        ...glassDock,
         x: shiftX,
       }}
     >

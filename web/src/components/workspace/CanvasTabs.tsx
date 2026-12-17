@@ -10,6 +10,7 @@ import { useExportStore } from "@/state/exportStore";
 import type { Board } from "@/state/db/schema";
 import { BoardPicker } from "./BoardPicker";
 import { CanvasGlyph } from "@/components/finder/glyphs";
+import { glassBar } from "@/design/canvasControls";
 import { isCommitEnter, useImeSafeBlur } from "./ime";
 
 /**
@@ -123,13 +124,8 @@ export function CanvasTabs({
     <div
       data-canvas-tabs-panel="true"
       className="flex h-10 min-w-0 items-center gap-0.5 rounded-[14px] px-1"
-      style={{
-        // 아래 독과 같은 반투명 유리.
-        background: "linear-gradient(rgba(255,255,255,0.86), rgba(255,255,255,0.7))",
-        backdropFilter: "blur(24px) saturate(180%)",
-        WebkitBackdropFilter: "blur(24px) saturate(180%)",
-        boxShadow: "inset 0 0 0 0.5px rgba(255,255,255,0.8), inset 0 1px 0 rgba(255,255,255,0.9), 0 0 0 0.5px rgba(0,0,0,0.12), 0 8px 24px rgba(20,30,60,0.12)",
-      }}
+      // 아래 독과 같은 반투명 유리.
+      style={glassBar}
     >
       <div
         role="tablist"
