@@ -160,6 +160,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const touchControls = useTouchControls();
   const mobileOperation = useMobileCanvas((s) => s.operation);
   const editing = useWorkspace((s) => s.editingId === card.id);
+  // 고르지 않은 판의 바탕은 끌어도 고르기 상자가 되므로 손 모양을 보이지 않는다(onPointerDown과 같은 조건).
+  const simpleMode = useWorkspace((s) => s.simpleMode);
+  const frameBodyMarquee = card.kind === "frame" && !touchControls && !simpleMode && !selected;
   /**
    * 리사이즈 핸들 노출 조건 — 자기 카드가 유일하게 선택된 경우.
    * `selectedIds.length`만 구독하면 다른 카드 선택/해제 때마다 200+ 카드가 리렌더되어
@@ -1100,7 +1103,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
             ""
           : editing
             ? "cursor-text"
-            : "cursor-grab active:cursor-grabbing",
+            : frameBodyMarquee
+              ? "cursor-default [&_[data-frame-label]]:cursor-grab [&_[data-frame-label]]:active:cursor-grabbing"
+              : "cursor-grab active:cursor-grabbing",
       ].join(" ")}
       style={{
         left: card.x,
