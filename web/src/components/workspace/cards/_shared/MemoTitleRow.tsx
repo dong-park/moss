@@ -14,7 +14,7 @@
  * 만들 수 있게 한다 — placeholder는 편집 가능할 때만 보인다(AC-1·AC-3).
  * ───────────────────────────────────────────────────────────── */
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import styles from "./memoMobile.module.css";
 import { fitTitlePx, TITLE_LINE_HEIGHT } from "./memoTitleFit";
 import { t } from "@/i18n";
@@ -124,6 +124,11 @@ export function MemoTitleRow({
   const front = variant === "front";
   const frontRef = useRef<HTMLElement>(null);
   const fitPx = useFrontTitleFit(frontRef, title, frontLines, front);
+  useImperativeHandle(
+    inputRef,
+    () => (frontRef.current instanceof HTMLInputElement ? frontRef.current : null) as HTMLInputElement,
+    [editable],
+  );
   // 앞면 제목은 카드 폭(cqw)에 맞춰 커지되 글이 메모 안에 다 들어가게 줄인다.
   // 멀리 줌에서는 화면 기준 하한(--memo-title-floor × 역배율)보다 작아지지 않는다.
   // 손글씨는 같은 크기의 고딕보다 작아 보여 폭 비율을 크게 잡는다.
@@ -182,11 +187,7 @@ export function MemoTitleRow({
 
   return (
     <input
-      ref={(el) => {
-        frontRef.current = el;
-        if (typeof inputRef === "function") inputRef(el);
-        else if (inputRef) (inputRef as React.MutableRefObject<HTMLInputElement | null>).current = el;
-      }}
+      ref={frontRef as React.Ref<HTMLInputElement>}
       autoFocus={autoFocus}
       type="text"
       data-memo-title-input
