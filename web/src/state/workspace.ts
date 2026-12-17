@@ -1010,6 +1010,8 @@ interface WorkspaceState {
   replaceWallStrokes: (removeIds: string[], add: NewWallStroke[]) => WallStroke[];
   /** wall-marker n1: 고른 벽 획을 평행 이동한다(보드 단위). 그 사이 지워진 획은 되살리지 않는다. */
   moveWallStrokes: (ids: string[], dx: number, dy: number) => void;
+  /** 고른 벽 획을 기준점(ox, oy)에서 가로 sx·세로 sy 배로 늘인다. 굵기는 그대로다. */
+  scaleWallStrokes: (ids: string[], sx: number, sy: number, ox: number, oy: number) => void;
   /** wall-marker n6: 벽 획 묶음을 바꾼다. 빈 배열이면 푼다. 중복·없는 id는 거른다. */
   selectWallStrokes: (ids: string[]) => void;
 
@@ -4943,6 +4945,25 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     commitWallStrokes(set, get, { update: moved });
   },
 
+  scaleWallStrokes: (ids, sx, sy, ox, oy) => {
+    if ((sx === 1 && sy === 1) || ids.length === 0) return;
+    const pick = new Set(ids);
+    const now = Date.now();
+    const scaled = get()
+      .wallStrokes.filter((x) => pick.has(x.id))
+      .map((x) => ({
+        ...x,
+        points: x.points.map((p) => ({
+          x: clampBoardCoord(Math.round((ox + (p.x - ox) * sx) * 10) / 10),
+          y: clampBoardCoord(Math.round((oy + (p.y - oy) * sy) * 10) / 10),
+        })),
+        updatedAt: now,
+      }))
+      .map((x) => withStrokeFrame(x, framesIn(get().cards)));
+    if (scaled.length === 0) return;
+    commitWallStrokes(set, get, { update: scaled });
+  },
+
   selectWallStrokes: (ids) => {
     // 마카·천을 들었거나 T 배치 중이면 고를 수 없다 — 그때의 호출은 묶음을 비운다(enterMode).
     const present = new Set(get().wallStrokes.map((x) => x.id));
@@ -5863,6 +5884,7 @@ const RECORDED_ACTIONS = [
   "removeSelected",
   "restoreFromTrash",
   "moveWallStrokes",
+  "scaleWallStrokes",
   "deleteSelectedWallStrokes",
   "commitStrokeMoves",
 ] as const satisfies readonly (keyof WorkspaceState)[];

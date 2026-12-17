@@ -23,6 +23,14 @@ import {
   type NewDrawingStroke,
 } from "./cards/_shared/useDrawing";
 import { strokeBounds, unionBounds, type BoardRect } from "./wallStrokeHit";
+import {
+  pointBounds,
+  RESIZE_HANDLES,
+  resizeScale,
+  scalePoint,
+  type ResizeHandle,
+  type StrokeScale,
+} from "./wallStrokeResize";
 
 
 /* ─────────────────────────────────────────────────────────────
@@ -42,6 +50,8 @@ import { strokeBounds, unionBounds, type BoardRect } from "./wallStrokeHit";
  *    상자로 묶여 보인다. 상자 안을 잡고 끌면 미리보기로 따라 움직이고, 놓는 순간 한 번만 저장한다
  *    (`moveWallStrokes`). 끄는 도중 Esc면 미리보기를 버리고 묶음은 그대로 둔다(T19).
  *    고르기 판정은 `Canvas`의 고르기 상자 몫이다(`wallStrokeHit.ts`).
+ *  - 늘이기: 획만 고른 묶음은 상자 둘레 손잡이 8개로 가로·세로를 늘인다. 끄는 동안 미리 보이고,
+ *    놓는 순간 한 번만 저장한다(`scaleWallStrokes`). 굵기는 그대로고 Shift면 모서리가 비율을 지킨다.
  * ───────────────────────────────────────────────────────────── */
 
 /** 천이 닿는 반경 — 화면 px. 포인터 모양(천)과 같은 크기로 닦이도록 화면 기준이고, 보드 단위로는 줌으로 나눈다. */
@@ -66,6 +76,31 @@ export const WALL_MOVE_THRESHOLD_PX = 3;
 
 /** 묶음 테두리 상자가 획에서 바깥으로 벌어지는 여유(보드 단위). */
 const SELECTION_PAD = 6;
+
+/** 늘이기 손잡이 한 변의 길이 — 화면 px. 줌과 상관없이 같은 크기로 보인다. */
+const HANDLE_PX = 8;
+
+const HANDLE_CURSOR: Record<ResizeHandle, string> = {
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+  nw: "nwse-resize",
+  se: "nwse-resize",
+};
+
+interface ResizeSession {
+  pointerId: number;
+  handle: ResizeHandle;
+  startX: number;
+  startY: number;
+  ids: string[];
+  /** 점만으로 잰 시작 경계 — 배율의 기준이다. */
+  bounds: BoardRect;
+  active: boolean;
+}
 
 interface MoveSession {
   pointerId: number;
@@ -122,17 +157,26 @@ function cachedBounds(stroke: WallStroke): BoardRect | null {
 const WallStrokePath = memo(function WallStrokePath({
   stroke,
   selected,
+  scale,
 }: {
   stroke: WallStroke;
   /** 고른 묶음에 든 획. */
   selected: boolean;
+  /** 늘이는 중 미리보기 배율 — 굵기는 그대로 두고 점만 옮긴다. */
+  scale?: StrokeScale | null;
 }) {
+  const points = scale
+    ? stroke.points.map((p) => {
+        const q = scalePoint(p, scale);
+        return `${q.x},${q.y}`;
+      }).join(" ")
+    : pointsAttr(stroke);
   return (
     <polyline
       data-wall-stroke={stroke.id}
       data-color={stroke.color}
       data-selected={selected ? "true" : undefined}
-      points={pointsAttr(stroke)}
+      points={points}
       fill="none"
       stroke={markerColorValue(stroke.color)}
       strokeWidth={markerWidthUnits(stroke.width)}
@@ -161,10 +205,12 @@ const SelectedRun = memo(function SelectedRun({
   strokes,
   dx,
   dy,
+  scale,
 }: {
   strokes: readonly WallStroke[];
   dx: number;
   dy: number;
+  scale: StrokeScale | null;
 }) {
   return (
     <g
@@ -172,7 +218,7 @@ const SelectedRun = memo(function SelectedRun({
       transform={dx !== 0 || dy !== 0 ? `translate(${dx} ${dy})` : undefined}
     >
       {strokes.map((s) => (
-        <WallStrokePath key={s.id} stroke={s} selected />
+        <WallStrokePath key={s.id} stroke={s} selected scale={scale} />
       ))}
     </g>
   );
@@ -237,12 +283,15 @@ const WallStrokeList = memo(function WallStrokeList({
   strokes,
   selectedSet,
   delta,
+  scale,
 }: {
   /** 그린 순서로 정렬된 전체 획. */
   strokes: readonly WallStroke[];
   selectedSet: ReadonlySet<string>;
   /** 옮기는 중 미리보기 이동(보드 단위). */
   delta: Point | null;
+  /** 늘이는 중 미리보기 배율. */
+  scale: StrokeScale | null;
 }) {
   const cullKey = useWorkspace((s) => cullKeySelector(s));
   const visible = useMemo(() => {
@@ -263,6 +312,7 @@ const WallStrokeList = memo(function WallStrokeList({
             strokes={run.strokes}
             dx={delta?.x ?? 0}
             dy={delta?.y ?? 0}
+            scale={scale}
           />
         ) : (
           <StaticRun key={`run-${run.strokes[0].id}`} strokes={run.strokes} />
@@ -289,6 +339,7 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
   const markerWidth = useWorkspace((s) => s.markerWidth);
   const scale = useWorkspace((s) => s.viewport.scale);
   const selectedIds = useWorkspace((s) => s.selectedWallStrokeIds);
+  const cardsSelected = useWorkspace((s) => s.selectedIds.length > 0);
 
   /** 끌어 옮기는 중의 미리보기 이동(보드 단위). null이면 옮기는 중이 아니다. */
   const [moveDelta, setMoveDelta] = useState<Point | null>(null);
@@ -296,6 +347,9 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
   const [erasedGhosts, setErasedGhosts] = useState<{ key: number; strokes: WallStroke[] }[]>([]);
   const ghostKeyRef = useRef(0);
   const moveRef = useRef<MoveSession | null>(null);
+  /** 늘이는 중의 미리보기 배율. null이면 늘이는 중이 아니다. */
+  const [resizePreview, setResizePreview] = useState<StrokeScale | null>(null);
+  const resizeRef = useRef<ResizeSession | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const lastDrawAtRef = useRef(0);
@@ -424,6 +478,11 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
   const selectionBounds = useMemo(() => unionBounds(selectedStrokes), [selectedStrokes]);
 
   const abandonMove = (): boolean => {
+    if (resizeRef.current) {
+      resizeRef.current = null;
+      setResizePreview(null);
+      return true;
+    }
     const m = moveRef.current;
     if (!m) return false;
     moveRef.current = null;
@@ -436,11 +495,11 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
 
   // 마카·천을 집거나(묶음이 풀린다) 묶음이 비면 진행 중이던 옮기기는 없던 일이다.
   useEffect(() => {
-    if (moveRef.current && (heldTool !== null || selectedStrokes.length === 0)) abandonMove();
+    if ((moveRef.current || resizeRef.current) && (heldTool !== null || selectedStrokes.length === 0)) abandonMove();
   }, [heldTool, selectedStrokes.length]);
 
   const onSelectionPointerDown = (e: React.PointerEvent<SVGRectElement>) => {
-    if (suspended || isPhoneViewport() || moveRef.current) return;
+    if (suspended || isPhoneViewport() || moveRef.current || resizeRef.current) return;
     // 마우스 왼쪽·손가락만. 펜은 아무것도 안 들어도 마지막 마카로 쓴다(D5) — 옮기지 않는다.
     if (e.pointerType === "pen") return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -506,6 +565,58 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
     abandonMove();
   };
 
+  const onHandlePointerDown = (handle: ResizeHandle) => (e: React.PointerEvent<SVGRectElement>) => {
+    if (suspended || isPhoneViewport() || moveRef.current || resizeRef.current) return;
+    if (e.pointerType === "pen") return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (useWorkspace.getState().heldTool) return;
+    const bounds = pointBounds(selectedStrokes);
+    if (!bounds) return;
+    e.stopPropagation();
+    resizeRef.current = {
+      pointerId: e.pointerId,
+      handle,
+      startX: e.clientX,
+      startY: e.clientY,
+      ids: selectedStrokes.map((s) => s.id),
+      bounds,
+      active: false,
+    };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const resizeAt = (r: ResizeSession, e: React.PointerEvent<SVGRectElement>): StrokeScale => {
+    const k = useWorkspace.getState().viewport.scale || 1;
+    return resizeScale(r.bounds, r.handle, (e.clientX - r.startX) / k, (e.clientY - r.startY) / k, e.shiftKey);
+  };
+
+  const onHandlePointerMove = (e: React.PointerEvent<SVGRectElement>) => {
+    const r = resizeRef.current;
+    if (!r || r.pointerId !== e.pointerId) return;
+    if (!r.active) {
+      if (Math.hypot(e.clientX - r.startX, e.clientY - r.startY) < WALL_MOVE_THRESHOLD_PX) return;
+      r.active = true;
+    }
+    setResizePreview(resizeAt(r, e));
+  };
+
+  const onHandlePointerUp = (e: React.PointerEvent<SVGRectElement>) => {
+    const r = resizeRef.current;
+    if (!r || r.pointerId !== e.pointerId) return;
+    resizeRef.current = null;
+    setResizePreview(null);
+    if (!r.active) return;
+    const k = resizeAt(r, e);
+    // 놓은 순간 한 번만 저장한다 — ⌘Z 한 번이면 늘이기 전으로 돌아간다.
+    useWorkspace.getState().scaleWallStrokes(r.ids, k.sx, k.sy, k.ox, k.oy);
+  };
+
+  const onHandlePointerCancel = (e: React.PointerEvent<SVGRectElement>) => {
+    const r = resizeRef.current;
+    if (!r || r.pointerId !== e.pointerId) return;
+    abandonMove();
+  };
+
   useImperativeHandle(ref, () => ({
     onPointerDown: (e) => {
       trackTouchDown(e);
@@ -554,6 +665,32 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
     cancelMove: abandonMove,
   }));
 
+  // 묶음 상자 — 늘이는 중이면 점 경계를 미리보기 배율로 옮기고 굵기 여유는 그대로 둔다.
+  const selectionBox = (() => {
+    if (!selectionBounds) return null;
+    let b = selectionBounds;
+    const pb = resizePreview ? pointBounds(selectedStrokes) : null;
+    if (resizePreview && pb) {
+      const a = scalePoint({ x: pb.left, y: pb.top }, resizePreview);
+      const z = scalePoint({ x: pb.right, y: pb.bottom }, resizePreview);
+      b = {
+        left: a.x - (pb.left - selectionBounds.left),
+        top: a.y - (pb.top - selectionBounds.top),
+        right: z.x + (selectionBounds.right - pb.right),
+        bottom: z.y + (selectionBounds.bottom - pb.bottom),
+      };
+    }
+    return {
+      x: b.left - SELECTION_PAD + (moveDelta?.x ?? 0),
+      y: b.top - SELECTION_PAD + (moveDelta?.y ?? 0),
+      w: b.right - b.left + SELECTION_PAD * 2,
+      h: b.bottom - b.top + SELECTION_PAD * 2,
+    };
+  })();
+  // 손잡이는 획만 고른 묶음에만 단다 — 카드와 함께 고르면 옮기기만 한다. 휴대폰은 입력이 없다.
+  const showHandles = selectionBox !== null && !cardsSelected && !moveDelta && !heldTool && !isPhoneViewport();
+  const handleSize = HANDLE_PX / (scale || 1);
+
   // 쌓임 순서(createdAt, id)는 스토어의 wallStrokes가 이미 지킨다 — 문서 읽기·원격 반영·쓰기가
   // 모두 같은 비교자(compareStrokeOrder)로 정렬해 둔다. 여기서 다시 정렬하지 않는다.
   const ordered = wallStrokes;
@@ -594,7 +731,7 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
           ))}
         </g>
       ))}
-      <WallStrokeList strokes={ordered} selectedSet={selectedSet} delta={moveDelta} />
+      <WallStrokeList strokes={ordered} selectedSet={selectedSet} delta={moveDelta} scale={resizePreview} />
       {wipePoints && (
         <polyline
           data-wall-wipe="true"
@@ -606,15 +743,16 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
           strokeLinejoin="round"
         />
       )}
-      {selectionBounds && (
+      {selectionBox && (
         <rect
           data-wall-selection="true"
           data-count={selectedStrokes.length}
           data-moving={moveDelta ? "true" : undefined}
-          x={selectionBounds.left - SELECTION_PAD + (moveDelta?.x ?? 0)}
-          y={selectionBounds.top - SELECTION_PAD + (moveDelta?.y ?? 0)}
-          width={selectionBounds.right - selectionBounds.left + SELECTION_PAD * 2}
-          height={selectionBounds.bottom - selectionBounds.top + SELECTION_PAD * 2}
+          data-resizing={resizePreview ? "true" : undefined}
+          x={selectionBox.x}
+          y={selectionBox.y}
+          width={selectionBox.w}
+          height={selectionBox.h}
           rx={3}
           fill="rgba(79, 124, 243, 0.05)"
           stroke="rgba(79, 124, 243, 0.8)"
@@ -629,6 +767,31 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
           onPointerCancel={onSelectionPointerCancel}
         />
       )}
+      {showHandles &&
+        RESIZE_HANDLES.map((h) => {
+          const cx = selectionBox.x + (h.includes("w") ? 0 : h.includes("e") ? selectionBox.w : selectionBox.w / 2);
+          const cy = selectionBox.y + (h.includes("n") ? 0 : h.includes("s") ? selectionBox.h : selectionBox.h / 2);
+          return (
+            <rect
+              key={h}
+              data-wall-resize-handle={h}
+              x={cx - handleSize / 2}
+              y={cy - handleSize / 2}
+              width={handleSize}
+              height={handleSize}
+              rx={handleSize / 4}
+              fill="white"
+              stroke="rgba(79, 124, 243, 0.9)"
+              strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
+              style={{ pointerEvents: "all", cursor: HANDLE_CURSOR[h], touchAction: "none" }}
+              onPointerDown={onHandlePointerDown(h)}
+              onPointerMove={onHandlePointerMove}
+              onPointerUp={onHandlePointerUp}
+              onPointerCancel={onHandlePointerCancel}
+            />
+          );
+        })}
       {draftPoints && (
         <polyline
           data-wall-draft="true"
