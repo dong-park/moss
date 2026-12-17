@@ -130,7 +130,8 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
     <div
       className="relative h-full overflow-hidden"
       style={{
-        minHeight: 80,
+        // 높이가 정해진 메모는 카드 높이를 따른다 — 최소 높이(60)보다 크면 글을 잴 칸이 카드보다 커져 아래가 잘렸다.
+        minHeight: card.height == null ? 80 : undefined,
         borderRadius: 6,
         // background-size 100% 100%로 카드 박스에 맞춰 늘어나게 — content가
         // 커져 카드가 auto-grow하면 포스트잇 비주얼도 같이 늘어난다.
