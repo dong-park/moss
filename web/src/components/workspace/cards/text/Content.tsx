@@ -103,6 +103,8 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
   const face = useMemo(() => memoFace(card.content), [card.content]);
   // moss/090: 붙인 이미지를 앞면 썸네일로 보인다.
   const images = useMemo(() => imageRefs(markdown), [markdown]);
+  // 앞면 여백은 짧은 변의 9%다 — 가로로 긴 메모에서 위아래 여백이 글 칸을 먹지 않는다.
+  const pad = `${Math.round(Math.min(card.width, card.height ?? card.width) * 0.09)}px`;
   // 링크 앞면엔 고칠 칸이 없다 — 클릭으로 켜진 편집 상태를 바로 끈다. 내용은 메모 창에서 고친다.
   useEffect(() => {
     if (editing && face.t === "link") onCommitEdit();
@@ -132,6 +134,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
         background: MEMO_PAPER,
         // 색조 층(z-index:-1)이 이 배경 위, 모든 자식 아래에 깔리게 스택을 가둔다.
         isolation: "isolate",
+        ["--memo-pad" as string]: pad,
       }}
       onClick={onFrontClick}
       onAuxClick={onFrontClick}
@@ -165,7 +168,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
       <div
         data-memo-front-title=""
         className="absolute inset-0 flex items-start justify-start"
-        style={{ containerType: "inline-size", padding: "9%" }}
+        style={{ containerType: "inline-size", padding: "var(--memo-pad)" }}
       >
         <MemoTitleRow
           title={card.title ?? ""}

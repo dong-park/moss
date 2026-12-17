@@ -14,7 +14,9 @@
  * 만들 수 있게 한다 — placeholder는 편집 가능할 때만 보인다(AC-1·AC-3).
  * ───────────────────────────────────────────────────────────── */
 
+import { useLayoutEffect, useRef, useState } from "react";
 import styles from "./memoMobile.module.css";
+import { fitTitlePx, TITLE_LINE_HEIGHT } from "./memoTitleFit";
 import { t } from "@/i18n";
 import { isCommitEnter, useImeSafeBlur } from "../../ime";
 import {
@@ -24,6 +26,63 @@ import {
 
 // .moss-md 가 글자 크기를 정하므로 인라인으로 이긴다.
 const MEMO_TITLE_FONT_PX = 24;
+
+// 앞면 제목이 메모 안에 다 들어가는 글자 크기를 잰다. 재지 못하면 null(CSS 최대 크기).
+function useFrontTitleFit(
+  ref: React.RefObject<HTMLElement | null>,
+  text: string,
+  maxLines: number,
+  enabled: boolean,
+): number | null {
+  const [px, setPx] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const box = ref.current?.parentElement;
+    if (!enabled || !box || !text) {
+      setPx(null);
+      return;
+    }
+    const measure = () => {
+      const cs = getComputedStyle(box);
+      const w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const h = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      if (!(w > 0 && h > 0)) return setPx(null);
+      const probe = document.createElement("div");
+      probe.className = "moss-md break-keep [overflow-wrap:anywhere]";
+      Object.assign(probe.style, {
+        position: "absolute",
+        visibility: "hidden",
+        left: "0",
+        top: "0",
+        width: `${w}px`,
+        fontFamily: "var(--font-memo-hand), var(--font-sans)",
+        lineHeight: String(TITLE_LINE_HEIGHT),
+      });
+      probe.textContent = text;
+      box.appendChild(probe);
+      const next = fitTitlePx(
+        (p) => {
+          probe.style.fontSize = `${p}px`;
+          return probe.offsetHeight;
+        },
+        w,
+        h,
+        maxLines,
+      );
+      probe.remove();
+      setPx(next);
+    };
+    measure();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(box);
+    let alive = true;
+    document.fonts?.ready.then(() => alive && measure());
+    return () => {
+      alive = false;
+      ro?.disconnect();
+    };
+  }, [ref, text, maxLines, enabled]);
+  return px;
+}
 
 export function MemoTitleRow({
   title,
@@ -63,11 +122,12 @@ export function MemoTitleRow({
   // 한글 조합 중 blur면 조합이 끝난 뒤 알린다 — 제목이 확정된 글자로 저장된다(T11).
   const handleBlur = useImeSafeBlur<HTMLInputElement>((e) => onBlur?.(e.relatedTarget));
   const front = variant === "front";
-  // 앞면 제목은 카드 폭(cqw)에 맞춰 커지고, 멀리 줌에서는 화면 기준 하한
-  // (--memo-title-floor × 역배율, globals.css 줌 구간)보다 작아지지 않는다.
+  const frontRef = useRef<HTMLElement>(null);
+  const fitPx = useFrontTitleFit(frontRef, title, frontLines, front);
+  // 앞면 제목은 카드 폭(cqw)에 맞춰 커지되 글이 메모 안에 다 들어가게 줄인다.
+  // 멀리 줌에서는 화면 기준 하한(--memo-title-floor × 역배율)보다 작아지지 않는다.
   // 손글씨는 같은 크기의 고딕보다 작아 보여 폭 비율을 크게 잡는다.
-  const frontFontSize =
-    "max(clamp(18px, 22cqw, 140px), calc(var(--memo-title-floor, 0px) * var(--zoom-inv, 1)))";
+  const frontFontSize = `max(${fitPx == null ? "clamp(18px, 22cqw, 140px)" : `${fitPx}px`}, calc(var(--memo-title-floor, 0px) * var(--zoom-inv, 1)))`;
   const frontFont: React.CSSProperties = {
     fontFamily: "var(--font-memo-hand), var(--font-sans)",
     fontSize: frontFontSize,
@@ -89,6 +149,7 @@ export function MemoTitleRow({
       // 앞면 읽기: 왼쪽 위부터 네 줄까지 감싼다.
       return (
         <div
+          ref={frontRef as React.Ref<HTMLDivElement>}
           className={[
             // break-keep은 낱말 사이에서 줄을 바꾸고, 카드보다 긴 낱말("2,600,000원")은 잘라 넘긴다.
             "moss-md select-none overflow-hidden break-keep [overflow-wrap:anywhere]",
@@ -121,7 +182,11 @@ export function MemoTitleRow({
 
   return (
     <input
-      ref={inputRef}
+      ref={(el) => {
+        frontRef.current = el;
+        if (typeof inputRef === "function") inputRef(el);
+        else if (inputRef) (inputRef as React.MutableRefObject<HTMLInputElement | null>).current = el;
+      }}
       autoFocus={autoFocus}
       type="text"
       data-memo-title-input
