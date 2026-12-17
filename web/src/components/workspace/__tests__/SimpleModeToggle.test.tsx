@@ -108,8 +108,18 @@ describe("간편모드 단추", () => {
   });
 
   // moss/190: 폰에서 카드를 고르면 아래 조작 바가 왼쪽 아래까지 차지한다 — 겹치지 않게 비킨다.
+  it("좁은 폭 평소에는 계정 메뉴로 옮겨 숨고, 간편모드일 때만 끄는 단추로 남는다", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    act(() => useWorkspace.setState({ simpleMode: false }));
+    const { container } = view();
+    expect(container.querySelector("[data-simple-toggle]")).toBeNull();
+    act(() => useWorkspace.setState({ simpleMode: true }));
+    expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
+  });
+
   it("좁은 폭에서 카드를 고르면 조작 바와 겹치지 않게 숨는다", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    act(() => useWorkspace.setState({ simpleMode: true }));
     const { container } = view();
     expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();
     act(() => useWorkspace.setState({ cards: [card("c1")], selectedIds: ["c1"] }));
@@ -126,6 +136,7 @@ describe("간편모드 단추", () => {
     ["펜 모드", { cards: [card("c1")], selectedIds: ["c1"], penMode: true }],
   ])("좁은 폭이라도 조작 바가 없을 때(%s)는 남는다", (_name, state) => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    act(() => useWorkspace.setState({ simpleMode: true }));
     const { container } = view();
     act(() => useWorkspace.setState(state as never));
     expect(container.querySelector("[data-simple-toggle]")).not.toBeNull();

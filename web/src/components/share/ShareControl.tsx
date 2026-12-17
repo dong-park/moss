@@ -15,6 +15,9 @@ import { SharePopover } from "./SharePopover";
 import { ShareSheet } from "./ShareSheet";
 import { WallBadge } from "./WallBadge";
 
+/** 폰 계정 메뉴의 「공유」가 보내는 이벤트. 폰에서는 공유 단추를 숨기고 이 이벤트로 연다. */
+export const OPEN_SHARE_EVENT = "moss:open-share";
+
 export interface ShareControlProps {
   boardId: string;
   boardName: string;
@@ -102,6 +105,16 @@ export function ShareControl({
     if (error) setBoardError(boardId, null);
     setOpen((v) => !v);
   };
+
+  const toggleRef = useRef(toggle);
+  useEffect(() => {
+    toggleRef.current = toggle;
+  });
+  useEffect(() => {
+    const onOpen = () => toggleRef.current();
+    window.addEventListener(OPEN_SHARE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SHARE_EVENT, onOpen);
+  }, []);
 
   // 서버가 벽 내용을 받은 뒤 — 시트를 닫고 링크 복사 팝오버를 연다. n7: 업로드 훅은 서버 행이
   // 만들어진 뒤에 부른다(보드 토큰 발급이 멤버 확인을 요구해 순서가 뒤집히면 403으로 실패한다).

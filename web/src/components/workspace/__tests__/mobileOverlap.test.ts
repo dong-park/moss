@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 const css = (file: string) => readFileSync(`${process.cwd()}/src/components/workspace/${file}`, 'utf8');
-it('keeps compact zoom inside the viewport and hides duplicate selected zoom', () => {
-  expect(css('canvasControls.module.css')).toContain('flex-wrap: wrap');
-  expect(css('canvasControls.module.css')).toContain('.zoom[data-compact="true"][data-selected="true"]');
+it('leaves only the account button in the compact canvas top bar', () => {
+  expect(css('WorkspaceShell.tsx')).toContain('data-compact={isCanvas && compactControls ? "true" : undefined}');
+  expect(css('canvasControls.module.css')).toContain('.topBar[data-compact="true"] > [role="tablist"]');
+  expect(css('canvasControls.module.css')).toContain('.topBar[data-compact="true"] [data-share-root] > :not([role="dialog"])');
 });
 it('marks every workspace header row (controls, canvas tabs, mobile canvas tabs) for link dialog positioning', () => {
   expect(css('WorkspaceShell.tsx').match(/\bdata-workspace-editor-header(?=\s)/g)).toHaveLength(3);

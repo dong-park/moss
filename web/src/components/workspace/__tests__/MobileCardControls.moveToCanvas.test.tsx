@@ -39,7 +39,8 @@ afterEach(() => {
 
 it("카드 메뉴로 메모를 다른 폴더의 캔버스로 보낸다", async () => {
   render(<I18nProvider locale="ko"><MobileCardControls compact /></I18nProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "다른 캔버스로 옮기기" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "카드 메뉴" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "다른 캔버스로 옮기기" }));
   const picker = await screen.findByRole("dialog", { name: "다른 캔버스로 옮기기" });
   // 지금 캔버스는 고를 수 없다.
   expect((within(picker).getByRole("button", { name: "지금" }) as HTMLButtonElement).disabled).toBe(true);
@@ -51,7 +52,8 @@ it("카드 메뉴로 메모를 다른 폴더의 캔버스로 보낸다", async (
 
 it("고르기를 취소하면 옮기지 않는다", async () => {
   render(<I18nProvider locale="ko"><MobileCardControls compact /></I18nProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "다른 캔버스로 옮기기" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "카드 메뉴" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "다른 캔버스로 옮기기" }));
   const picker = await screen.findByRole("dialog", { name: "다른 캔버스로 옮기기" });
   fireEvent.click(within(picker).getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("dialog", { name: "다른 캔버스로 옮기기" })).toBeNull();
@@ -61,7 +63,8 @@ it("고르기를 취소하면 옮기지 않는다", async () => {
 it("moss/140 · 보기 권한만 있는 캔버스는 고를 수 없다", async () => {
   useShare.setState({ byBoard: { there: { status: "shared", inviteToken: null, role: "viewer" as never } } });
   render(<I18nProvider locale="ko"><MobileCardControls compact /></I18nProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "다른 캔버스로 옮기기" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "카드 메뉴" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "다른 캔버스로 옮기기" }));
   const picker = await screen.findByRole("dialog", { name: "다른 캔버스로 옮기기" });
   fireEvent.click(within(picker).getByRole("button", { name: /^웨딩/ }));
   const there = within(picker).getByRole("button", { name: "식전영상" }) as HTMLButtonElement;
@@ -77,7 +80,8 @@ it("moss/140 · 옮기기가 실패하면 알림을 띄운다 — 카드는 출�
   });
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   render(<I18nProvider locale="ko"><MobileCardControls compact /></I18nProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "다른 캔버스로 옮기기" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "카드 메뉴" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "다른 캔버스로 옮기기" }));
   const picker = await screen.findByRole("dialog", { name: "다른 캔버스로 옮기기" });
   fireEvent.click(within(picker).getByRole("button", { name: /^웨딩/ }));
   fireEvent.click(within(picker).getByRole("button", { name: "식전영상" }));

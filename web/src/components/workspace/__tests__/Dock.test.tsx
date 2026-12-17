@@ -49,6 +49,9 @@ function mockRects() {
   );
 }
 
+/** 폰 도크는 평상시 + 하나다 — 눌러 도구를 펼친다. */
+const openFan = () => fireEvent.click(screen.getByRole("button", { name: "만들기" }));
+
 function renderDock(props: Partial<React.ComponentProps<typeof Dock>> = {}) {
   return render(
     <I18nProvider locale="ko">
@@ -529,6 +532,7 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     window.innerWidth = 390;
     try {
       renderDock();
+      openFan();
       const cardsBefore = useWorkspace.getState().cards.length;
       fireEvent.keyDown(screen.getByRole("button", { name: "더 보기" }), { key: "ArrowDown" });
       fireEvent.click(await screen.findByRole("menuitem", { name: "폴더" }));
@@ -685,11 +689,14 @@ describe("compact dock", () => {
   const originalWidth = window.innerWidth;
   afterEach(() => { window.innerWidth = originalWidth; });
 
-  it.each([360, 390, 430, 767])("keeps primary tools and trash reachable at %ipx", (width) => {
+  it.each([360, 390, 430, 767])("shows one + at %ipx and unfolds the primary tools above it", (width) => {
     window.innerWidth = width;
     renderDock();
+    expect(screen.getAllByRole("button").map(b => b.getAttribute("aria-label"))).toEqual(["만들기"]);
+    openFan();
+    // 휴지통은 폰 계정 메뉴로 갔다.
     expect(screen.getAllByRole("button").map(b => b.getAttribute("aria-label")))
-      .toEqual(["마카", "메모", "할 일", "사진", "스티커", "더 보기", "휴지통"]);
+      .toEqual(["만들기 닫기", "마카", "메모", "할 일", "사진", "스티커", "더 보기"]);
     expect(screen.queryByLabelText("펜")).toBeNull();
     expect(screen.queryByLabelText("시그널스")).toBeNull();
   });
@@ -697,6 +704,7 @@ describe("compact dock", () => {
   it("opens by keyboard, creates a link memo, and closes", async () => {
     window.innerWidth = 390;
     renderDock();
+    openFan();
     // Canvas owns compact selection controls; retain the full dialog assertions.
     render(<I18nProvider locale="ko"><MobileCardActions canvasRef={{ current: null }} /></I18nProvider>);
     const more = screen.getByRole("button", { name: "더 보기" });
@@ -724,6 +732,7 @@ describe("compact dock", () => {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
     renderDock();
+    openFan();
     fireEvent.keyDown(screen.getByRole("button", { name: "더 보기" }), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitem", { name: label }));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -737,6 +746,7 @@ describe("compact dock", () => {
     const canvas = mountCanvasStub();
     vi.spyOn(document, "elementFromPoint").mockReturnValue(canvas);
     renderDock();
+    openFan();
     const before = useWorkspace.getState().cards.length;
     const memo = screen.getByLabelText("메모");
     fireEvent.mouseDown(memo, { clientX: 100, clientY: 700, button: 0 });
@@ -748,15 +758,30 @@ describe("compact dock", () => {
     expect(useWorkspace.getState().cards).toHaveLength(before + 1);
   });
 
+  it("folds back to the single + after creating from the unfolded tools", async () => {
+    window.innerWidth = 390;
+    await useStorage.getState().init();
+    await useWorkspace.getState().loadFromStorage();
+    renderDock();
+    openFan();
+    fireEvent.click(screen.getByRole("button", { name: "할 일" }));
+    expect(useWorkspace.getState().cards.some(c => c.kind === "text")).toBe(true);
+    expect(screen.getAllByRole("button").map(b => b.getAttribute("aria-label"))).toEqual(["만들기"]);
+  });
+
   it("outside pointer and resize dismiss the extra tools", async () => {
     window.innerWidth = 390;
     renderDock();
+    openFan();
     const more = screen.getByRole("button", { name: "더 보기" });
     fireEvent.keyDown(more, { key: "ArrowDown" });
     await screen.findByRole("menu");
     fireEvent.pointerDown(document.body, { pointerType: "mouse", button: 0 });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    fireEvent.keyDown(more, { key: "ArrowDown" });
+    // 바깥을 누르면 펼친 도구도 접혀 + 하나만 남는다.
+    expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
+    openFan();
+    fireEvent.keyDown(screen.getByRole("button", { name: "더 보기" }), { key: "ArrowDown" });
     await screen.findByRole("menu");
     window.innerWidth = 1280;
     fireEvent(window, new Event("resize"));
@@ -767,6 +792,7 @@ describe("compact dock", () => {
   it("Escape dismisses and restores focus", async () => {
     window.innerWidth = 360;
     renderDock();
+    openFan();
     const more = screen.getByRole("button", { name: "더 보기" });
     fireEvent.keyDown(more, { key: "ArrowDown" });
     const menu = await screen.findByRole("menu");

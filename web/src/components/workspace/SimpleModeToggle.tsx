@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useWorkspace } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
 import { CollapseIcon, ExpandIcon } from "@/components/icons";
-import { zoomBottom } from "@/design/canvasControls";
+import { layout } from "@/design/tokens";
 import { useCompactControls } from "./useCompactControls";
 import { mobileBarCard, mobileBarHidden } from "./mobileCanvas";
 import styles from "./canvasControls.module.css";
@@ -45,6 +45,8 @@ export function SimpleModeToggle() {
   // moss/190: 좁은 폭에서 카드를 고르면 아래 조작 바가 왼쪽 아래까지 넓어져 겹친다.
   // 확대 바처럼 바가 떠 있는 동안만 비킨다 — 빈 곳을 눌러 고르기를 풀면 돌아온다.
   if (compact && barShown) return null;
+  // 폰에서는 간편모드를 계정 메뉴에서 켠다. 켜진 동안에는 계정 메뉴가 숨으므로 끄는 단추만 남긴다.
+  if (compact && !simpleMode) return null;
   const label = simpleMode
     ? t("workspace.simpleMode.off")
     : t("workspace.simpleMode.on");
@@ -72,9 +74,8 @@ export function SimpleModeToggle() {
       onBlur={() => setFocused(false)}
       className={`${styles.simpleToggle} fixed left-4 z-[var(--z-panel)] grid h-8 w-8 place-items-center rounded-full text-text-muted`}
       style={{
-        // 좁은 폭에서는 독이 아래 가운데를 덮는다 — 독 위로 올린다.
         bottom: compact
-          ? `calc(${zoomBottom}px + env(safe-area-inset-bottom, 0px))`
+          ? `calc(${layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`
           : "16px",
         background: "var(--gradient-paper)",
         boxShadow: "var(--shadow-card)",

@@ -9,30 +9,32 @@ import styles from "./canvasControls.module.css";
 
 const ZOOM_STEP = 1.2;
 
+/** 모든 카드를 화면에 담는다. 줌 바와 폰 계정 메뉴의 「전체 보기」가 같이 쓴다. */
+export function overviewCanvas(contentOnly = false) {
+  const root = document.querySelector('[data-canvas-root="true"]');
+  if (!root) return;
+  const rect = root.getBoundingClientRect();
+  const controls = Array.from(document.querySelectorAll('[data-canvas-control]'), el => el.getBoundingClientRect());
+  useWorkspace.getState().fitAllCards({ width: rect.width, height: rect.height,
+    insets: canvasControlInsets(rect.width, rect.height, rect, controls),
+    ...(contentOnly ? { contentOnly: true } : {}) });
+}
+
 export function ZoomBar() {
   const t = useT();
   const compact = useCompactControls();
   const stacked = useStackedZoomControls();
-  const selected = useWorkspace((s) => s.selectedIds.length > 0);
   const scale = useWorkspace((s) => s.viewport.scale);
   const setScale = useWorkspace((s) => s.setScale);
-  const fitAllCards = useWorkspace((s) => s.fitAllCards);
   const resetViewport = useWorkspace((s) => s.resetViewport);
-  const overview = (contentOnly = false) => {
-    const root = document.querySelector('[data-canvas-root="true"]');
-    if (!root) return;
-    const rect = root.getBoundingClientRect();
-    const controls = Array.from(document.querySelectorAll('[data-canvas-control]'), el => el.getBoundingClientRect());
-    fitAllCards({ width: rect.width, height: rect.height,
-      insets: canvasControlInsets(rect.width, rect.height, rect, controls),
-      ...(contentOnly ? { contentOnly: true } : {}) });
-  };
+  const overview = overviewCanvas;
+
+  // 폰은 두 손가락으로 확대한다. 전체 보기는 계정 메뉴에 있다.
+  if (compact) return null;
 
   return (
     <div
       data-canvas-control="zoom"
-      data-compact={compact}
-      data-selected={selected}
       className={`${styles.zoom} pointer-events-auto absolute right-5 z-[var(--z-panel)] flex items-center gap-0.5 rounded-md px-1.5 py-1`}
       style={{
         bottom: `calc(${stacked ? zoomBottom : 20}px + env(safe-area-inset-bottom, 0px))`,

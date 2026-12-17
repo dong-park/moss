@@ -280,7 +280,9 @@
     },
     "dock": {
       "more": "더 보기",
-      "label": "독"
+      "label": "독",
+      "open": "만들기",
+      "close": "만들기 닫기"
     },
     "table": {
       "aria": {
@@ -387,7 +389,8 @@
       "larger": "늘리기",
       "invalidSize": "0보다 큰 크기를 입력해 주세요",
       "moveToCanvas": "다른 캔버스로 옮기기",
-      "delete": "지우기"
+      "delete": "지우기",
+      "more": "카드 메뉴"
     },
     "wallHint": "마카를 집거나, 아무 데나 두 번 눌러 포스트잇",
     "memoSearch": {
@@ -784,7 +787,8 @@
         "logout": "로그아웃",
         "continue": "이대로 계속",
         "menu": "계정",
-        "connectedApps": "연결된 앱"
+        "connectedApps": "연결된 앱",
+        "tableView": "표로 보기"
       },
       "google": "Google로 계속하기",
       "googleAria": "Google 계정으로 로그인",
