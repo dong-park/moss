@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { FolderPicker, useFinderData } from "@/components/finder/MobileFinder";
 import { useWorkspace } from "@/state/workspace";
 import { notifyCanvasMoveFailed } from "@/state/canvasEdit";
@@ -13,6 +14,7 @@ import { MobileResizeControls } from "./MobileResizeControls";
 import { resizeCardDimensions } from "./cardSizing";
 import { isConnectableCard } from "./connectors/geometry";
 import styles from "./mobileCanvas.module.css";
+import controlStyles from "./canvasControls.module.css";
 import { mobileHistoryKey, useMobileHistory } from "./useMobileHistory";
 
 export function MobileCardControls({ compact, actions }: { compact: boolean; actions?: ReactNode }) {
@@ -48,6 +50,30 @@ export function MobileCardControls({ compact, actions }: { compact: boolean; act
         <button type="button" onClick={close}>{t("workspace.mobile.cancel")}</button>
       </> : operation.kind === "resize" ? <>
         <MobileResizeControls card={card} apply={next => resizeCardDimensions(card.id, next)} close={close} />
+      </> : compact ? <>
+        {/* 폰: 자주 쓰는 것만 꺼내 두고 나머지는 ⋯ 안에 둔다. 고르기는 빈 곳을 눌러 푼다. */}
+        {actions}
+        {url !== null
+          ? url && <a href={url} target="_blank" rel="noopener noreferrer">{t("workspace.mobile.open")}</a>
+          : card.kind === "photo" && <button type="button" onClick={() => useWorkspace.getState().setExpandedCard(card.id, "edit")}>{t("workspace.mobile.edit")}</button>}
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger asChild>
+            <button type="button" aria-label={t("workspace.mobile.more")} className="text-xl">⋯</button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content side="top" align="end" sideOffset={10} collisionPadding={12} className={controlStyles.moreMenu}>
+              {url !== null && (
+                <MenuItem onSelect={() => useMobileCanvas.getState().editLink(card.id)}>{t("workspace.mobile.editLink")}</MenuItem>
+              )}
+              {isConnectableCard(card) && (
+                <MenuItem onSelect={() => useMobileCanvas.getState().connect(card.id)}>{t("workspace.mobile.connect")}</MenuItem>
+              )}
+              <MenuItem data-move-to-canvas onSelect={() => setPickingCanvas(true)}>{t("workspace.mobile.moveToCanvas")}</MenuItem>
+              <MenuItem onSelect={() => useMobileCanvas.getState().resize(card.id)}>{t("workspace.mobile.resize")}</MenuItem>
+              <MenuItem data-card-delete onSelect={() => useWorkspace.getState().removeSelected([card.id])}>{t("workspace.mobile.delete")}</MenuItem>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       </> : <>
         {actions}
         {url !== null ? <>
@@ -63,6 +89,14 @@ export function MobileCardControls({ compact, actions }: { compact: boolean; act
     {operation.kind === "link" && <MobileLinkEditor key={operation.token} operation={operation} />}
     {pickingCanvas && <CanvasPicker cardId={card.id} onDone={() => setPickingCanvas(false)} />}
   </>;
+}
+
+function MenuItem({ children, ...props }: DropdownMenu.DropdownMenuItemProps) {
+  return (
+    <DropdownMenu.Item {...props} className="flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-[15px] text-text outline-none data-[highlighted]:bg-[color:var(--color-hover)]">
+      {children}
+    </DropdownMenu.Item>
+  );
 }
 
 /** 카드를 보낼 캔버스를 고른다. 지금 캔버스가 든 폴더에서 시작한다. 옮기기는 끌어 놓기(N8)와 같은 길이다. */

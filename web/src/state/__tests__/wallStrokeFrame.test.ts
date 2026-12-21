@@ -174,6 +174,20 @@ describe("N3 · 판을 끌면 소속 획도 따라온다", () => {
   });
 });
 
+describe("획 늘이기", () => {
+  it("기준점에서 가로만 두 배로 늘이면 굵기는 그대로고, ⌘Z 한 번에 돌아온다", async () => {
+    await bootWithFrame();
+    const s = draw(600, 600, 650, 610);
+    await readyUndo();
+    ws().scaleWallStrokes([s.id], 2, 1, 600, 600);
+    expect(readStroke(doc(), s.id)!.points).toEqual(line(600, 600, 700, 610));
+    expect(ws().wallStrokes.find((x) => x.id === s.id)!.width).toBe("thin");
+    expect(getBoardUndoManager()!.undoStack.length).toBe(1);
+    expect(press()).toBe(true);
+    expect(readStroke(doc(), s.id)!.points).toEqual(line(600, 600, 650, 610));
+  });
+});
+
 describe("N4 · 카드와 획을 함께 옮긴다", () => {
   it("카드와 획을 함께 고르고 카드를 끌면 획도 옮겨지고 ⌘Z 한 번에 둘 다 돌아온다", async () => {
     await bootWithFrame();

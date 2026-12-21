@@ -118,7 +118,8 @@ describe("FEAT-trash-drag · DraggableCard", () => {
     under([trashEl()]);
 
     const el = root(container, "f1");
-    fireEvent.mouseDown(el, { button: 0, clientX: 0, clientY: 0 });
+    // 고르지 않은 판은 이름표를 끌어 옮긴다(바탕을 끌면 고르기 상자다).
+    fireEvent.mouseDown(el.querySelector("[data-frame-label]")!, { button: 0, clientX: 0, clientY: 0 });
     fireEvent.mouseMove(window, { clientX: 20, clientY: 0 });
     fireEvent.mouseUp(window, { clientX: 20, clientY: 0 });
 

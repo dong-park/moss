@@ -61,7 +61,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
   // 2026-09-22 사용자 결정: 앞면에서 고칠 수 있는 건 제목뿐이다. 본문은 언제나
   // 읽기 전용이고, 내용은 더블클릭으로 여는 메모 창에서 고친다. 한 번 클릭하면
   // (DraggableCard가 setEditing) 이 입력에 포커스가 박힌다.
-  const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   useAutoFocusOnEdit(titleInputRef, editing);
 
   // f2 blur 가드: 새 포커스 대상이 같은 카드 안이면 편집을 끝내지 않는다(AC-3).
@@ -103,6 +103,11 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
   const face = useMemo(() => memoFace(card.content), [card.content]);
   // moss/090: 붙인 이미지를 앞면 썸네일로 보인다.
   const images = useMemo(() => imageRefs(markdown), [markdown]);
+  // 앞면 여백은 짧은 변의 9%다 — 가로로 긴 메모에서 위아래 여백이 글 칸을 먹지 않는다.
+  // 좌우는 폭의 6%보다 좁지 않다 — 가로로 긴 메모에서 글이 오른쪽 끝에 붙어 잘려 보였다.
+  const padY = Math.round(Math.min(card.width, card.height ?? card.width) * 0.09);
+  const pad = `${padY}px`;
+  const padX = `${Math.max(padY, Math.round(card.width * 0.06))}px`;
   // 링크 앞면엔 고칠 칸이 없다 — 클릭으로 켜진 편집 상태를 바로 끈다. 내용은 메모 창에서 고친다.
   useEffect(() => {
     if (editing && face.t === "link") onCommitEdit();
@@ -125,13 +130,16 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
     <div
       className="relative h-full overflow-hidden"
       style={{
-        minHeight: 80,
+        // 높이가 정해진 메모는 카드 높이를 따른다 — 최소 높이(60)보다 크면 글을 잴 칸이 카드보다 커져 아래가 잘렸다.
+        minHeight: card.height == null ? 80 : undefined,
         borderRadius: 6,
         // background-size 100% 100%로 카드 박스에 맞춰 늘어나게 — content가
         // 커져 카드가 auto-grow하면 포스트잇 비주얼도 같이 늘어난다.
         background: MEMO_PAPER,
         // 색조 층(z-index:-1)이 이 배경 위, 모든 자식 아래에 깔리게 스택을 가둔다.
         isolation: "isolate",
+        ["--memo-pad" as string]: pad,
+        ["--memo-pad-x" as string]: padX,
       }}
       onClick={onFrontClick}
       onAuxClick={onFrontClick}
@@ -165,7 +173,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
       <div
         data-memo-front-title=""
         className="absolute inset-0 flex items-start justify-start"
-        style={{ containerType: "inline-size", padding: "9%" }}
+        style={{ containerType: "inline-size", padding: "var(--memo-pad) var(--memo-pad-x)" }}
       >
         <MemoTitleRow
           title={card.title ?? ""}

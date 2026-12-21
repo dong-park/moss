@@ -32,7 +32,7 @@ export function MemoFrontThumb({ refs }: { refs: readonly string[] }) {
   return (
     <div
       className="pointer-events-none absolute z-10 flex items-end gap-1.5"
-      style={{ left: "9%", bottom: "9%", width: "82%", containerType: "inline-size" }}
+      style={{ left: "var(--memo-pad-x, 9%)", bottom: "var(--memo-pad, 9%)", width: "82%", containerType: "inline-size" }}
       data-memo-thumb-row
     >
       <div

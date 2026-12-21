@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "@/i18n/Provider";
 import { isCommitEnter, isComposingKey } from "./ime";
 
@@ -12,7 +12,8 @@ export type RadialPaletteItemId =
   | "link"
   | "photo"
   | "textbox"
-  | "frame";
+  | "frame"
+  | "marker";
 
 export interface RadialPaletteItem {
   id: RadialPaletteItemId;
@@ -27,7 +28,17 @@ export const RADIAL_PALETTE_ITEMS: readonly RadialPaletteItem[] = [
   { id: "photo", icon: "/icons/dock/mac/photo.svg", labelKey: "workspace.tool.photo" },
   { id: "textbox", icon: "/icons/dock/mac/text.svg", labelKey: "workspace.tool.textbox" },
   { id: "frame", icon: "/icons/dock/mac/board.svg", labelKey: "workspace.tool.frame" },
+  { id: "marker", icon: "/icons/dock/mac/marker.svg", labelKey: "workspace.marker.panel.title" },
 ];
+
+/** 원형 팔레트 한 칸. 아이콘 그림(`icon`)이나 직접 그린 모양(`visual`) 중 하나를 쓴다. */
+export interface RadialMenuEntry {
+  id: string;
+  label: string;
+  icon?: string;
+  visual?: ReactNode;
+  selected?: boolean;
+}
 
 export const ORBIT_RADIUS = 88;
 export const TILE_SIZE = 68;
@@ -38,7 +49,6 @@ export const MAX_GESTURE_RADIUS = 200;
 export const EDGE_PADDING_PX = 8;
 
 const PALETTE_HALF = PALETTE_SIZE / 2;
-const TILE_HALF = TILE_SIZE / 2;
 const DRAG_GESTURE_THRESHOLD = 12;
 const RASTER_SIZE = 96;
 
@@ -96,8 +106,15 @@ export function resolvePaletteIconSrc(iconPath: string): string {
 export interface CanvasContextMenuProps {
   x: number;
   y: number;
-  onSelect: (itemId: RadialPaletteItemId) => void;
+  onSelect: (itemId: string) => void;
   onClose: () => void;
+  /** 없으면 카드 팔레트(RADIAL_PALETTE_ITEMS)다. */
+  entries?: readonly RadialMenuEntry[];
+  ariaLabel?: string;
+  /** tiles: 아이콘 타일(기본). minimal: 흰 원판 위에 모양만 두고 이름은 가운데에 한 줄. */
+  variant?: "tiles" | "minimal";
+  tileSize?: number;
+  orbitRadius?: number;
 }
 
 /**
@@ -173,8 +190,21 @@ export function CanvasContextMenu({
   y,
   onSelect,
   onClose,
+  entries: entriesProp,
+  ariaLabel,
+  tileSize = TILE_SIZE,
+  variant = "tiles",
+  orbitRadius = ORBIT_RADIUS,
 }: CanvasContextMenuProps) {
   const t = useT();
+  const entries: readonly RadialMenuEntry[] =
+    entriesProp ??
+    RADIAL_PALETTE_ITEMS.map((item) => ({ id: item.id, label: t(item.labelKey), icon: item.icon }));
+  const entriesRef = useRef(entries);
+  useLayoutEffect(() => {
+    entriesRef.current = entries;
+  });
+  const tileHalf = tileSize / 2;
   const reducedMotion = useReducedMotion();
   const menuRef = useRef<HTMLDivElement>(null);
   const handledRef = useRef(false);
@@ -190,7 +220,7 @@ export function CanvasContextMenu({
   }, []);
 
   const triggerSelect = useCallback(
-    (itemId: RadialPaletteItemId) => {
+    (itemId: string) => {
       if (handledRef.current) return;
       handledRef.current = true;
       onSelect(itemId);
@@ -204,8 +234,9 @@ export function CanvasContextMenu({
     onClose();
   }, [onClose]);
 
+  const count = entries.length;
+
   useEffect(() => {
-    const count = RADIAL_PALETTE_ITEMS.length;
 
     const onMouseMove = (e: MouseEvent) => {
       if ((e.buttons & 2) === 0) return;
@@ -234,7 +265,7 @@ export function CanvasContextMenu({
       const hit = resolveRadialItemIndex(dx, dy, count);
       if (hit !== null) {
         e.preventDefault();
-        triggerSelect(RADIAL_PALETTE_ITEMS[hit].id);
+        triggerSelect(entriesRef.current[hit].id);
         return;
       }
       if (dist > MAX_GESTURE_RADIUS) {
@@ -273,7 +304,7 @@ export function CanvasContextMenu({
       }
       if ((isCommitEnter(e) || e.key === " ") && activeIndexRef.current !== null) {
         e.preventDefault();
-        triggerSelect(RADIAL_PALETTE_ITEMS[activeIndexRef.current].id);
+        triggerSelect(entriesRef.current[activeIndexRef.current].id);
       }
     };
 
@@ -298,18 +329,16 @@ export function CanvasContextMenu({
       window.removeEventListener("resize", onDismiss);
       window.removeEventListener("blur", onDismiss);
     };
-  }, [x, y, center.x, center.y, triggerClose, triggerSelect, updateActiveIndex]);
+  }, [x, y, center.x, center.y, count, triggerClose, triggerSelect, updateActiveIndex]);
 
   const activeOffset =
-    activeIndex !== null
-      ? radialItemOffset(activeIndex, RADIAL_PALETTE_ITEMS.length)
-      : null;
+    activeIndex !== null ? radialItemOffset(activeIndex, count, orbitRadius) : null;
 
   return (
     <div
       ref={menuRef}
       role="menu"
-      aria-label={t("workspace.canvas.contextMenu.label")}
+      aria-label={ariaLabel ?? t("workspace.canvas.contextMenu.label")}
       data-testid="canvas-context-menu"
       className="pointer-events-none fixed z-[var(--z-panel)] select-none"
       style={{
@@ -323,8 +352,26 @@ export function CanvasContextMenu({
         e.stopPropagation();
       }}
     >
+      {variant === "minimal" && (
+        <motion.div
+          aria-hidden="true"
+          data-radial-disc="true"
+          initial={reducedMotion ? false : { scale: 0.85, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={reducedMotion ? { duration: 0 } : { duration: 0.14, ease: "easeOut" }}
+          className="pointer-events-auto absolute left-1/2 top-1/2 rounded-full bg-panel"
+          style={{
+            width: (orbitRadius + tileHalf + 10) * 2,
+            height: (orbitRadius + tileHalf + 10) * 2,
+            marginLeft: -(orbitRadius + tileHalf + 10),
+            marginTop: -(orbitRadius + tileHalf + 10),
+            boxShadow: "0 0 0 1px rgba(0,0,0,0.06), 0 12px 32px -8px rgba(0,0,0,0.18)",
+          }}
+        />
+      )}
+
       {/* 배경 SVG 궤도 링 및 활성 포인터 선 */}
-      <svg
+      {variant === "tiles" && <svg
         width={PALETTE_SIZE}
         height={PALETTE_SIZE}
         viewBox={`0 0 ${PALETTE_SIZE} ${PALETTE_SIZE}`}
@@ -334,7 +381,7 @@ export function CanvasContextMenu({
         <circle
           cx={PALETTE_HALF}
           cy={PALETTE_HALF}
-          r={ORBIT_RADIUS}
+          r={orbitRadius}
           fill="none"
           stroke="rgba(148, 163, 184, 0.35)"
           strokeWidth="1.5"
@@ -351,9 +398,28 @@ export function CanvasContextMenu({
             strokeOpacity="0.7"
           />
         )}
-      </svg>
+      </svg>}
 
       {/* 중앙 허브 닫기 버튼 */}
+      {variant === "minimal" ? (
+        <button
+          type="button"
+          aria-label={t("workspace.canvas.contextMenu.close")}
+          data-testid="canvas-context-menu-close"
+          onClick={triggerClose}
+          onMouseDown={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          className="pointer-events-auto absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-[12px] font-medium tracking-tight text-text outline-none focus-visible:ring-1 focus-visible:ring-text"
+        >
+          <span aria-hidden="true" data-radial-caption="true">
+            {activeIndex !== null ? entries[activeIndex]?.label : (ariaLabel ?? "")}
+          </span>
+        </button>
+      ) : (
       <button
         type="button"
         aria-label={t("workspace.canvas.contextMenu.close")}
@@ -382,22 +448,24 @@ export function CanvasContextMenu({
           />
         </svg>
       </button>
+      )}
 
-      {/* 6슬롯 원형 팔레트 타일 */}
-      {RADIAL_PALETTE_ITEMS.map((item, idx) => {
-        const { dx, dy } = radialItemOffset(idx, RADIAL_PALETTE_ITEMS.length);
+      {/* 원형 팔레트 타일 */}
+      {entries.map((item, idx) => {
+        const { dx, dy } = radialItemOffset(idx, count, orbitRadius);
         const isActive = activeIndex === idx;
-        const label = t(item.labelKey);
+        const label = item.label;
 
         return (
           <motion.button
             key={item.id}
             type="button"
-            role="menuitem"
+            role={item.selected === undefined ? "menuitem" : "menuitemradio"}
             aria-label={label}
             data-testid={`canvas-context-menu-add-${item.id}`}
             data-palette-item={item.id}
             data-active={isActive ? "true" : "false"}
+            aria-checked={item.selected === undefined ? undefined : item.selected}
             initial={
               reducedMotion
                 ? { x: dx, y: dy, scale: 1, opacity: 1 }
@@ -406,7 +474,7 @@ export function CanvasContextMenu({
             animate={{
               x: dx,
               y: dy,
-              scale: isActive ? 1.12 : 1,
+              scale: isActive && variant === "tiles" ? 1.12 : 1,
               opacity: 1,
             }}
             transition={
@@ -427,33 +495,47 @@ export function CanvasContextMenu({
               e.preventDefault();
               e.stopPropagation();
             }}
-            className={[
+            className={variant === "minimal" ? [
+              "pointer-events-auto absolute left-1/2 top-1/2 flex cursor-pointer items-center justify-center rounded-full outline-none transition-colors duration-100",
+              isActive ? "bg-hover" : "bg-transparent",
+            ].join(" ") : [
               "pointer-events-auto absolute left-1/2 top-1/2 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border bg-panel/95 p-1.5 shadow-card-lift backdrop-blur-xl outline-none transition-colors focus-visible:border-accent-blue focus-visible:ring-2 focus-visible:ring-accent-blue/35",
               isActive
                 ? "border-accent-blue bg-panel ring-2 ring-accent-blue/35"
-                : "border-border hover:border-accent-blue/60",
+                : item.selected
+                  ? "border-text"
+                  : "border-border hover:border-accent-blue/60",
             ].join(" ")}
             style={{
-              width: TILE_SIZE,
-              height: TILE_SIZE,
-              marginLeft: -TILE_HALF,
-              marginTop: -TILE_HALF,
+              width: tileSize,
+              height: tileSize,
+              marginLeft: -tileHalf,
+              marginTop: -tileHalf,
+              ...(variant === "minimal" && item.selected
+                ? { boxShadow: "inset 0 0 0 1.5px var(--color-text, #1f2430)" }
+                : null),
             }}
           >
-            <Image
-              src={resolvePaletteIconSrc(item.icon)}
-              alt=""
-              width={30}
-              height={30}
-              priority
-              decoding="sync"
-              unoptimized
-              draggable={false}
-              className="pointer-events-none h-[30px] w-[30px] select-none object-contain"
-            />
-            <span className="max-w-full truncate text-[11px] font-medium leading-tight text-text">
-              {label}
-            </span>
+            {item.icon ? (
+              <Image
+                src={resolvePaletteIconSrc(item.icon)}
+                alt=""
+                width={30}
+                height={30}
+                priority
+                decoding="sync"
+                unoptimized
+                draggable={false}
+                className="pointer-events-none h-[30px] w-[30px] select-none object-contain"
+              />
+            ) : (
+              item.visual
+            )}
+            {variant === "tiles" && (
+              <span className="max-w-full truncate text-[11px] font-medium leading-tight text-text">
+                {label}
+              </span>
+            )}
           </motion.button>
         );
       })}

@@ -24,6 +24,7 @@ import {
 // import { useToasts } from "@/state/notifications"; // 무소속 토스트 숨김(2026-09-22)
 import { useT } from "@/i18n/Provider";
 import { layout } from "@/design/tokens";
+import { glassDock } from "@/design/canvasControls";
 import { PANEL_WIDTH as SIGNALS_PANEL_WIDTH } from "@/components/signals/SignalsPanel";
 import { PHOTO_DEFAULT_WIDTH } from "@/state/workspace";
 import { INDEX_WIDTH } from "@/state/indexContent";
@@ -171,6 +172,9 @@ export function Dock({
   const controlsBlocked = useWorkspace((s) => s.penMode || !!s.expandedCardId || (!!s.editingId && (!selected || linkUrl(selected) === null)));
   useEffect(() => { if (!touchControls) useMobileCanvas.getState().close(); }, [touchControls]);
   const [moreOpen, setMoreOpen] = useState(false);
+  // 폰: 평상시에는 + 하나만 보이고, 누르면 만들기 도구가 그 위로 펼쳐진다.
+  const [fanOpen, setFanOpen] = useState(false);
+  const fabRef = useRef<HTMLButtonElement>(null);
   const createdFromMenu = useRef(false);
   const dockRef = useRef<HTMLDivElement>(null);
   const [canvasWidth, setCanvasWidth] = useState(FALLBACK_VIEWPORT_WIDTH);
@@ -403,9 +407,26 @@ export function Dock({
    * addCardAtViewportCenter와 같은 자리에 모았다 — Dock은 호출만 한다(좌표 계산 중복 제거).
    */
   const createAtCenter = useCallback(
-    (toolId: DockToolId) => createToolAtCenter(toolId, { compact, touchControls }),
+    (toolId: DockToolId) => {
+      if (compact) setFanOpen(false);
+      createToolAtCenter(toolId, { compact, touchControls });
+    },
     [compact, touchControls],
   );
+
+  // 펼친 도구 밖을 누르면 접는다. 더 보기 메뉴는 포털이라 따로 본다.
+  useEffect(() => {
+    if (!compact || !fanOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target) return;
+      if (dockRef.current?.contains(target) || fabRef.current?.contains(target)) return;
+      if (target.closest("[data-radix-popper-content-wrapper]")) return;
+      setFanOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [compact, fanOpen]);
 
   const LABELS: Record<string, string> = {
     "workspace.tool.frame": t("workspace.tool.frame"),
@@ -435,10 +456,42 @@ export function Dock({
   centerX = Math.max(dockWidth / 2 + EDGE_MARGIN, centerX);
   const dockLeft = centerX - dockWidth / 2;
 
+  const fab = compact && (
+    <button
+      ref={fabRef}
+      type="button"
+      data-canvas-control="dock"
+      data-dock-fab=""
+      aria-label={fanOpen ? t("workspace.dock.close") : t("workspace.dock.open")}
+      aria-expanded={fanOpen}
+      onClick={() => setFanOpen((v) => !v)}
+      // 데스크톱 독을 한 칸으로 접은 모양 — 같은 유리·둥글기.
+      className="fixed left-1/2 z-[var(--z-panel)] flex -translate-x-1/2 cursor-pointer items-center justify-center rounded-[22px] text-[30px] font-light leading-none text-[#111111] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-blue"
+      style={{
+        bottom: `calc(${layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`,
+        width: layout.dock.height,
+        height: layout.dock.height,
+        ...glassDock,
+      }}
+    >
+      <span aria-hidden className="transition-transform duration-150" style={{ transform: fanOpen ? "rotate(45deg)" : undefined }}>+</span>
+    </button>
+  );
+
+  if (compact && !fanOpen) {
+    return (
+      <>
+        <StickerPicker />
+        {fab}
+      </>
+    );
+  }
+
   return (
     <>
     {/* moss/240: 폰에서는 아래에서 올라오는 시트로 뜬다. */}
     <StickerPicker />
+    {fab}
     <motion.div
       ref={dockRef}
       data-canvas-control="dock"
@@ -460,14 +513,11 @@ export function Dock({
       style={{
         left: compact ? "50%" : dockLeft,
         translate: compact ? "-50% 0" : undefined,
-        bottom: `calc(${layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`,
+        // 폰에서는 + 단추 위로 펼쳐진다.
+        bottom: `calc(${compact ? layout.dock.bottomMargin + layout.dock.height + 12 : layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`,
         height: layout.dock.height,
         // macOS 독 오마주 — 반투명 유리.
-        background: "linear-gradient(rgba(255,255,255,0.86), rgba(255,255,255,0.7))",
-        backdropFilter: "blur(24px) saturate(180%)",
-        WebkitBackdropFilter: "blur(24px) saturate(180%)",
-        boxShadow:
-          "inset 0 0 0 0.5px rgba(255,255,255,0.8), inset 0 1px 0 rgba(255,255,255,0.9), 0 0 0 0.5px rgba(0,0,0,0.12), 0 12px 36px rgba(20,30,60,0.16)",
+        ...glassDock,
         x: shiftX,
       }}
     >
@@ -544,8 +594,8 @@ export function Dock({
         </DropdownMenu.Root>
       )}
 
-      {/* FEAT-trash: 독 맨 끝 휴지통 — 클릭하면 패널, 메모가 있으면 점 배지. */}
-      <DockButton
+      {/* FEAT-trash: 독 맨 끝 휴지통 — 클릭하면 패널, 메모가 있으면 점 배지. 폰은 계정 메뉴에 있다. */}
+      {!compact && <DockButton
         item={DOCK_ITEMS.find((i) => i.toolId === "trash")!}
         label={LABELS["workspace.tool.trash"]}
         mouseX={mouseX}
@@ -556,7 +606,7 @@ export function Dock({
         badge={trashCount > 0}
         dropTarget={dropTargetTrash}
         onClick={() => setTrashOpen(true)}
-      />
+      />}
 
       {/*
        * 2026-09-19 사용자 결정: 시그널스 진입점 임시 숨김(삭제 아님).
@@ -581,6 +631,11 @@ export function Dock({
 }
 
 /** 독 버튼 하나의 확대 크기. 커서·중심 MotionValue에서 파생하고 스프링으로 따라간다. 둘 다 React 렌더 밖에서 돈다. */
+/** 버튼 크기 → 72px로 그린 아이콘의 배율. */
+function useIconScale(size: MotionValue<number>): MotionValue<number> {
+  return useTransform(size, (s) => s / layout.dock.iconHover);
+}
+
 function useMagnifiedSize(
   id: MagnifyId,
   mouseX: MotionValue<number>,
@@ -665,6 +720,7 @@ function DockButton({
   const draggedRef = useRef(false);
   const [focused, setFocused] = useState(false);
   const size = useMagnifiedSize(item.toolId, mouseX, centers, registerSize, reducedMotion);
+  const iconScale = useIconScale(size);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!onDragStart || e.button !== 0) return;
@@ -759,11 +815,17 @@ function DockButton({
         transition: "transform 120ms ease-out",
       }}
     >
+      {/* 아이콘은 확대 최대 크기로 한 번만 그리고 transform으로 줄인다. 크기를 매 프레임 바꾸면
+          필터 든 SVG와 그림자를 매번 다시 그려 프레임을 놓친다(독 확대 덜컥임). */}
       <motion.span
-        className="relative flex items-center justify-center"
+        className="pointer-events-none absolute left-1/2 top-1/2 flex items-center justify-center"
         style={{
-          width: size,
-          height: size,
+          width: layout.dock.iconHover,
+          height: layout.dock.iconHover,
+          marginLeft: -layout.dock.iconHover / 2,
+          marginTop: -layout.dock.iconHover / 2,
+          scale: iconScale,
+          willChange: "transform",
           filter: pressed
             ? "drop-shadow(0 4px 8px rgba(0,0,0,0.18))"
             : "drop-shadow(0 1px 1px rgba(0,0,0,0.14)) drop-shadow(0 3px 5px rgba(0,0,0,0.1))",

@@ -27,7 +27,6 @@ import { AuthBootstrap } from "@/components/auth/AuthBootstrap";
 import { AuthSessionOverlay } from "@/components/auth/SessionExpiredCard";
 import { WorkspaceGate } from "@/components/auth/WorkspaceGate";
 import { CollabSession } from "@/components/collab/CollabSession";
-import { UploadChoiceDialog } from "@/components/collab/UploadChoiceDialog";
 import { ShareControlMount } from "@/components/share/ShareControlMount";
 import { AccountMenu } from "@/components/auth/AccountMenu";
 import { DesktopSettingsControl } from "@/components/workspace/DesktopSettingsDialog";
@@ -294,6 +293,7 @@ export function WorkspaceShell() {
                   data-workspace-editor-header
                   data-testid="workspace-controls"
                   data-expanded={isCanvas ? (forceExpandTopBar ? "true" : "false") : undefined}
+                  data-compact={isCanvas && compactControls ? "true" : undefined}
                   className={
                     isCanvas
                       ? `fixed top-3 right-3 z-[var(--z-panel)] max-w-[calc(100vw-24px)] ${styles.topBar}`
@@ -310,7 +310,6 @@ export function WorkspaceShell() {
               {isCanvas ? <Canvas /> : <MemoTable />}
             </div>
             <CollabSession />
-            <UploadChoiceDialog />
             {isCanvas && (
               <>
                 {/* finder-folders N7: 캔버스 탭 줄 — 좌상단 고정. 좁은 화면 탭 줄은 아래(N10).
@@ -324,17 +323,14 @@ export function WorkspaceShell() {
                     <CanvasTabs activeBoardId={boardId} />
                   </div>
                 )}
-                {/* finder-folders N10: 좁은 화면의 탭 줄 — 위 막대 아래 한 줄, 가로로 밀어 넘긴다. 앞의 폴더 단추가 Finder 를 연다. */}
+                {/* 좁은 화면: 탭 줄 대신 왼쪽 위 캔버스 이름 하나. 누르면 Finder 가 열린다. */}
                 {!simpleMode && compactControls && (
                   <div
                     data-workspace-editor-header
                     data-testid="canvas-tabs-mobile"
-                    className="fixed top-[60px] right-3 left-3 z-[var(--z-panel)] flex items-center gap-1"
+                    className="fixed top-3 left-3 z-[var(--z-panel)] flex max-w-[calc(100vw-88px)]"
                   >
                     <MobileFinderButton />
-                    <div className="min-w-0 flex-1 touch-pan-x">
-                      <CanvasTabs activeBoardId={boardId} touch />
-                    </div>
                   </div>
                 )}
                 {!simpleMode && (

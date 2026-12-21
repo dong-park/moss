@@ -10,6 +10,7 @@ import { useExportStore } from "@/state/exportStore";
 import type { Board } from "@/state/db/schema";
 import { BoardPicker } from "./BoardPicker";
 import { CanvasGlyph } from "@/components/finder/glyphs";
+import { glassBar } from "@/design/canvasControls";
 import { isCommitEnter, useImeSafeBlur } from "./ime";
 
 /**
@@ -23,10 +24,7 @@ import { isCommitEnter, useImeSafeBlur } from "./ime";
  */
 export function CanvasTabs({
   activeBoardId,
-  touch = false,
 }: {
-  /** finder-folders N10: 좁은 화면 — 손가락 크기 탭, 가로로 밀어 넘긴다. 지금 탭이 보이게 굴린다. */
-  touch?: boolean;
   /**
    * 주소(`/b/[id]`)의 캔버스. URL이 보드 전환의 원본이고 스토어 `currentBoardId`는
    * 접근 확인·문서 열기 뒤에 늦게 따라온다. 늦은 값으로 탭을 고르면 방금 닫은 탭이
@@ -78,16 +76,6 @@ export function CanvasTabs({
 
   const onlyDefault = visible.length === 1 && visible[0].id === SYSTEM_BOARD_ID;
 
-  // 좁은 화면: 지금 탭이 밀려 안 보이면 보이게 굴린다(Finder 에서 연 캔버스가 줄 끝에 붙는다).
-  const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!touch) return;
-    const el = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-canvas-tab-id]") ?? []).find(
-      (x) => x.dataset.canvasTabId === currentBoardId,
-    );
-    (el?.closest<HTMLElement>("[data-canvas-tab-wrap]") ?? el)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [touch, currentBoardId, tabIds.length]);
-
   const close = (id: string) => {
     const next = closeTab(id, (x) => byId.has(x));
     if (next !== currentBoardId) void navigateToBoard(next);
@@ -134,21 +122,15 @@ export function CanvasTabs({
 
   return (
     <div
-      data-canvas-tabs-panel={touch ? undefined : "true"}
-      className={touch ? "flex min-w-0 items-center gap-1" : "flex h-10 min-w-0 items-center gap-0.5 rounded-[14px] px-1"}
-      style={touch ? undefined : {
-        // 아래 독과 같은 반투명 유리.
-        background: "linear-gradient(rgba(255,255,255,0.86), rgba(255,255,255,0.7))",
-        backdropFilter: "blur(24px) saturate(180%)",
-        WebkitBackdropFilter: "blur(24px) saturate(180%)",
-        boxShadow: "inset 0 0 0 0.5px rgba(255,255,255,0.8), inset 0 1px 0 rgba(255,255,255,0.9), 0 0 0 0.5px rgba(0,0,0,0.12), 0 8px 24px rgba(20,30,60,0.12)",
-      }}
+      data-canvas-tabs-panel="true"
+      className="flex h-10 min-w-0 items-center gap-0.5 rounded-[14px] px-1"
+      // 아래 독과 같은 반투명 유리.
+      style={glassBar}
     >
       <div
-        ref={listRef}
         role="tablist"
         aria-label={t("workspace.canvasTabs.label")}
-        className={`flex min-w-0 items-center overflow-x-auto [scrollbar-width:none] ${touch ? "gap-1" : "gap-0.5"}`}
+        className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
       >
         {visible.map((board) => {
           const active = board.id === currentBoardId;
@@ -161,16 +143,12 @@ export function CanvasTabs({
                   data-canvas-drop-board-id={board.id}
                   data-canvas-drop={canvasDropId === board.id ? "true" : undefined}
                   className={[
-                    touch ? "group flex h-11 max-w-44 shrink-0 bg-bg/90" : "group flex h-7 max-w-48 shrink-0",
+                    "group flex h-7 max-w-48 shrink-0",
                     "items-center rounded-md border text-sm transition-colors",
                     "data-[canvas-drop=true]:border-accent-lime data-[canvas-drop=true]:bg-accent-lime/30 data-[canvas-drop=true]:ring-2 data-[canvas-drop=true]:ring-accent-lime/60",
-                    !touch
-                      ? active
-                        ? "border-transparent bg-white font-semibold text-text shadow-[0_0_0_0.5px_rgba(0,0,0,0.1),0_1px_3px_rgba(20,30,60,0.12)]"
-                        : "border-transparent text-text-muted hover:bg-black/[0.04] hover:text-text"
-                      : active
-                        ? "border-border bg-bg font-semibold text-text shadow-card"
-                        : "border-transparent text-text-muted hover:bg-panel hover:text-text",
+                    active
+                      ? "border-transparent bg-white font-semibold text-text shadow-[0_0_0_0.5px_rgba(0,0,0,0.1),0_1px_3px_rgba(20,30,60,0.12)]"
+                      : "border-transparent text-text-muted hover:bg-black/[0.04] hover:text-text",
                   ].join(" ")}
                 >
                   {editingId === board.id ? (
@@ -211,6 +189,7 @@ export function CanvasTabs({
                     <button
                       type="button"
                       aria-label={t("workspace.canvasTabs.close", { name: label })}
+                      data-tab-close={active ? "shown" : "hidden"}
                       onClick={(e) => {
                         e.stopPropagation();
                         close(board.id);

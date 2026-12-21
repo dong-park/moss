@@ -16,29 +16,34 @@ beforeEach(() => {
   useMobileCanvas.getState().close();
   useWorkspace.setState({ cards: [source, { ...source, id: "b", x: 400 }], currentBoardId: "mobile-ui", connections: [], selectedIds: ["a"], penMode: false, editingId: null, expandedCardId: null, expandedCardMode: null, canvasHasFitted: true, view: "canvas", viewport: { x: 0, y: 0, scale: 1 } });
 });
+/** 폰 카드 바의 ⋯ 메뉴에서 고른다. */
+async function pick(name: string) {
+  fireEvent.keyDown(screen.getByRole("button", { name: "카드 메뉴" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+}
 function mount(){return render(<I18nProvider locale="ko"><Canvas /><Dock /></I18nProvider>);}
 function pointer(el: Element | Window,type:string,id:number,x:number,y:number,pointerType="touch"){const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0});Object.defineProperties(e,{pointerId:{value:id},pointerType:{value:pointerType}});fireEvent(el,e);}
-it("selected mobile link offers explicit open/edit and selecting it leaves the keyboard closed", () => {
+it("selected mobile link offers explicit open/edit and selecting it leaves the keyboard closed", async () => {
   mount();
   expect(screen.getByRole("link", { name: "열기" }).getAttribute("href")).toBe("https://example.com/a");
   expect(screen.queryByRole("textbox", { name: "링크" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "주소 수정" }));
+  await pick("주소 수정");
   expect(screen.getByRole("dialog", { name: "링크 주소 수정" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
-it("touching the target in connection mode connects without selecting or opening it", () => {
+it("touching the target in connection mode connects without selecting or opening it", async () => {
   const {container}=mount();
-  fireEvent.click(screen.getByRole("button", {name:"연결"}));
+  await pick("연결");
   const target=container.querySelector('[data-card-id="b"]')!;
   pointer(target,"pointerdown",1,450,100);pointer(window,"pointerup",1,450,100);
   expect(useWorkspace.getState().connections).toHaveLength(1);
   expect(useWorkspace.getState().selectedIds).toEqual(["a"]);
   expect(useWorkspace.getState().expandedCardId).toBeNull();
 });
-it("dragging while choosing a connection target pans without connecting", () => {
+it("dragging while choosing a connection target pans without connecting", async () => {
   const {container}=mount();
-  fireEvent.click(screen.getByRole("button", {name:"연결"}));
+  await pick("연결");
   pointer(container.querySelector('[data-card-id="b"]')!,"pointerdown",1,450,100);
   pointer(window,"pointermove",1,475,125);pointer(window,"pointerup",1,475,125);
   expect(useWorkspace.getState().connections).toHaveLength(0);
@@ -46,9 +51,9 @@ it("dragging while choosing a connection target pans without connecting", () => 
   expect(useWorkspace.getState().viewport).toMatchObject({x:25,y:25});
 });
 
-it("connection target controls cannot activate through the compatibility click", () => {
+it("connection target controls cannot activate through the compatibility click", async () => {
   const {container}=mount();
-  fireEvent.click(screen.getByRole("button", {name:"연결"}));
+  await pick("연결");
   const checkbox=document.createElement("input"); checkbox.type="checkbox";
   const activate=vi.fn(); checkbox.addEventListener("click",activate);
   container.querySelector('[data-card-id="b"]')!.appendChild(checkbox);
@@ -57,23 +62,23 @@ it("connection target controls cannot activate through the compatibility click",
   expect(useWorkspace.getState().connections).toHaveLength(1);
   expect(activate).not.toHaveBeenCalled(); expect(checkbox.checked).toBe(false);
 });
-it("mouse input can finish an explicit mobile connection mode on hybrid devices", () => {
-  const {container}=mount(); fireEvent.click(screen.getByRole("button",{name:"연결"}));
+it("mouse input can finish an explicit mobile connection mode on hybrid devices", async () => {
+  const {container}=mount(); await pick("연결");
   const target=container.querySelector('[data-card-id="b"]')!;
   pointer(target,"pointerdown",4,450,100,"mouse"); pointer(window,"pointerup",4,450,100,"mouse");
   expect(useWorkspace.getState().connections).toHaveLength(1);
   expect(useMobileCanvas.getState().operation.kind).toBe("idle");
 });
-it("keeps numeric resize controls above the mobile keyboard", () => {
+it("keeps numeric resize controls above the mobile keyboard", async () => {
   const viewport=Object.assign(new EventTarget(), {height:300,offsetTop:0});
   vi.stubGlobal("visualViewport",viewport);
-  mount(); fireEvent.click(screen.getByRole("button",{name:"크기"}));
+  mount(); await pick("크기");
   const toolbar=screen.getByRole("toolbar",{name:"선택한 카드 도구"});
   expect(toolbar.style.bottom).toContain(`${window.innerHeight-300+20}px`);
 });
-it("numeric input reflects the clamped width even when the card is already at its limit",()=>{
+it("numeric input reflects the clamped width even when the card is already at its limit",async () => {
   useWorkspace.setState(s=>({cards:s.cards.map(c=>c.id==="a"?{...c,width:CARD_MAX_WIDTH}:c)}));
-  mount();fireEvent.click(screen.getByRole("button",{name:"크기"}));
+  mount();await pick("크기");
   const input=screen.getByRole("spinbutton",{name:"폭"}) as HTMLInputElement;
   fireEvent.change(input,{target:{value:"99999"}});fireEvent.blur(input);
   expect(Number(input.value)).toBe(useWorkspace.getState().cards.find(c=>c.id==="a")!.width);
@@ -81,11 +86,12 @@ it("numeric input reflects the clamped width even when the card is already at it
 
 it("link actions keep URL editing as the only edit entry while retaining explicit movement",()=>{
  mount();expect(screen.queryByRole("button",{name:"편집"})).toBeNull();
- expect(screen.getByRole("button",{name:"주소 수정"})).toBeTruthy();
+ // 주소 수정은 ⋯ 카드 메뉴 안에 있다.
+ expect(screen.getByRole("button",{name:"카드 메뉴"})).toBeTruthy();
  expect(screen.getByRole("button",{name:"끌어서 이동"})).toBeTruthy();
 });
-it.each(["연결","크기","주소 수정"])("hides the floating move action during %s",name=>{
- mount();fireEvent.click(screen.getByRole("button",{name}));
+it.each(["연결","크기","주소 수정"])("hides the floating move action during %s",async name=>{
+ mount();await pick(name);
  expect(screen.queryByRole("button",{name:"끌어서 이동"})).toBeNull();
 });
 it("main memo edit remains singular and enters the explicit edit mode",()=>{

@@ -44,6 +44,7 @@ it("enters editing explicitly and Done keeps the title and closes the detail", a
 
 it("creates a mobile memo directly in the full editor instead of inline canvas input", () => {
   render(<I18nProvider locale="ko"><Dock /><MemoExpandDialog /></I18nProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "만들기" }));
   fireEvent.click(screen.getByRole("button", { name: "메모" }));
   const state = useWorkspace.getState();
   expect(state.expandedCardId).toBe(state.selectedIds[0]);

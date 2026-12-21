@@ -66,3 +66,15 @@ describe("MemoTitleRow — 편집 동작 (AC-2·AC-5)", () => {
     expect(onBlur).toHaveBeenCalledWith(target);
   });
 });
+
+describe("MemoTitleRow — 앞면 고치기 줄바꿈", () => {
+  it("앞면 고치기는 읽기처럼 줄을 바꾸는 textarea 이고, 붙여 넣은 줄바꿈은 지운다", () => {
+    const onCommit = vi.fn();
+    render(<MemoTitleRow editable variant="front" title="" onCommit={onCommit} />);
+    const field = screen.getByLabelText("메모 제목");
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field.className).toContain("break-keep");
+    fireEvent.change(field, { target: { value: "첫 줄\n둘째 줄" } });
+    expect(onCommit).toHaveBeenLastCalledWith("첫 줄둘째 줄");
+  });
+});

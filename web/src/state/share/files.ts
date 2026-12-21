@@ -8,6 +8,7 @@
  */
 import { apiBaseUrl, AuthRequestError } from "@/state/auth";
 import { readErrorBody } from "@/state/auth/api";
+import { toServerBoardId } from "./accountHome";
 
 export interface BoardFile {
   /** 서버 발급 UUID. Y.Doc의 `files` 맵 값으로 동기화된다. */
@@ -32,7 +33,7 @@ export const realFilesApi: FilesApi = {
     const form = new FormData();
     // Content-Type을 직접 지정하지 않는다 — 브라우저가 multipart boundary를 붙인다.
     form.append("file", file, filename);
-    const res = await fetch(`${apiBaseUrl()}/boards/${encodeURIComponent(boardId)}/files`, {
+    const res = await fetch(`${apiBaseUrl()}/boards/${encodeURIComponent(toServerBoardId(boardId))}/files`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}` },
       body: form,
@@ -47,7 +48,7 @@ export const realFilesApi: FilesApi = {
 
   async download(boardId, fileId, accessToken) {
     const res = await fetch(
-      `${apiBaseUrl()}/boards/${encodeURIComponent(boardId)}/files/${encodeURIComponent(fileId)}`,
+      `${apiBaseUrl()}/boards/${encodeURIComponent(toServerBoardId(boardId))}/files/${encodeURIComponent(fileId)}`,
       { headers: { Authorization: `Bearer ${accessToken}` } },
     );
     if (!res.ok) {

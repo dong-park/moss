@@ -340,6 +340,36 @@ describe("시작점이 주인 (D4=A · D12=A)", () => {
 });
 
 describe("천으로 닦기 (T8)", () => {
+  it("문지르는 동안 천 자국이 보이고, 떼면 지운 획이 흐려지는 효과 뒤에 걷힌다", async () => {
+    const { root, container } = await mountCanvas();
+    act(() => {
+      useWorkspace.getState().addWallStroke({
+        points: [
+          { x: 0, y: 100 },
+          { x: 200, y: 100 },
+        ],
+        color: "black",
+        width: "thin",
+      });
+    });
+    act(() => useWorkspace.getState().holdCloth());
+
+    pointer(root, "pointerDown", { clientX: 90, clientY: 100 });
+    pointer(root, "pointerMove", { clientX: 110, clientY: 100 });
+    expect(container.querySelector('[data-wall-wipe="true"]')).toBeTruthy();
+    expect(container.querySelector('[data-wall-erase-ghost="true"]')).toBeNull();
+    pointer(root, "pointerUp", { clientX: 110, clientY: 100 });
+
+    expect(container.querySelector('[data-wall-wipe="true"]')).toBeNull();
+    const ghost = container.querySelector('[data-wall-erase-ghost="true"]');
+    expect(ghost).toBeTruthy();
+    expect(ghost?.getAttribute("class")).toContain("moss-erase-ghost");
+    // jsdom에는 CSS 애니메이션이 없어 React가 접두어 붙은 이름으로 듣는다 — 둘 다 보낸다.
+    fireEvent.animationEnd(ghost!);
+    fireEvent(ghost!, new Event("webkitAnimationEnd", { bubbles: true }));
+    expect(container.querySelector('[data-wall-erase-ghost="true"]')).toBeNull();
+  });
+
   it("천으로 문지른 자리만 지워지고, 지운 획은 ⌘Z로 돌아온다", async () => {
     const { root } = await mountCanvas();
     let line!: { id: string };

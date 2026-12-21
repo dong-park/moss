@@ -36,14 +36,15 @@ it("content overview excludes frame whitespace without changing cards", () => {
   expect(useWorkspace.getState().viewport).toEqual({ x: 200, y: 100, scale: 1 });
   expect(useWorkspace.getState().cards).toEqual(cards);
   useWorkspace.getState().fitAllCards({ width: 800, height: 600, insets: { top: 0, bottom: 0, left: 0, right: 0 } });
-  expect(useWorkspace.getState().viewport.scale).toBe(0.5);
+  // 판 이름표 자리(화면 24px)를 위에 비우므로 (600 - 24) / 1200.
+  expect(useWorkspace.getState().viewport.scale).toBe(0.48);
 });
 
 it("content overview still includes non-frame cards and falls back for a frame-only board", () => {
   const frame: Card = { id: "f", kind: "frame", x: 0, y: 0, width: 1200, height: 1200, content: "" };
   const fit = () => useWorkspace.getState().fitAllCards({ width: 600, height: 600, insets: { top: 0, bottom: 0, left: 0, right: 0 }, contentOnly: true });
   useWorkspace.setState({ cards: [frame] }); fit();
-  expect(useWorkspace.getState().viewport.scale).toBe(0.5);
+  expect(useWorkspace.getState().viewport.scale).toBe(0.48);
   useWorkspace.setState({ cards: [frame, { ...text, kind: "photo", width: 200, height: 200, x: 2000 }] }); fit();
   expect(useWorkspace.getState().viewport).toEqual({ x: -1800, y: 100, scale: 1 });
 });

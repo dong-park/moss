@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
 import { MAX_SCALE, MIN_SCALE, useWorkspace } from "@/state/workspace";
-import { ZoomBar } from "@/components/workspace/ZoomBar";
+import { ZoomBar, overviewCanvas } from "@/components/workspace/ZoomBar";
 import { zoomBottom } from "@/design/canvasControls";
 
 /**
@@ -88,18 +88,31 @@ it("overview reserves measured safe-area controls relative to the canvas", () =>
   const root = document.createElement("div");
   root.dataset.canvasRoot = "true";
   root.getBoundingClientRect = () => ({ width: 390, height: 700, bottom: 750 }) as DOMRect;
-  document.body.appendChild(root);
+  const control = document.createElement("button");
+  control.dataset.canvasControl = "dock";
+  control.getBoundingClientRect = () => ({ top: 565, bottom: 617 }) as DOMRect;
+  document.body.append(root, control);
   const fit = vi.spyOn(useWorkspace.getState(), "fitAllCards");
-  const { container } = wrap();
-  const zoom = container.querySelector('[data-canvas-control="zoom"]')!;
-  vi.spyOn(zoom, "getBoundingClientRect").mockReturnValue({ top: 565, bottom: 617 } as DOMRect);
   try {
-    fireEvent.click(btn("전체 보기"));
+    overviewCanvas();
+    // 폰 위 줄(12 + 44) 아래 여백 12, 아래는 잰 단추 위로 750 - 565 + 12.
     expect(fit).toHaveBeenCalledWith({ width: 390, height: 700,
-      insets: { top: 64, left: 24, right: 24, bottom: 197 } });
+      insets: { top: 68, left: 24, right: 24, bottom: 197 } });
   } finally {
     fit.mockRestore();
     root.remove();
+    control.remove();
+  }
+});
+
+it("draws no zoom bar on a phone — pinch zooms and the account menu has 전체 보기", () => {
+  const original = window.innerWidth;
+  try {
+    window.innerWidth = 390;
+    const { container } = wrap();
+    expect(container.querySelector('[data-canvas-control="zoom"]')).toBeNull();
+  } finally {
+    window.innerWidth = original;
   }
 });
 

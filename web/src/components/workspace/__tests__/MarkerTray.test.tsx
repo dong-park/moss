@@ -1,12 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace } from "@/state/workspace";
 import { MarkerTray } from "@/components/workspace/MarkerTray";
 
 /**
- * 마카는 독 버튼 하나다. 색·굵기·천은 그 메뉴 안에만 있다.
+ * 마카는 독 버튼 하나다. 터치 기기에서는 색·굵기·천이 그 메뉴 안에 있다.
+ * 마우스에서는 버튼이 마카를 들고 내려놓기만 한다. 색·굵기는 캔버스 오른쪽 클릭 팔레트에 있다.
  */
+
+function stubPointer(coarse: boolean) {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: coarse && query.includes("coarse"),
+      addEventListener() {},
+      removeEventListener() {},
+    })),
+  );
+}
 
 function mount() {
   return render(
@@ -33,14 +45,40 @@ beforeEach(() => {
 
 afterEach(() => {
   useWorkspace.setState({ heldTool: null });
+  vi.unstubAllGlobals();
 });
 
-describe("마카 버튼 하나", () => {
+describe("마우스: 마카 버튼은 들고 내려놓기만 한다", () => {
+  beforeEach(() => stubPointer(false));
+
+  it("누르면 마지막 색 마카를 들고 메뉴는 열지 않는다", () => {
+    useWorkspace.setState({ lastMarkerColor: "red" });
+    mount();
+    openMenu();
+    expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "red" });
+    expect(document.querySelector("[data-marker-panel]")).toBeNull();
+    expect(screen.getByRole("button", { name: "마카" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("든 채 다시 누르면 내려놓는다. 천을 들었어도 내려놓는다", () => {
+    mount();
+    openMenu();
+    openMenu();
+    expect(useWorkspace.getState().heldTool).toBeNull();
+    useWorkspace.getState().holdCloth();
+    openMenu();
+    expect(useWorkspace.getState().heldTool).toBeNull();
+  });
+});
+
+describe("터치: 마카 버튼 하나가 메뉴를 연다", () => {
+  beforeEach(() => stubPointer(true));
+
   it("독에는 마카 버튼만 있고 색과 천은 메뉴를 열기 전에는 없다", () => {
     mount();
     expect(screen.getByRole("button", { name: "마카" }).getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByRole("radio", { name: "파랑" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "천 지우개" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "지우개" })).toBeNull();
     expect(useWorkspace.getState().heldTool).toBeNull();
   });
 
@@ -49,7 +87,7 @@ describe("마카 버튼 하나", () => {
     openMenu();
     expect(screen.getAllByRole("radio", { name: /검정|파랑|빨강|초록/ })).toHaveLength(4);
     expect(screen.getAllByRole("radio", { name: /가늘게|보통|굵게/ })).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "천 지우개" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "지우개" })).toBeTruthy();
   });
 
   it("색을 고르면 그 마카를 집고, 같은 색을 다시 고르면 내려놓는다", () => {
@@ -75,11 +113,11 @@ describe("마카 버튼 하나", () => {
     mount();
     openMenu();
     fireEvent.click(screen.getByRole("radio", { name: "초록" }));
-    fireEvent.click(screen.getByRole("button", { name: "천 지우개" }));
+    fireEvent.click(screen.getByRole("button", { name: "지우개" }));
     expect(useWorkspace.getState().heldTool).toEqual({ kind: "cloth" });
-    expect(screen.getByRole("button", { name: "천 지우개" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "지우개" }).getAttribute("aria-pressed")).toBe("true");
 
-    fireEvent.click(screen.getByRole("button", { name: "천 지우개" }));
+    fireEvent.click(screen.getByRole("button", { name: "지우개" }));
     expect(useWorkspace.getState().heldTool).toBeNull();
   });
 

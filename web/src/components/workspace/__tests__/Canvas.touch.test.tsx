@@ -1,6 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { Canvas } from "../Canvas";
+import { overviewCanvas } from "../ZoomBar";
 import { useMobileCanvas } from "../mobileCanvas";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace } from "@/state/workspace";
@@ -163,17 +164,18 @@ it("editable controls and pen mode receive touch input without canvas navigation
   pointer(window, "pointermove", 2, 200, 200);
   expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale: 1 });
 });
-it("overview button uses measured canvas bounds, includes a frame-only canvas and handles empty", () => {
-  const { root } = mount();
+it("overview uses measured canvas bounds, includes a frame-only canvas and handles empty", () => {
+  mount();
   useWorkspace.setState({ cards: [{ id: "b", kind: "frame", x: 3000, y: 4000, width: 240, height: 160, content: "" }] });
-  fireEvent.click(root.querySelector('[aria-label="전체 보기"]')!);
+  // 폰에는 줌 바가 없다 — 계정 메뉴의 「전체 보기」가 같은 overviewCanvas 를 부른다.
+  act(() => overviewCanvas());
   const v = useWorkspace.getState().viewport;
   expect(v.scale).toBe(1);
   expect(3000 + v.x).toBeCloseTo(75);
-  // Two mobile control rows reserve 148px rather than the old 96px.
-  expect(4000 + v.y).toBeCloseTo(228);
+  // 아래는 + 단추 줄 88px, 위는 위 줄 68px 에 판 이름표 24px — (92 + 700 - 88) / 2 - 80.
+  expect(4000 + v.y).toBeCloseTo(272);
   useWorkspace.setState({ cards: [] });
-  fireEvent.click(root.querySelector('[aria-label="전체 보기"]')!);
+  act(() => overviewCanvas());
   expect(useWorkspace.getState().viewport).toEqual({ x: 0, y: 0, scale: 1 });
 });
 it("pinch can return to a fitted scale below MIN_SCALE without jumping to 25%", () => {
