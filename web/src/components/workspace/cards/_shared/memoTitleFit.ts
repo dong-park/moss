@@ -24,6 +24,18 @@ export function maxTitleCss(scale = 1): string {
 }
 
 /**
+ * moss/250: 크기 단계를 얹은 글자 크기. null 이면 그 단계의 최대 크기(CSS clamp)다.
+ * - M 이 줄지 않았으면(fitM null) 그 단계 최대 크기에서 줄인 값(fitScaled)을 쓴다.
+ * - M 이 이미 줄었으면 더 큰 크기는 들어가지 않는다. 그래도 단계 차이가 보이게 줄인 M 에 배율을 곱한다
+ *   — L·XL 의 긴 제목은 카드에서 넘쳐 잘린다(고른 사람이 크게 보기를 원했다).
+ */
+export function stepTitlePx(fitM: number | null, fitScaled: number | null, scale: number): number | null {
+  if (scale === 1) return fitM;
+  if (fitM === null) return fitScaled;
+  return Math.round(fitM * scale * 100) / 100;
+}
+
+/**
  * 글이 들어가는 가장 큰 글자 크기(px)를 찾는다. 최대 크기로 들어가면 null.
  * heightAt(px)는 그 크기로 감쌌을 때 글 높이를 돌려준다.
  */

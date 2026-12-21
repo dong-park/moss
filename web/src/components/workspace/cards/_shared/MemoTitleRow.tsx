@@ -16,7 +16,7 @@
 
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import styles from "./memoMobile.module.css";
-import { fitTitlePx, maxTitleCss, TITLE_LINE_HEIGHT, TITLE_SIZE_SCALE } from "./memoTitleFit";
+import { fitTitlePx, maxTitleCss, stepTitlePx, TITLE_LINE_HEIGHT, TITLE_SIZE_SCALE } from "./memoTitleFit";
 import type { MemoTitleAlign, TextSize } from "@/state/db/schema";
 import { t } from "@/i18n";
 import { isCommitEnter, useImeSafeBlur } from "../../ime";
@@ -63,16 +63,12 @@ function useFrontTitleFit(
       });
       probe.textContent = text;
       box.appendChild(probe);
-      const next = fitTitlePx(
-        (p) => {
-          probe.style.fontSize = `${p}px`;
-          return probe.offsetHeight;
-        },
-        w,
-        h,
-        maxLines,
-        scale,
-      );
+      const heightAt = (p: number) => {
+        probe.style.fontSize = `${p}px`;
+        return probe.offsetHeight;
+      };
+      const fitM = fitTitlePx(heightAt, w, h, maxLines);
+      const next = stepTitlePx(fitM, scale === 1 ? fitM : fitTitlePx(heightAt, w, h, maxLines, scale), scale);
       probe.remove();
       setPx(next);
     };
