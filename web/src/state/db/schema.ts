@@ -45,6 +45,9 @@ export type NoteKind =
  */
 export type TextSize = "s" | "m" | "l" | "xl";
 
+/** moss/250: 메모 앞면 제목 자리. 왼쪽 위(기본), 한가운데(가로·세로), 오른쪽 위. */
+export type MemoTitleAlign = "topLeft" | "center" | "topRight";
+
 export interface Note {
   id: string;
   boardId: string | null;
@@ -90,6 +93,10 @@ export interface Note {
    * textSize는 옛 클라이언트를 위해 가장 가까운 단계로 함께 둔다. 비인덱스 optional.
    */
   textSizePx?: number;
+  /** moss/250: 메모 앞면 제목 자리. 없으면 왼쪽 위. 비인덱스 optional. */
+  titleAlign?: MemoTitleAlign;
+  /** moss/250: 메모 앞면 제목 크기 단계. 없으면 "m"(카드 폭 기준 지금 크기). 비인덱스 optional. */
+  titleSize?: TextSize;
   /**
    * textbox 칸의 최소 높이. 새로 만든 텍스트는 220×130 칸으로 시작하고, 글이 넘치면 높이만 는다.
    * 옛 행은 없다 — 내용 높이 그대로. 비인덱스 optional.

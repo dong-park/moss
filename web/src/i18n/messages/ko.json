@@ -353,6 +353,20 @@
       "viewOnlyShort": "보기 전용",
       "failed": "카드를 옮기지 못했어요. 카드는 그대로 있어요"
     },
+    "memoToolbar": {
+      "label": "메모 서식",
+      "align": {
+        "topLeft": "제목 왼쪽 위",
+        "center": "제목 한가운데",
+        "topRight": "제목 오른쪽 위"
+      },
+      "size": {
+        "s": "제목 작게",
+        "m": "제목 보통",
+        "l": "제목 크게",
+        "xl": "제목 아주 크게"
+      }
+    },
     "memoColor": {
       "menu": "색",
       "default": "기본",

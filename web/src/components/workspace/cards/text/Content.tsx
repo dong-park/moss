@@ -18,6 +18,13 @@ import { LinkFace } from "./LinkFace";
 import { LinkInputFace } from "./LinkInputFace";
 import { IndexFace } from "./IndexFace";
 
+// moss/250: 앞면 제목 자리 — 한가운데는 가로·세로 모두 가운데다.
+const TITLE_ALIGN_CLASS: Record<string, string> = {
+  topLeft: "items-start justify-start",
+  center: "items-center justify-center",
+  topRight: "items-start justify-end",
+};
+
 // 종이 사진. 색조 층 mask도 같은 파일이어야 종이 바깥 투명부에 색이 안 칠해진다.
 export const MEMO_PAPER = 'url("/cards/v2/text.png") 0 0 / 100% 100% no-repeat';
 
@@ -172,7 +179,8 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
       {/* 제목 글자 크기가 카드 폭(cqw)을 따르도록 크기 컨테이너로 둔다. */}
       <div
         data-memo-front-title=""
-        className="absolute inset-0 flex items-start justify-start"
+        data-memo-title-align={card.titleAlign ?? "topLeft"}
+        className={`absolute inset-0 flex ${TITLE_ALIGN_CLASS[card.titleAlign ?? "topLeft"] ?? TITLE_ALIGN_CLASS.topLeft}`}
         style={{ containerType: "inline-size", padding: "var(--memo-pad) var(--memo-pad-x)" }}
       >
         <MemoTitleRow
@@ -181,6 +189,9 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
           variant="front"
           // 썸네일이 왼쪽 아래를 쓰면 제목은 두 줄까지 — 겹치지 않는다.
           frontLines={images.length > 0 ? 2 : 4}
+          // moss/250: 막대에서 고른 자리·크기. 없으면 왼쪽 위·M — 지금과 같다.
+          align={card.titleAlign}
+          size={card.titleSize}
           // 2026-12-14 사용자 결정: 제목이 없으면 앞면은 비워 둔다(안내 글씨 없음).
           placeholder=""
           inputRef={titleInputRef}
