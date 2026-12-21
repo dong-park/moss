@@ -24,6 +24,7 @@ import {
   type Folder,
   type Note,
   type NoteKind,
+  type MemoTitleAlign,
   type TextSize,
   type StrokePoint,
   type WallStroke,
@@ -277,6 +278,10 @@ export interface Card {
   textSize?: TextSize;
   /** textbox 글자 크기 px(8~120). 있으면 textSize보다 먼저 쓴다. */
   textSizePx?: number;
+  /** moss/250: 메모 앞면 제목 자리. 없으면 왼쪽 위. */
+  titleAlign?: MemoTitleAlign;
+  /** moss/250: 메모 앞면 제목 크기 단계. 없으면 "m". */
+  titleSize?: TextSize;
   /** textbox 칸의 최소 높이. 새 텍스트는 130으로 시작하고 넘치면 높이만 는다. */
   minHeight?: number;
   /**
@@ -875,6 +880,8 @@ interface WorkspaceState {
    * 메모가 아닌 카드와 이미 그 색인 메모는 건드리지 않는다.
    */
   setMemoColor: (ids: string[], color: MemoColor | null) => void;
+  /** moss/250: 메모(kind "text") 앞면 제목의 자리·크기 단계를 바꾼다. 지정한 항목만, 즉시 영속. */
+  setMemoTitleStyle: (id: string, style: { titleAlign?: MemoTitleAlign; titleSize?: TextSize }) => void;
   /**
    * 040: 고른 카드(2장 이상)를 한 변에 맞춘다. 기록 1단계 — ⌘Z 한 번에 모두 돌아간다.
    * 판을 옮기면 고르지 않은 멤버도 같은 만큼 따라간다(moveSelectedBy와 같다).
@@ -1390,6 +1397,8 @@ function decodeNoteToCard(note: Note): Card {
     color: note.color,
     textSize: note.textSize,
     textSizePx: note.textSizePx,
+    titleAlign: note.titleAlign,
+    titleSize: note.titleSize,
     minHeight: note.minHeight,
     autoWidth: note.autoWidth,
     fixedHeight: note.fixedHeight,
@@ -1571,6 +1580,8 @@ function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
     ...(card.color !== undefined ? { color: card.color } : {}),
     ...(card.textSize !== undefined ? { textSize: card.textSize } : {}),
     ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
+    ...(card.titleAlign !== undefined ? { titleAlign: card.titleAlign } : {}),
+    ...(card.titleSize !== undefined ? { titleSize: card.titleSize } : {}),
     ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
     ...(card.fixedHeight !== undefined ? { fixedHeight: card.fixedHeight } : {}),
@@ -1681,6 +1692,8 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
     ...(card.color !== undefined ? { color: card.color } : {}),
     ...(card.textSize !== undefined ? { textSize: card.textSize } : {}),
     ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
+    ...(card.titleAlign !== undefined ? { titleAlign: card.titleAlign } : {}),
+    ...(card.titleSize !== undefined ? { titleSize: card.titleSize } : {}),
     ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
     ...(card.fixedHeight !== undefined ? { fixedHeight: card.fixedHeight } : {}),
@@ -4491,6 +4504,30 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     for (const card of changed) persistCardDebounced(card, boardId);
   },
 
+  setMemoTitleStyle: (id, style) => {
+    let updated: Card | undefined;
+    set((s) => ({
+      cards: s.cards.map((c) => {
+        if (c.id !== id || c.kind !== "text") return c;
+        const align = style.titleAlign ?? c.titleAlign;
+        const size = style.titleSize ?? c.titleSize;
+        if (align === c.titleAlign && size === c.titleSize) return c;
+        // 한 번 고른 값은 기본값(왼쪽 위·M)이어도 그대로 적는다 — 저장 patch 는 undefined 로 칸을 지우지 못한다.
+        updated = {
+          ...c,
+          ...(align !== undefined ? { titleAlign: align } : {}),
+          ...(size !== undefined ? { titleSize: size } : {}),
+        };
+        return updated;
+      }),
+    }));
+    // 막대 클릭은 드물다 — 새로고침 뒤에도 남게 바로 저장한다(setTextStyle과 같다).
+    if (updated) {
+      cancelPersist(id);
+      void persistCard(updated, get().currentBoardId);
+    }
+  },
+
   setCardRotation: (id, deg) => {
     if (!Number.isFinite(deg)) return;
     let updated: Card | undefined;
@@ -5868,6 +5905,7 @@ const RECORDED_ACTIONS = [
   "setTitle",
   "commitTitle",
   "setMemoColor",
+  "setMemoTitleStyle",
   "alignSelected",
   "setCardRotation",
   "setTextStyle",

@@ -4,9 +4,23 @@
 export const TITLE_LINE_HEIGHT = 1.15;
 export const TITLE_MIN_PX = 12;
 
-/** CSS `clamp(18px, 22cqw, 140px)`와 같은 최대 크기. */
-export function maxTitlePx(availWidth: number): number {
-  return Math.min(140, Math.max(18, availWidth * 0.22));
+/**
+ * moss/250: 앞면 제목 크기 단계의 배율. M(1)이 지금 크기이고, 모든 단계가 카드 폭을 따라 커진다.
+ * 배율은 최대 크기 식(clamp)의 세 값에 모두 곱한다.
+ */
+export const TITLE_SIZE_SCALE = { s: 0.7, m: 1, l: 1.3, xl: 1.6 } as const;
+export type TitleSizeStep = keyof typeof TITLE_SIZE_SCALE;
+
+/** CSS `clamp(18px, 22cqw, 140px)`와 같은 최대 크기. scale 은 크기 단계 배율. */
+export function maxTitlePx(availWidth: number, scale = 1): number {
+  return Math.min(140 * scale, Math.max(18 * scale, availWidth * 0.22 * scale));
+}
+
+/** maxTitlePx 와 같은 식의 CSS 값. */
+export function maxTitleCss(scale = 1): string {
+  if (scale === 1) return "clamp(18px, 22cqw, 140px)";
+  const r = (n: number) => Math.round(n * scale * 100) / 100;
+  return `clamp(${r(18)}px, ${r(22)}cqw, ${r(140)}px)`;
 }
 
 /**
@@ -18,10 +32,11 @@ export function fitTitlePx(
   availWidth: number,
   availHeight: number,
   maxLines: number,
+  scale = 1,
 ): number | null {
   const fits = (px: number) =>
     heightAt(px) <= Math.min(availHeight, maxLines * TITLE_LINE_HEIGHT * px) + 1;
-  const max = Math.floor(maxTitlePx(availWidth));
+  const max = Math.floor(maxTitlePx(availWidth, scale));
   if (fits(max)) return null;
   let lo = TITLE_MIN_PX;
   let hi = max - 1;

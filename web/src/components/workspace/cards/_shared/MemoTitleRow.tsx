@@ -16,7 +16,8 @@
 
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import styles from "./memoMobile.module.css";
-import { fitTitlePx, TITLE_LINE_HEIGHT } from "./memoTitleFit";
+import { fitTitlePx, maxTitleCss, TITLE_LINE_HEIGHT, TITLE_SIZE_SCALE } from "./memoTitleFit";
+import type { MemoTitleAlign, TextSize } from "@/state/db/schema";
 import { t } from "@/i18n";
 import { isCommitEnter, useImeSafeBlur } from "../../ime";
 import {
@@ -35,6 +36,7 @@ function useFrontTitleFit(
   text: string,
   maxLines: number,
   enabled: boolean,
+  scale: number,
 ): number | null {
   const [px, setPx] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -69,6 +71,7 @@ function useFrontTitleFit(
         w,
         h,
         maxLines,
+        scale,
       );
       probe.remove();
       setPx(next);
@@ -82,7 +85,7 @@ function useFrontTitleFit(
       alive = false;
       ro?.disconnect();
     };
-  }, [ref, text, maxLines, enabled]);
+  }, [ref, text, maxLines, enabled, scale]);
   return px;
 }
 
@@ -91,6 +94,8 @@ export function MemoTitleRow({
   editable = false,
   variant = "column",
   frontLines = 4,
+  align = "topLeft",
+  size = "m",
   placeholder,
   inputRef,
   autoFocus,
@@ -109,6 +114,10 @@ export function MemoTitleRow({
   variant?: "column" | "front";
   /** front 읽기에서 감쌀 최대 줄 수. 기본 4, 앞면 썸네일이 있으면 2(moss/090). */
   frontLines?: number;
+  /** moss/250: front 제목 자리. 줄 맞춤도 따라간다(왼쪽 위 left, 한가운데 center, 오른쪽 위 right). */
+  align?: MemoTitleAlign;
+  /** moss/250: front 제목 크기 단계. M 이 지금 크기다. */
+  size?: TextSize;
   /** front 변형에서 제목이 비었을 때 보여줄 흐린 글씨. */
   placeholder?: string;
   /** 앞면은 편집 진입 시 이 입력에 포커스를 박는다(FEAT-memo-front-title-only). */
@@ -125,7 +134,8 @@ export function MemoTitleRow({
   const handleBlur = useImeSafeBlur<TitleField>((e) => onBlur?.(e.relatedTarget));
   const front = variant === "front";
   const frontRef = useRef<HTMLElement>(null);
-  const fitPx = useFrontTitleFit(frontRef, title, frontLines, front);
+  const scale = TITLE_SIZE_SCALE[size] ?? 1;
+  const fitPx = useFrontTitleFit(frontRef, title, frontLines, front, scale);
   useImperativeHandle(
     inputRef,
     () =>
@@ -137,16 +147,19 @@ export function MemoTitleRow({
   // 앞면 제목은 카드 폭(cqw)에 맞춰 커지되 글이 메모 안에 다 들어가게 줄인다.
   // 멀리 줌에서는 화면 기준 하한(--memo-title-floor × 역배율)보다 작아지지 않는다.
   // 손글씨는 같은 크기의 고딕보다 작아 보여 폭 비율을 크게 잡는다.
-  const frontFontSize = `max(${fitPx == null ? "clamp(18px, 22cqw, 140px)" : `${fitPx}px`}, calc(var(--memo-title-floor, 0px) * var(--zoom-inv, 1)))`;
+  const frontFontSize = `max(${fitPx == null ? maxTitleCss(scale) : `${fitPx}px`}, calc(var(--memo-title-floor, 0px) * var(--zoom-inv, 1)))`;
   const frontFont: React.CSSProperties = {
     fontFamily: "var(--font-memo-hand), var(--font-sans)",
     fontSize: frontFontSize,
     lineHeight: 1.15,
-    textAlign: "left",
+    textAlign: align === "center" ? "center" : align === "topRight" ? "right" : "left",
   };
   const style: React.CSSProperties = front
     ? // globals.css 의 `*:focus-visible` 링이 층 밖이라 focus-visible:outline-none 보다 이긴다.
-      { ...frontFont, width: "100%", height: "100%", padding: 0, outline: "none" }
+      // 한가운데는 입력 칸도 글 높이만큼만 차지해야 세로 가운데에 선다.
+      align === "center"
+      ? { ...frontFont, width: "100%", height: "auto", maxHeight: "100%", fieldSizing: "content", padding: 0, outline: "none" } as React.CSSProperties
+      : { ...frontFont, width: "100%", height: "100%", padding: 0, outline: "none" }
     : // 창의 제목 줄도 포커스 링을 끈다 — 본문 위에 테두리 상자처럼 보였다(2026-12-14 사용자 결정).
       { width: MEMO_CONTENT_WIDTH, height: MEMO_TITLE_ROW_HEIGHT, padding: "0 9px", outline: "none", fontSize: MEMO_TITLE_FONT_PX };
 
