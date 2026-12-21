@@ -8,6 +8,12 @@ import { apiBaseUrl, AuthRequestError, type BoardSummary } from "@/state/auth";
 import type { FolderSummary } from "@/state/auth/types";
 import { readErrorBody } from "@/state/auth/api";
 import type { BoardMember, BoardToken, ServerUsage } from "./types";
+import { fromServerBoardId, toServerBoardId } from "./accountHome";
+
+/** moss/160: 보드 경로 조각. 기본 캔버스는 계정 기본 캔버스 서버 id 로 바꾼다. */
+function boardPath(boardId: string): string {
+  return encodeURIComponent(toServerBoardId(boardId));
+}
 
 export interface ShareApi {
   /**
@@ -55,29 +61,35 @@ async function request<T>({ method, path, accessToken, body }: RequestInit_): Pr
   return (await res.json()) as T;
 }
 
+/** moss/160: 서버가 돌려준 보드 요약의 id 를 이 기기 id 로 바꾼다(계정 기본 캔버스 → 고정 id). */
+function localSummary(summary: BoardSummary): BoardSummary {
+  const id = fromServerBoardId(summary.id);
+  return id === summary.id ? summary : { ...summary, id };
+}
+
 export const realShareApi: ShareApi = {
-  share: (boardId, name, accessToken, folderId) =>
-    request<BoardSummary>({
+  share: async (boardId, name, accessToken, folderId) =>
+    localSummary(await request<BoardSummary>({
       method: "POST",
-      path: `/boards/${encodeURIComponent(boardId)}/share`,
+      path: `/boards/${boardPath(boardId)}/share`,
       accessToken,
       body: folderId ? { name, folderId } : { name },
-    }),
+    })),
 
   boardToken: (boardId, accessToken) =>
     request<BoardToken>({
       method: "POST",
-      path: `/boards/${encodeURIComponent(boardId)}/token`,
+      path: `/boards/${boardPath(boardId)}/token`,
       accessToken,
     }),
 
   unshare: (boardId, accessToken) =>
-    request<void>({ method: "DELETE", path: `/boards/${encodeURIComponent(boardId)}/share`, accessToken }),
+    request<void>({ method: "DELETE", path: `/boards/${boardPath(boardId)}/share`, accessToken }),
 
   reissueInvite: async (boardId, accessToken) => {
     const res = await request<{ inviteToken: string }>({
       method: "POST",
-      path: `/boards/${encodeURIComponent(boardId)}/invites`,
+      path: `/boards/${boardPath(boardId)}/invites`,
       accessToken,
     });
     return res.inviteToken;
@@ -86,19 +98,19 @@ export const realShareApi: ShareApi = {
   removeMember: (boardId, userId, accessToken) =>
     request<void>({
       method: "DELETE",
-      path: `/boards/${encodeURIComponent(boardId)}/members/${encodeURIComponent(userId)}`,
+      path: `/boards/${boardPath(boardId)}/members/${encodeURIComponent(userId)}`,
       accessToken,
     }),
 
   members: (boardId, accessToken) =>
     request<BoardMember[]>({
       method: "GET",
-      path: `/boards/${encodeURIComponent(boardId)}/members`,
+      path: `/boards/${boardPath(boardId)}/members`,
       accessToken,
     }),
 
-  myBoards: (accessToken) =>
-    request<BoardSummary[]>({ method: "GET", path: "/me/boards", accessToken }),
+  myBoards: async (accessToken) =>
+    (await request<BoardSummary[]>({ method: "GET", path: "/me/boards", accessToken })).map(localSummary),
 
   usage: (accessToken) => request<ServerUsage>({ method: "GET", path: "/me/usage", accessToken }),
 };

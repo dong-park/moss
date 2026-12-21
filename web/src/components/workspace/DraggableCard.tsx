@@ -32,13 +32,15 @@ import {
   memoLiftedTransform,
   type MemoColor,
 } from "./memoVariety"; // FEAT-memo-variety
-import { AIOptOutBadge } from "@/components/privacy/AIOptOutBadge";
 import { ExpandIcon } from "@/components/icons";
 import { useT } from "@/i18n/Provider";
 import { nextTiltAngle } from "./dragTilt";
 import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { beginUndoGroup, endUndoGroup, type UndoGroupToken } from "@/state/ydoc/undo";
 import { canEditCanvas, notifyCanvasViewOnly } from "@/state/canvasEdit";
+
+/** 판 바탕에서 시작한 누름 → 그 판 id. 캔버스가 이 누름으로 판 안 고르기 상자를 연다. */
+export const frameMarqueeStarts = new WeakMap<Event, string>();
 
 const DRAG_THRESHOLD = 3; // px — 이 거리 넘으면 드래그로 인식
 
@@ -113,6 +115,9 @@ function playSnap(el: HTMLElement, baseDeg: number) {
  * P1: 카드 하나가 바뀌지 않았으면 다시 그리지 않는다. 드래그·가상화 중
  * 부모(Canvas)가 리렌더돼도 `card` 참조가 같으면 건너뛴다.
  */
+/** 이 배율보다 줄여 보면 폰에서 펼치기 단추를 숨긴다. */
+const EXPAND_BUTTON_MIN_SCALE = 0.75;
+
 export const DraggableCard = memo(function DraggableCard({ card }: { card: Card }) {
   const t = useT();
   const moveCard = useWorkspace((s) => s.moveCard);
@@ -150,9 +155,14 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
    * 100+ 카드에서 lag spike의 근본 원인.
    */
   const selected = useWorkspace((s) => s.selectedIds.includes(card.id));
+  // 손가락 화면의 펼치기 단추는 판과 함께 커지고 줄어든다 — 줄여 볼 때는 숨긴다.
+  const zoomedIn = useWorkspace((s) => s.viewport.scale >= EXPAND_BUTTON_MIN_SCALE);
   const touchControls = useTouchControls();
   const mobileOperation = useMobileCanvas((s) => s.operation);
   const editing = useWorkspace((s) => s.editingId === card.id);
+  // 고르지 않은 판의 바탕은 끌어도 고르기 상자가 되므로 손 모양을 보이지 않는다(onPointerDown과 같은 조건).
+  const simpleMode = useWorkspace((s) => s.simpleMode);
+  const frameBodyMarquee = card.kind === "frame" && !touchControls && !simpleMode && !selected;
   /**
    * 리사이즈 핸들 노출 조건 — 자기 카드가 유일하게 선택된 경우.
    * `selectedIds.length`만 구독하면 다른 카드 선택/해제 때마다 200+ 카드가 리렌더되어
@@ -342,11 +352,15 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     touchCardDrags.set(el, (point) => (touchDragRef.current = onMouseDown({
       ...point, button: 0, target: el, shiftKey: false, metaKey: false, ctrlKey: false,
       stopPropagation: () => {},
-    })));
+    }, true)));
     return () => { touchCardDrags.delete(el); };
   });
 
-  const onMouseDown = (e: Pick<React.MouseEvent, "clientX" | "clientY" | "button" | "target" | "shiftKey" | "metaKey" | "ctrlKey" | "stopPropagation">): TouchDrag | undefined => {
+  const onMouseDown = (
+    e: Pick<React.MouseEvent, "clientX" | "clientY" | "button" | "target" | "shiftKey" | "metaKey" | "ctrlKey" | "stopPropagation"> &
+      Partial<Pick<React.MouseEvent, "nativeEvent">>,
+    viaTouch = false,
+  ): TouchDrag | undefined => {
     if (toolHeld || penMode) return; // 펜 모드: 드래그 대신 그리기 (DrawingLayer가 포인터 처리)
     // 제목 입력 위에서 누르면 글자 선택·커서 이동이라 끌지 않는다. 앞면 본문은
     // 읽기 전용이므로 편집 중이어도 종이 아무 데나 잡아 카드를 끌 수 있다.
@@ -363,6 +377,21 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       return;
     }
     if (e.button !== 0) return; // 좌클릭만
+    // 고르지 않은 판의 바탕을 마우스로 끌면 캔버스의 고르기 상자가 맡는다(Figma·FigJam).
+    // 판은 이름표를 끌어 옮긴다. 이름표가 없는 간편모드와 터치는 지금처럼 바탕으로 옮긴다.
+    if (
+      card.kind === "frame" &&
+      !viaTouch &&
+      !touchControls &&
+      e.nativeEvent &&
+      !(e.target as HTMLElement).closest("[data-frame-label]")
+    ) {
+      const st = useWorkspace.getState();
+      if (!st.simpleMode && !st.selectedIds.includes(card.id)) {
+        frameMarqueeStarts.set(e.nativeEvent, card.id);
+        return;
+      }
+    }
     e.stopPropagation();
 
     const modifier = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -1074,7 +1103,9 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
             ""
           : editing
             ? "cursor-text"
-            : "cursor-grab active:cursor-grabbing",
+            : frameBodyMarquee
+              ? "cursor-default [&_[data-frame-label]]:cursor-grab [&_[data-frame-label]]:active:cursor-grabbing"
+              : "cursor-grab active:cursor-grabbing",
       ].join(" ")}
       style={{
         left: card.x,
@@ -1210,18 +1241,14 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
           }}
           aria-label={t("workspace.memoEditor.expand")}
           data-card-expand
+          data-selected={selected}
+          data-zoomed-in={zoomedIn}
           className={`${controlStyles.cardExpand} absolute right-1 top-1 z-[31] flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-bg text-text-soft opacity-0 shadow-card transition-opacity hover:text-text focus-visible:opacity-100 group-hover:opacity-100`}
         >
           <ExpandIcon size={13} />
         </button>
       )}
 
-      {/* Read-only badge; changing privacy lives in the named screen-space settings. */}
-      {card.aiOptOut && (
-        <span className="pointer-events-none absolute -right-1 -top-1 rounded-full bg-bg p-0.5 shadow-card">
-          <AIOptOutBadge size={12} />
-        </span>
-      )}
       {showResizeHandles && (
         <ResizeHandles card={card} measuredHeight={measuredHeight} mobile={touchControls} />
       )}

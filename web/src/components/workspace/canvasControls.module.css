@@ -3,15 +3,6 @@
   min-height: 44px;
 }
 
-.zoom[data-compact="true"] {
-  right: max(12px, env(safe-area-inset-right, 0px));
-}
-
-.zoom[data-compact="true"] button {
-  min-width: 44px;
-  min-height: 44px;
-}
-
 .moreMenu {
   z-index: var(--z-modal);
   width: min(240px, calc(100vw - 24px));
@@ -50,26 +41,31 @@
   }
 }
 
-/* Touch has no hover; keep the explicit editor entry visible and tappable. */
+/* Touch has no hover; the editor entry shows on the selected card only, at card scale.
+   화면 크기로 고정하면 축소했을 때 작은 카드·사진을 덮는다. 줄여 볼 때는 숨긴다. */
 @media (hover: none), (pointer: coarse) {
   .cardExpand {
     opacity: 1;
-    min-width: calc(44px * var(--zoom-inv, 1));
-    min-height: calc(44px * var(--zoom-inv, 1));
+  }
+  .cardExpand:not([data-selected="true"]),
+  .cardExpand:not([data-zoomed-in="true"]) {
+    display: none;
   }
 }
 
-.zoom[data-compact="true"] { max-width: calc(100vw - 24px); box-sizing: border-box; flex-wrap: wrap; }
-.zoom[data-compact="true"][data-selected="true"] { display: none; }
 .dock[data-compact="true"] { max-width: calc(100vw - 16px); }
 
 /* Compact labels share the icon touch target; desktop keeps its hover tooltip. */
 .dock[data-compact="true"] > button[data-dock-id] {
   height: 48px !important;
 }
+/* 아이콘은 확대용으로 72px 절대 위치·축소 transform 을 쓴다. 폰에는 확대가 없어 이름표 위 제자리에 둔다. */
 .dock[data-compact="true"] > button[data-dock-id] > span:first-child {
+  position: static !important;
   width: 28px !important;
   height: 28px !important;
+  margin: 0 !important;
+  transform: none !important;
   flex-shrink: 0;
 }
 .dock[data-compact="true"] [data-dock-label="true"] {
@@ -230,4 +226,23 @@
     background: rgba(17, 17, 17, 0.1);
     pointer-events: none;
   }
+}
+
+/* 폰 캔버스: 위 캡슐은 계정 단추만 남긴다. 공유·보기 전환은 계정 메뉴로 간다.
+   공유 창(시트·팝오버)은 ShareControl 안에서 열리므로 그 뿌리는 남기고 단추만 감춘다.
+   저장 실패·오프라인 알림은 그대로 뜬다. */
+.topBar[data-compact="true"] {
+  gap: 0 !important;
+  padding: 0 !important;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none !important;
+  backdrop-filter: none;
+}
+.topBar[data-compact="true"] > [role="tablist"],
+.topBar[data-compact="true"] [data-share-root] > :not([role="dialog"]) {
+  display: none !important;
+}
+.topBar[data-compact="true"] > *::before {
+  content: none !important;
 }

@@ -56,14 +56,21 @@ afterEach(async () => {
   if (originalStorage) Object.defineProperty(navigator, "storage", originalStorage);
 });
 
+/** 폰 도크는 평상시 + 하나다 — 눌러 만들기 도구를 펼친 채로 시작한다. */
 function renderPhone() {
-  return render(
+  const view = render(
     <I18nProvider locale="ko">
       <Dock />
       <MobileCardActions canvasRef={{ current: null }} />
     </I18nProvider>,
   );
+  fireEvent.click(screen.getByRole("button", { name: "만들기" }));
+  return view;
 }
+const openCardMenu = async () => {
+  fireEvent.keyDown(screen.getByRole("button", { name: "카드 메뉴" }), { key: "ArrowDown" });
+  return screen.findByRole("menu");
+};
 const sheet = () => document.querySelector<HTMLElement>("[data-sticker-sheet]");
 const itemOf = (ch: string) =>
   [...document.querySelectorAll<HTMLElement>("[data-sticker-sheet] [data-sticker-item]")].find((b) => b.dataset.stickerItem === ch)!;
@@ -159,23 +166,26 @@ describe("폰 스티커 시트", () => {
     expect(parseFloat(grab.style.height)).toBeGreaterThanOrEqual(44);
   });
 
-  it("붙인 스티커를 고르면 지우기 단추가 보이고 누르면 지워진다", () => {
+  it("붙인 스티커를 고르면 카드 메뉴에 지우기가 있고 누르면 지워진다", async () => {
     renderPhone();
     fireEvent.click(screen.getByLabelText("스티커"));
     openFaceTab();
     tap(itemOf("😂"));
     const id = useWorkspace.getState().cards.at(-1)!.id;
     act(() => { useWorkspace.getState().selectOne(id); });
-    const del = screen.getByRole("button", { name: "지우기" });
-    fireEvent.click(del);
+    await openCardMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "지우기" }));
     expect(useWorkspace.getState().cards.find((c) => c.id === id)).toBeUndefined();
   });
 
-  it("스티커가 아닌 카드에는 지우기 단추가 없다", () => {
+  it("메모도 카드 메뉴의 지우기로 지운다 — 바에는 지우기 단추를 꺼내 두지 않는다", async () => {
     renderPhone();
     let id = "";
     act(() => { id = useWorkspace.getState().addCardAtViewportCenter("text"); });
     act(() => { useWorkspace.getState().setEditing(null); useWorkspace.getState().selectOne(id); });
     expect(screen.queryByRole("button", { name: "지우기" })).toBeNull();
+    await openCardMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "지우기" }));
+    expect(useWorkspace.getState().cards.find((c) => c.id === id)).toBeUndefined();
   });
 });

@@ -11,10 +11,15 @@ export function useCompactControls() {
 
 /** The full dock and the additional overview button need separate rows on tablets. */
 export function useStackedZoomControls() {
-  return useControlLayout(zoomNeedsOwnRow);
+  return useControlLayout(stackedZoom);
 }
 
-const zoomNeedsOwnRow = (width: number) => width < layout.breakpoint.desktop;
+/** moss/180: 손가락 화면은 단추가 44 라 1024~1439px 에서도 줌 막대가 도크 옆에 들어가지 않는다. */
+export const zoomNeedsOwnRow = (width: number, coarse: boolean) =>
+  width < layout.breakpoint.desktop || (coarse && width < layout.breakpoint.wide);
+
+const stackedZoom = (width: number) =>
+  zoomNeedsOwnRow(width, window.matchMedia?.("(pointer: coarse)").matches ?? false);
 
 function useControlLayout(matches: (width: number, height: number) => boolean) {
   const [compact, setCompact] = useState(false);

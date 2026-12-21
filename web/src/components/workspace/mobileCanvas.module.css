@@ -1,20 +1,26 @@
 .actions {
   position: fixed; z-index: var(--z-panel); left: 50%; translate: -50% 0;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  display: flex; align-items: center; justify-content: center; gap: 4px;
+  /* 넘치면 가로로 민다 — center 면 넘친 왼쪽(첫 단추)이 스크롤 앞으로 잘린다(moss/190). 폭이 max-content 라 안 넘치면 모양은 같다. */
+  display: flex; align-items: center; justify-content: flex-start; gap: 4px;
   width: max-content; max-width: calc(100vw - 16px); min-height: 64px; padding: 6px;
-  box-sizing: border-box; border: 1px solid var(--color-border); border-radius: 20px;
-  background: var(--color-bg); box-shadow: var(--shadow-card); overflow-x: auto;
+  box-sizing: border-box; border-radius: 22px; overflow-x: auto;
+  /* 데스크톱 독과 같은 반투명 유리(design/canvasControls.ts glassDock). */
+  background: linear-gradient(rgba(255,255,255,0.86), rgba(255,255,255,0.7));
+  backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.8), inset 0 1px 0 rgba(255,255,255,0.9), 0 0 0 0.5px rgba(0,0,0,0.12), 0 12px 36px rgba(20,30,60,0.16);
   touch-action: pan-x;
 }
 .actions button, .actions a, .buttons button {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 48px; min-height: 48px; flex-shrink: 0; padding: 4px 8px;
-  border: 1px solid var(--color-border); border-radius: 12px;
-  font-size: 12px; color: var(--color-text); text-decoration: none; cursor: pointer;
+  min-width: 48px; min-height: 48px; flex-shrink: 0; padding: 4px 10px;
+  border: 0; border-radius: 14px; background: transparent;
+  font-size: 13px; color: var(--color-text); text-decoration: none; cursor: pointer;
 }
 .actions button:focus-visible, .actions a:focus-visible, .buttons button:focus-visible { outline: 2px solid var(--color-accent-blue); }
-.actions button:active, .actions a:active, .buttons button:active { background: var(--color-panel); }
+.buttons button { border: 1px solid var(--color-border); border-radius: 12px; }
+.actions button:active, .actions a:active { background: rgba(0, 0, 0, 0.06); }
+.buttons button:active { background: var(--color-panel); }
 .actions input { width: 72px; min-height: 48px; font-size: 16px; border: 1px solid var(--color-border); border-radius: 8px; padding: 4px; }
 .hint { font-size: 13px; max-width: 160px; }
 .overlay { position: fixed; inset: 0; z-index: var(--z-modal); background: rgb(0 0 0 / 0.22); }

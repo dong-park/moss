@@ -14,7 +14,9 @@
  * 만들 수 있게 한다 — placeholder는 편집 가능할 때만 보인다(AC-1·AC-3).
  * ───────────────────────────────────────────────────────────── */
 
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import styles from "./memoMobile.module.css";
+import { fitTitlePx, TITLE_LINE_HEIGHT } from "./memoTitleFit";
 import { t } from "@/i18n";
 import { isCommitEnter, useImeSafeBlur } from "../../ime";
 import {
@@ -22,8 +24,67 @@ import {
   MEMO_TITLE_ROW_HEIGHT,
 } from "./memoLayout";
 
+type TitleField = HTMLInputElement | HTMLTextAreaElement;
+
 // .moss-md 가 글자 크기를 정하므로 인라인으로 이긴다.
 const MEMO_TITLE_FONT_PX = 24;
+
+// 앞면 제목이 메모 안에 다 들어가는 글자 크기를 잰다. 재지 못하면 null(CSS 최대 크기).
+function useFrontTitleFit(
+  ref: React.RefObject<HTMLElement | null>,
+  text: string,
+  maxLines: number,
+  enabled: boolean,
+): number | null {
+  const [px, setPx] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const box = ref.current?.parentElement;
+    if (!enabled || !box || !text) {
+      setPx(null);
+      return;
+    }
+    const measure = () => {
+      const cs = getComputedStyle(box);
+      const w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const h = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      if (!(w > 0 && h > 0)) return setPx(null);
+      const probe = document.createElement("div");
+      probe.className = "moss-md break-keep [overflow-wrap:anywhere]";
+      Object.assign(probe.style, {
+        position: "absolute",
+        visibility: "hidden",
+        left: "0",
+        top: "0",
+        width: `${w}px`,
+        fontFamily: "var(--font-memo-hand), var(--font-sans)",
+        lineHeight: String(TITLE_LINE_HEIGHT),
+      });
+      probe.textContent = text;
+      box.appendChild(probe);
+      const next = fitTitlePx(
+        (p) => {
+          probe.style.fontSize = `${p}px`;
+          return probe.offsetHeight;
+        },
+        w,
+        h,
+        maxLines,
+      );
+      probe.remove();
+      setPx(next);
+    };
+    measure();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(box);
+    let alive = true;
+    document.fonts?.ready.then(() => alive && measure());
+    return () => {
+      alive = false;
+      ro?.disconnect();
+    };
+  }, [ref, text, maxLines, enabled]);
+  return px;
+}
 
 export function MemoTitleRow({
   title,
@@ -51,7 +112,7 @@ export function MemoTitleRow({
   /** front 변형에서 제목이 비었을 때 보여줄 흐린 글씨. */
   placeholder?: string;
   /** 앞면은 편집 진입 시 이 입력에 포커스를 박는다(FEAT-memo-front-title-only). */
-  inputRef?: React.Ref<HTMLInputElement>;
+  inputRef?: React.Ref<TitleField>;
   onCommit?: (title: string) => void;
   /** Enter — 커서를 본문 맨 앞으로 보낸다(AC-5). */
   onEnter?: () => void;
@@ -61,13 +122,22 @@ export function MemoTitleRow({
   onBlur?: (relatedTarget: EventTarget | null) => void;
 }) {
   // 한글 조합 중 blur면 조합이 끝난 뒤 알린다 — 제목이 확정된 글자로 저장된다(T11).
-  const handleBlur = useImeSafeBlur<HTMLInputElement>((e) => onBlur?.(e.relatedTarget));
+  const handleBlur = useImeSafeBlur<TitleField>((e) => onBlur?.(e.relatedTarget));
   const front = variant === "front";
-  // 앞면 제목은 카드 폭(cqw)에 맞춰 커지고, 멀리 줌에서는 화면 기준 하한
-  // (--memo-title-floor × 역배율, globals.css 줌 구간)보다 작아지지 않는다.
+  const frontRef = useRef<HTMLElement>(null);
+  const fitPx = useFrontTitleFit(frontRef, title, frontLines, front);
+  useImperativeHandle(
+    inputRef,
+    () =>
+      (frontRef.current instanceof HTMLInputElement || frontRef.current instanceof HTMLTextAreaElement
+        ? frontRef.current
+        : null) as TitleField,
+    [editable],
+  );
+  // 앞면 제목은 카드 폭(cqw)에 맞춰 커지되 글이 메모 안에 다 들어가게 줄인다.
+  // 멀리 줌에서는 화면 기준 하한(--memo-title-floor × 역배율)보다 작아지지 않는다.
   // 손글씨는 같은 크기의 고딕보다 작아 보여 폭 비율을 크게 잡는다.
-  const frontFontSize =
-    "max(clamp(18px, 22cqw, 140px), calc(var(--memo-title-floor, 0px) * var(--zoom-inv, 1)))";
+  const frontFontSize = `max(${fitPx == null ? "clamp(18px, 22cqw, 140px)" : `${fitPx}px`}, calc(var(--memo-title-floor, 0px) * var(--zoom-inv, 1)))`;
   const frontFont: React.CSSProperties = {
     fontFamily: "var(--font-memo-hand), var(--font-sans)",
     fontSize: frontFontSize,
@@ -76,7 +146,7 @@ export function MemoTitleRow({
   };
   const style: React.CSSProperties = front
     ? // globals.css 의 `*:focus-visible` 링이 층 밖이라 focus-visible:outline-none 보다 이긴다.
-      { ...frontFont, width: "100%", height: "1.3em", padding: 0, outline: "none" }
+      { ...frontFont, width: "100%", height: "100%", padding: 0, outline: "none" }
     : // 창의 제목 줄도 포커스 링을 끈다 — 본문 위에 테두리 상자처럼 보였다(2026-12-14 사용자 결정).
       { width: MEMO_CONTENT_WIDTH, height: MEMO_TITLE_ROW_HEIGHT, padding: "0 9px", outline: "none", fontSize: MEMO_TITLE_FONT_PX };
 
@@ -89,6 +159,7 @@ export function MemoTitleRow({
       // 앞면 읽기: 왼쪽 위부터 네 줄까지 감싼다.
       return (
         <div
+          ref={frontRef as React.Ref<HTMLDivElement>}
           className={[
             // break-keep은 낱말 사이에서 줄을 바꾸고, 카드보다 긴 낱말("2,600,000원")은 잘라 넘긴다.
             "moss-md select-none overflow-hidden break-keep [overflow-wrap:anywhere]",
@@ -119,37 +190,53 @@ export function MemoTitleRow({
     );
   }
 
+  const fieldProps = {
+    autoFocus,
+    "data-memo-title-input": "",
+    style,
+    value: title,
+    // 앞면(front)은 읽기 상태와 같은 안내 글씨를 쓴다 — 고치기로 들어가도
+    // 줄이 바뀌지 않고 깜빡이는 커서만 생긴다(2026-09-22 사용자 결정).
+    placeholder: placeholder ?? t("workspace.memo.title.placeholder"),
+    "aria-label": t("workspace.memo.title.label"),
+    onBlur: handleBlur,
+    onKeyDown: (e: React.KeyboardEvent<TitleField>) => {
+      if (isCommitEnter(e)) {
+        e.preventDefault();
+        onEnter?.();
+      } else if (e.key === "ArrowDown" && !front) {
+        e.preventDefault();
+        onArrowDown?.();
+      }
+    },
+  };
+
+  if (front) {
+    // 앞면 고치기는 읽기와 같은 크기로 줄바꿈한다 — 한 줄 입력처럼 옆으로 밀리지 않는다.
+    // 제목은 한 줄 값이라 붙여 넣은 줄바꿈은 input 처럼 지운다.
+    return (
+      <textarea
+        {...fieldProps}
+        ref={frontRef as React.Ref<HTMLTextAreaElement>}
+        rows={1}
+        className={[
+          "moss-md w-full resize-none overflow-hidden break-keep border-none bg-transparent text-text outline-none placeholder:text-text-faint [overflow-wrap:anywhere]",
+          // 앞면은 포커스 링을 끈다 — globals.css의 `*:focus-visible` 라임 outline이
+          // 카드 폭을 꽉 채운 줄 위아래로 초록 선 두 개로 보인다(2026-09-22 사용자 결정).
+          "focus-visible:outline-none",
+        ].join(" ")}
+        onChange={(e) => onCommit?.(e.target.value.replace(/[\r\n]/g, ""))}
+      />
+    );
+  }
+
   return (
     <input
-      ref={inputRef}
-      autoFocus={autoFocus}
+      {...fieldProps}
+      ref={frontRef as React.Ref<HTMLInputElement>}
       type="text"
-      data-memo-title-input
-      className={[
-        "moss-md w-full border-none bg-transparent text-text outline-none placeholder:text-text-faint",
-        front ? "" : `font-bold ${styles.title}`,
-        // 앞면은 포커스 링을 끈다 — globals.css의 `*:focus-visible` 라임 outline이
-        // 카드 폭을 꽉 채운 줄 위아래로 초록 선 두 개로 보인다(좌우는 카드가 자름).
-        // 깜빡이는 커서가 이미 "여기 치면 된다"를 말한다(2026-09-22 사용자 결정).
-        front ? "focus-visible:outline-none" : "",
-      ].join(" ")}
-      style={style}
-      value={title}
-      // 앞면(front)은 읽기 상태와 같은 안내 글씨를 쓴다 — 고치기로 들어가도
-      // 줄이 바뀌지 않고 깜빡이는 커서만 생긴다(2026-09-22 사용자 결정).
-      placeholder={placeholder ?? t("workspace.memo.title.placeholder")}
-      aria-label={t("workspace.memo.title.label")}
+      className={`moss-md w-full border-none bg-transparent text-text outline-none placeholder:text-text-faint font-bold ${styles.title}`}
       onChange={(e) => onCommit?.(e.target.value)}
-      onBlur={handleBlur}
-      onKeyDown={(e) => {
-        if (isCommitEnter(e)) {
-          e.preventDefault();
-          onEnter?.();
-        } else if (e.key === "ArrowDown") {
-          e.preventDefault();
-          onArrowDown?.();
-        }
-      }}
     />
   );
 }

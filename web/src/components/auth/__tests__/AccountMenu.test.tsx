@@ -8,6 +8,7 @@ import { resetAuthStore, useAuth, type AuthSession } from "@/state/auth";
 import { configureCollab, resetCollabStore, useCollab } from "@/state/collab";
 import { resetShareStore, useShare } from "@/state/share";
 import { MOSS_OPEN_DESKTOP_SETTINGS_EVENT } from "@/components/workspace/desktopHost";
+import { OPEN_SHARE_EVENT } from "@/components/share/ShareControl";
 import { useWorkspace, SYSTEM_BOARD_ID } from "@/state/workspace";
 
 type DesktopMockWindow = Window & {
@@ -64,6 +65,57 @@ afterEach(() => {
 });
 
 describe("AccountMenu", () => {
+  describe("폰 캔버스", () => {
+    const originalWidth = window.innerWidth;
+    beforeEach(() => { window.innerWidth = 390; useWorkspace.setState({ view: "canvas", simpleMode: false, trashOpen: false }); });
+    afterEach(() => { window.innerWidth = originalWidth; useWorkspace.setState({ view: "canvas", simpleMode: false, trashOpen: false }); });
+
+    it("화면에서 숨긴 도구를 메뉴에 모은다", async () => {
+      signIn();
+      mount();
+      openMenu();
+      await screen.findByText("동환");
+      expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+        "공유", "표로 보기", "전체 보기", "휴지통", "간편모드 켜기", "데이터 내보내기", "데이터 가져오기", "연결된 앱", "로그아웃",
+      ]);
+    });
+
+    it("공유는 숨긴 공유 단추에 여는 이벤트를 보낸다", async () => {
+      signIn();
+      mount();
+      const onOpen = vi.fn();
+      window.addEventListener(OPEN_SHARE_EVENT, onOpen);
+      try {
+        openMenu();
+        fireEvent.click(await screen.findByRole("menuitem", { name: "공유" }));
+        expect(onOpen).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener(OPEN_SHARE_EVENT, onOpen);
+      }
+    });
+
+    it.each([
+      ["표로 보기", () => useWorkspace.getState().view === "table"],
+      ["휴지통", () => useWorkspace.getState().trashOpen],
+      ["간편모드 켜기", () => useWorkspace.getState().simpleMode],
+    ])("%s를 누르면 그 화면이 된다", async (name, done) => {
+      signIn();
+      mount();
+      openMenu();
+      fireEvent.click(await screen.findByRole("menuitem", { name }));
+      expect(done()).toBe(true);
+    });
+
+    it("넓은 화면에는 이 칸들이 없다", async () => {
+      window.innerWidth = 1280;
+      signIn();
+      mount();
+      openMenu();
+      await screen.findByText("동환");
+      expect(screen.queryByRole("menuitem", { name: "공유" })).toBeNull();
+    });
+  });
+
   it("로그인 전에는 계정 아이콘이 없다", () => {
     mount();
     expect(screen.queryByRole("button", { name: "계정" })).toBeNull();

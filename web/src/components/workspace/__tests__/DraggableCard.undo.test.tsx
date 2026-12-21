@@ -114,7 +114,8 @@ describe("DraggableCard 놓기 길 — 묶음 1단계", () => {
     expect(card(member).frameId).toBe(f);
     await readyCheck(p);
     const { container } = wrap(<DraggableCard card={card(f)} />);
-    dragBy(root(container, f), 1000, 1000);
+    // 고르지 않은 판은 이름표를 끌어 옮긴다(바탕을 끌면 고르기 상자다).
+    dragBy(root(container, f).querySelector<HTMLElement>("[data-frame-label]")!, 1000, 1000);
     expect(note(f)).toMatchObject({ x: 1000, y: 1000 });
     expect(note(member)).toMatchObject({ x: 1020, y: 1020, frameId: f });
     expect(note(stray)).toMatchObject({ x: 1030, frameId: f });

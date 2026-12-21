@@ -1010,6 +1010,8 @@ interface WorkspaceState {
   replaceWallStrokes: (removeIds: string[], add: NewWallStroke[]) => WallStroke[];
   /** wall-marker n1: 고른 벽 획을 평행 이동한다(보드 단위). 그 사이 지워진 획은 되살리지 않는다. */
   moveWallStrokes: (ids: string[], dx: number, dy: number) => void;
+  /** 고른 벽 획을 기준점(ox, oy)에서 가로 sx·세로 sy 배로 늘인다. 굵기는 그대로다. */
+  scaleWallStrokes: (ids: string[], sx: number, sy: number, ox: number, oy: number) => void;
   /** wall-marker n6: 벽 획 묶음을 바꾼다. 빈 배열이면 푼다. 중복·없는 id는 거른다. */
   selectWallStrokes: (ids: string[]) => void;
 
@@ -2731,7 +2733,7 @@ async function serverStoreAllowsNewBoard(): Promise<boolean> {
 function storeNewBoardOnServer(): void {
   if (!useAuth.getState().session) return;
   void import("./membership")
-    .then((m) => m.registerNewBoards())
+    .then((m) => m.registerLocalBoards())
     .catch(() => {
       /* 오프라인 — 다음 syncMyBoards가 다시 시도한다 */
     });
@@ -3029,6 +3031,9 @@ async function loadBoardConnections(cardIds: string[]): Promise<Connection[]> {
       ids.has(c.targetNoteId),
   );
 }
+
+/** 판 이름표 높이(화면 px) — cards/frame/Content.tsx 의 글자 20 + 아래 여백 4. */
+const FRAME_LABEL_SCREEN_HEIGHT = 24;
 
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   cards: [],
@@ -4940,6 +4945,25 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     commitWallStrokes(set, get, { update: moved });
   },
 
+  scaleWallStrokes: (ids, sx, sy, ox, oy) => {
+    if ((sx === 1 && sy === 1) || ids.length === 0) return;
+    const pick = new Set(ids);
+    const now = Date.now();
+    const scaled = get()
+      .wallStrokes.filter((x) => pick.has(x.id))
+      .map((x) => ({
+        ...x,
+        points: x.points.map((p) => ({
+          x: clampBoardCoord(Math.round((ox + (p.x - ox) * sx) * 10) / 10),
+          y: clampBoardCoord(Math.round((oy + (p.y - oy) * sy) * 10) / 10),
+        })),
+        updatedAt: now,
+      }))
+      .map((x) => withStrokeFrame(x, framesIn(get().cards)));
+    if (scaled.length === 0) return;
+    commitWallStrokes(set, get, { update: scaled });
+  },
+
   selectWallStrokes: (ids) => {
     // 마카·천을 들었거나 T 배치 중이면 고를 수 없다 — 그때의 호출은 묶음을 비운다(enterMode).
     const present = new Set(get().wallStrokes.map((x) => x.id));
@@ -5730,12 +5754,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   fitAllCards: ({ width, height, insets = canvasControlInsets(width, height), contentOnly = false }) => {
     if (get().desktopMode) return;
-    const w = width - insets.left - insets.right;
-    const h = height - insets.top - insets.bottom;
-    if (w <= 0 || h <= 0) return;
     const allCards = get().cards;
     const content = contentOnly ? allCards.filter(c => c.kind !== "frame") : allCards;
     const cards = content.length ? content : allCards;
+    // 판 이름표는 판 윗변 바깥에 화면 기준 24px(글자 20 + 여백 4)로 그린다 — 줌과 상관없이 그만큼 더 비운다.
+    const labelTop = !get().simpleMode && cards.some(c => c.kind === "frame") ? FRAME_LABEL_SCREEN_HEIGHT : 0;
+    const top = insets.top + labelTop;
+    const w = width - insets.left - insets.right;
+    const h = height - top - insets.bottom;
+    if (w <= 0 || h <= 0) return;
     if (!cards.length) { set({ canvasHasFitted: true, viewport: { x: 0, y: 0, scale: 1 } }); return; }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const c of cards) {
@@ -5748,7 +5775,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ canvasHasFitted: true, viewport: {
       scale,
       x: insets.left + w / 2 - (minX + maxX) / 2 * scale,
-      y: insets.top + h / 2 - (minY + maxY) / 2 * scale,
+      y: top + h / 2 - (minY + maxY) / 2 * scale,
     } });
   },
 
@@ -5857,6 +5884,7 @@ const RECORDED_ACTIONS = [
   "removeSelected",
   "restoreFromTrash",
   "moveWallStrokes",
+  "scaleWallStrokes",
   "deleteSelectedWallStrokes",
   "commitStrokeMoves",
 ] as const satisfies readonly (keyof WorkspaceState)[];

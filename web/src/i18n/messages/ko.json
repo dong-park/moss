@@ -133,6 +133,7 @@
         "newBoard": "새 프로젝트"
       }
     },
+    "undo": "되돌리기",
     "zoom": {
       "in": "확대",
       "out": "축소",
@@ -279,7 +280,9 @@
     },
     "dock": {
       "more": "더 보기",
-      "label": "독"
+      "label": "독",
+      "open": "만들기",
+      "close": "만들기 닫기"
     },
     "table": {
       "aria": {
@@ -386,7 +389,8 @@
       "larger": "늘리기",
       "invalidSize": "0보다 큰 크기를 입력해 주세요",
       "moveToCanvas": "다른 캔버스로 옮기기",
-      "delete": "지우기"
+      "delete": "지우기",
+      "more": "카드 메뉴"
     },
     "wallHint": "마카를 집거나, 아무 데나 두 번 눌러 포스트잇",
     "memoSearch": {
@@ -411,7 +415,8 @@
     },
     "marker": {
       "tray": "마카 트레이",
-      "cloth": "천 지우개",
+      "cloth": "지우개",
+      "release": "마우스",
       "item": {
         "black": "검정 마카",
         "blue": "파랑 마카",
@@ -522,7 +527,6 @@
       "toggleLabel": "전역 AI 옵트아웃"
     },
     "card": {
-      "badge": "이 메모는 AI를 거치지 않아요",
       "toggleEnable": "이 메모는 AI를 거치지 않게 하기",
       "toggleDisable": "AI 분석 허용으로 바꾸기"
     }
@@ -783,7 +787,8 @@
         "logout": "로그아웃",
         "continue": "이대로 계속",
         "menu": "계정",
-        "connectedApps": "연결된 앱"
+        "connectedApps": "연결된 앱",
+        "tableView": "표로 보기"
       },
       "google": "Google로 계속하기",
       "googleAria": "Google 계정으로 로그인",
@@ -832,6 +837,7 @@
         "strong": "이 벽은 moss 서버에 올라갑니다.",
         "rest": "다른 벽은 그대로 이 기기에만 있어요.",
         "firstWall": "이 벽을 새 벽으로 옮겨 공유해요",
+        "firstWallCopy": "이 벽을 새 벽으로 복사해 공유해요. 이 벽은 그대로 남아요",
         "loginAndShare": "Google로 로그인하고 공유",
         "share": "공유",
         "cancel": "취소",
