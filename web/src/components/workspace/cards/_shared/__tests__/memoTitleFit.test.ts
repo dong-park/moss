@@ -1,9 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { fitTitlePx, maxTitlePx, TITLE_LINE_HEIGHT } from "../memoTitleFit";
+import { fitTitlePx, maxTitlePx, stepTitlePx, TITLE_LINE_HEIGHT, TITLE_SIZE_SCALE } from "../memoTitleFit";
 
 // 글자 수 n, 폭 w일 때 글자 폭을 px로 잡은 단순 감싸기 모형.
 const wrapped = (n: number, w: number) => (px: number) =>
   Math.ceil((n * px) / w) * TITLE_LINE_HEIGHT * px;
+
+describe("stepTitlePx — moss/250 크기 단계", () => {
+  const px = (title: number, w: number, h: number, size: keyof typeof TITLE_SIZE_SCALE) => {
+    const s = TITLE_SIZE_SCALE[size];
+    const heightAt = wrapped(title, w);
+    const fitM = fitTitlePx(heightAt, w, h, 4);
+    const v = stepTitlePx(fitM, fitTitlePx(heightAt, w, h, 4, s), s);
+    return v ?? maxTitlePx(w, s);
+  };
+
+  it("짧은 제목은 S < M < L < XL, M 은 지금 크기", () => {
+    const sizes = (["s", "m", "l", "xl"] as const).map((k) => px(2, 196, 196, k));
+    expect(sizes[0]).toBeLessThan(sizes[1]);
+    expect(sizes[1]).toBeLessThan(sizes[2]);
+    expect(sizes[2]).toBeLessThan(sizes[3]);
+    expect(sizes[1]).toBe(maxTitlePx(196));
+  });
+
+  it("M 에서 이미 줄어든 긴 제목도 S < M < L < XL 이다", () => {
+    const sizes = (["s", "m", "l", "xl"] as const).map((k) => px(26, 196, 196, k));
+    expect(sizes[1]).toBeLessThan(maxTitlePx(196));
+    expect(sizes[0]).toBeLessThan(sizes[1]);
+    expect(sizes[1]).toBeLessThan(sizes[2]);
+    expect(sizes[2]).toBeLessThan(sizes[3]);
+  });
+});
 
 describe("fitTitlePx — 메모 앞면 제목 크기", () => {
   it("정사각 메모의 짧은 제목은 최대 크기 그대로(null)", () => {

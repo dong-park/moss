@@ -38,6 +38,7 @@ import { nextTiltAngle } from "./dragTilt";
 import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { beginUndoGroup, endUndoGroup, type UndoGroupToken } from "@/state/ydoc/undo";
 import { canEditCanvas, notifyCanvasViewOnly } from "@/state/canvasEdit";
+import { MemoStyleToolbarLayer } from "./cards/text/MemoStyleToolbar";
 
 /** 판 바탕에서 시작한 누름 → 그 판 id. 캔버스가 이 누름으로 판 안 고르기 상자를 연다. */
 export const frameMarqueeStarts = new WeakMap<Event, string>();
@@ -1369,6 +1370,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>
+    {/* moss/250: 메모 정렬·크기·색 막대 — 카드는 overflow 를 자르니 카드 옆에 그린다. */}
+    {card.kind === "text" && <MemoStyleToolbarLayer card={card} />}
     {isFrame && (
       <input
         ref={frameBgInputRef}
