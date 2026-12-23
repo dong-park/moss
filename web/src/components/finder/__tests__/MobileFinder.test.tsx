@@ -53,7 +53,7 @@ function renderFinder() {
   );
 }
 
-const sheet = () => screen.getByRole("dialog", { name: "Finder" });
+const sheet = () => screen.getByRole("dialog", { name: "보드 목록" });
 const row = (name: string) => within(sheet()).getByRole("button", { name: new RegExp(`^${name} (?!메뉴$)`) });
 const title = () => document.querySelector("[data-finder-title]")?.textContent;
 
@@ -93,7 +93,7 @@ describe("모바일 Finder", () => {
     renderFinder();
 
     expect(sheet().getAttribute("data-finder-mobile")).toBe("true");
-    expect(title()).toBe("root");
+    expect(title()).toBe("전체");
     // 데스크톱 사이드바 트리는 없다.
     expect(document.querySelector("[data-finder-locations]")).toBeNull();
 
@@ -109,8 +109,8 @@ describe("모바일 Finder", () => {
     fireEvent.click(within(sheet()).getByRole("button", { name: "뒤로 청첩장" }));
     expect(title()).toBe("청첩장");
     fireEvent.click(within(sheet()).getByRole("button", { name: "뒤로 웨딩" }));
-    fireEvent.click(within(sheet()).getByRole("button", { name: "뒤로 root" }));
-    expect(title()).toBe("root");
+    fireEvent.click(within(sheet()).getByRole("button", { name: "뒤로 전체" }));
+    expect(title()).toBe("전체");
     expect(within(sheet()).queryByRole("button", { name: /^뒤로/ })).toBeNull();
   });
 

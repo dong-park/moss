@@ -4,7 +4,7 @@ import { useStorage } from "@/state/storage";
 import { resetDB, type Note } from "@/state/db/schema";
 import { flushAll } from "@/state/cardPersist";
 import { buildJsonCanvas } from "@/state/export/jsonCanvasExport";
-import { MEMO_COLORS, MEMO_TINTS, memoTint } from "@/components/workspace/memoVariety";
+import { MEMO_COLORS, MEMO_DEFAULT_TINT, memoTint } from "@/components/workspace/memoVariety";
 
 let originalStorage: PropertyDescriptor | undefined;
 
@@ -41,9 +41,9 @@ const colorOf = (id: string) => useWorkspace.getState().cards.find((c) => c.id =
 
 describe("memoTint", () => {
   it("고른 색은 단색, 없거나 모르는 값은 id 해시 노랑", () => {
-    expect(memoTint("m1", "blue")).toBe(MEMO_COLORS.blue);
-    expect(MEMO_TINTS).toContain(memoTint("m1"));
-    expect(memoTint("m1", "#ff0000")).toBe(memoTint("m1"));
+    expect(memoTint("blue")).toBe(MEMO_COLORS.blue);
+    expect(memoTint()).toBe(MEMO_DEFAULT_TINT);
+    expect(memoTint("#ff0000")).toBe(MEMO_DEFAULT_TINT);
   });
 });
 

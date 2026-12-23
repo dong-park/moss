@@ -115,7 +115,7 @@ export function ImportDialog() {
               <input
                 ref={fileRef}
                 type="file"
-                accept=".zip,.moss"
+                accept=".zip,.dooda,.moss"
                 className="block w-full text-sm text-text"
                 onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
               />

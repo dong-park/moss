@@ -154,8 +154,8 @@ describe("BoardPicker — 벽 이름 칸", () => {
         <BoardPicker />
       </I18nProvider>,
     );
-    fireEvent.doubleClick(screen.getByLabelText("프로젝트 선택"));
-    const input = screen.getByLabelText("프로젝트 이름 변경") as HTMLInputElement;
+    fireEvent.doubleClick(screen.getByLabelText("보드 선택"));
+    const input = screen.getByLabelText("보드 이름 변경") as HTMLInputElement;
     return { id, input };
   }
 
@@ -165,7 +165,7 @@ describe("BoardPicker — 벽 이름 칸", () => {
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(screen.queryByLabelText("프로젝트 이름 변경")).toBeTruthy();
+    expect(screen.queryByLabelText("보드 이름 변경")).toBeTruthy();
     expect(useWorkspace.getState().boards.find((b) => b.id === id)?.name).toBe("draft");
   });
 

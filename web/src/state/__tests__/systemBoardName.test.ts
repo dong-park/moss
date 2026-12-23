@@ -10,10 +10,10 @@ afterEach(() => {
 });
 
 describe("systemBoardName — 기본 캔버스의 표시 이름", () => {
-  it("로그인하지 않았고 저장된 이름이 없으면 '기본 캔버스'", () => {
-    expect(systemBoardName([])).toBe("기본 캔버스");
-    expect(systemBoardName([row(SYSTEM_BOARD_ID, "")])).toBe("기본 캔버스");
-    expect(systemBoardName([row(SYSTEM_BOARD_ID, "   ")])).toBe("기본 캔버스");
+  it("로그인하지 않았고 저장된 이름이 없으면 '기본 보드'", () => {
+    expect(systemBoardName([])).toBe("기본 보드");
+    expect(systemBoardName([row(SYSTEM_BOARD_ID, "")])).toBe("기본 보드");
+    expect(systemBoardName([row(SYSTEM_BOARD_ID, "   ")])).toBe("기본 보드");
   });
 
   it("'내 벽' 문구는 쓰지 않는다", () => {
@@ -27,7 +27,7 @@ describe("systemBoardName — 기본 캔버스의 표시 이름", () => {
 
   it("계정 이름을 직접 넘길 수 있다", () => {
     expect(systemBoardName([], undefined, " 수진 ")).toBe("수진");
-    expect(systemBoardName([], undefined, "  ")).toBe("기본 캔버스");
+    expect(systemBoardName([], undefined, "  ")).toBe("기본 보드");
   });
 
   it("사용자가 바꾼 이름이 계정 이름보다 먼저다", () => {
@@ -36,13 +36,13 @@ describe("systemBoardName — 기본 캔버스의 표시 이름", () => {
   });
 
   it("다른 보드의 이름은 쓰지 않는다", () => {
-    expect(systemBoardName([row("other", "팀 보드")])).toBe("기본 캔버스");
+    expect(systemBoardName([row("other", "팀 보드")])).toBe("기본 보드");
   });
 
   it("Map도 받는다", () => {
     const map = new Map([[SYSTEM_BOARD_ID, row(SYSTEM_BOARD_ID, "일상")]]);
     expect(systemBoardName(map)).toBe("일상");
-    expect(systemBoardName(new Map())).toBe("기본 캔버스");
+    expect(systemBoardName(new Map())).toBe("기본 보드");
   });
 
   it("넘겨 준 번역기를 쓴다", () => {

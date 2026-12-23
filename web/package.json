@@ -64,6 +64,7 @@
     "browserslist": "4.29.5",
     "cross-spawn": "7.1.2",
     "dompurify": "3.5.1",
+    "parse5": "8.1.1",
     "postcss": "8.5.32",
     "prosemirror-model": "1.25.12",
     "prosemirror-view": "1.42.9",

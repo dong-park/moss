@@ -57,7 +57,7 @@ describe("WorkspaceGate 렌더", () => {
     useAuth.setState({ status: "anonymous", hydrated: true });
     mount();
     expect(
-      screen.getByText("생각을 붙이면,\n연결이 보여요", { normalizer: (s) => s }),
+      screen.getByText("생각을 펼쳐두는 곳", { normalizer: (s) => s }),
     ).toBeTruthy();
     expect(screen.queryByText("WORKSPACE")).toBeNull();
   });
@@ -71,7 +71,7 @@ describe("WorkspaceGate 렌더", () => {
     mount();
     expect(screen.getByText("WORKSPACE")).toBeTruthy();
     expect(
-      screen.queryByText("생각을 붙이면,\n연결이 보여요", { normalizer: (s) => s }),
+      screen.queryByText("생각을 펼쳐두는 곳", { normalizer: (s) => s }),
     ).toBeNull();
   });
 
@@ -111,7 +111,7 @@ describe("WorkspaceGate 렌더", () => {
     const { container } = mount();
     expect(container.textContent).toBe("");
     expect(
-      screen.queryByText("생각을 붙이면,\n연결이 보여요", { normalizer: (s) => s }),
+      screen.queryByText("생각을 펼쳐두는 곳", { normalizer: (s) => s }),
     ).toBeNull();
     expect(invoke).toHaveBeenCalledWith("update_desktop_hit_regions", {
       payload: { rects: [], captureAll: false },

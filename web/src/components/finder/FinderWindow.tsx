@@ -1,6 +1,7 @@
 "use client";
 
 import * as ContextMenu from "@radix-ui/react-context-menu";
+import { MoleNotice } from "@/components/workspace/MoleNotice";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/i18n/Provider";
@@ -429,7 +430,7 @@ function FinderWindowBody() {
           className={[
             "flex h-7 cursor-default items-center gap-1.5 rounded-md pr-2 text-[12.5px]",
             active ? "bg-black/[0.08] font-semibold text-[#1e1e1e]" : "text-[#3b3b39] hover:bg-black/[0.04]",
-            "data-[drop-target=true]:bg-[#0d99ff]/20",
+            "data-[drop-target=true]:bg-accent-blue/20",
           ].join(" ")}
           style={{ paddingLeft: 8 + depth * 14 }}
         >
@@ -470,7 +471,7 @@ function FinderWindowBody() {
         className={[
           "flex h-8 w-full cursor-default items-center gap-2.5 rounded-md px-2 text-left text-[13px]",
           active ? "bg-black/[0.08] font-semibold text-[#1e1e1e]" : "text-[#3b3b39] hover:bg-black/[0.04]",
-          "data-[drop-target=true]:bg-[#0d99ff]/20",
+          "data-[drop-target=true]:bg-accent-blue/20",
         ].join(" ")}
       >
         {icon}
@@ -592,10 +593,10 @@ function FinderWindowBody() {
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1e1e1e] text-[10px] text-white">
               {(userName.trim()[0] ?? "m").toUpperCase()}
             </span>
-            <span className="truncate">{userName.trim() || "moss"}</span>
+            <span className="truncate">{userName.trim() || t("meta.title")}</span>
           </div>
           <div className="px-3 pb-2" onPointerDown={(e) => e.stopPropagation()}>
-            <label className="flex h-8 items-center gap-2 rounded-md border border-black/10 bg-white px-2 text-[12.5px] focus-within:border-[#0d99ff]">
+            <label className="flex h-8 items-center gap-2 rounded-md border border-black/10 bg-white px-2 text-[12.5px] focus-within:border-accent-blue">
               <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="shrink-0 text-black/40">
                 <circle cx="11" cy="11" r="7" />
                 <path d="m20 20-3.5-3.5" />
@@ -658,7 +659,7 @@ function FinderWindowBody() {
                         data-finder-crumb
                         onClick={c.onClick}
                         {...(c.target !== undefined ? dropProps(c.target) : {})}
-                        className="truncate rounded px-1 font-semibold text-black/45 hover:bg-black/[0.05] hover:text-[#1e1e1e] data-[drop-target=true]:bg-[#0d99ff]/20"
+                        className="truncate rounded px-1 font-semibold text-black/45 hover:bg-black/[0.05] hover:text-[#1e1e1e] data-[drop-target=true]:bg-accent-blue/20"
                       >
                         {c.label}
                       </button>
@@ -678,7 +679,7 @@ function FinderWindowBody() {
                 aria-haspopup="menu"
                 aria-expanded={createOpen}
                 onClick={() => setCreateOpen((o) => !o)}
-                className="flex h-8 items-center gap-1.5 rounded-md bg-[#0d99ff] px-3 text-[13px] font-bold text-white hover:bg-[#0b8ae6]"
+                className="flex h-8 items-center gap-1.5 rounded-md bg-accent-blue px-3 text-[13px] font-bold text-white hover:bg-[#0b8ae6]"
               >
                 <span aria-hidden="true" className="text-[16px] leading-none">+</span>
                 {t("finder.create")}
@@ -762,7 +763,7 @@ function FinderWindowBody() {
               if (e.target === e.currentTarget) setSelected(null);
             }}
             className={[
-              "min-h-0 flex-1 overflow-y-auto px-5 pb-5 data-[drop-target=true]:bg-[#0d99ff]/[0.06]",
+              "min-h-0 flex-1 overflow-y-auto px-5 pb-5 data-[drop-target=true]:bg-accent-blue/[0.06]",
               layout === "grid" ? "grid content-start gap-x-4 gap-y-5 pt-1" : "flex flex-col pt-1",
             ].join(" ")}
             style={layout === "grid" ? { gridTemplateColumns: "repeat(auto-fill, minmax(176px, 1fr))" } : undefined}
@@ -770,9 +771,13 @@ function FinderWindowBody() {
             {shownFolders.map((f) => renderItem({ kind: "folder", id: f.id }))}
             {shownBoards.map((b) => renderItem({ kind: "board", id: b.id }))}
             {shownFolders.length + shownBoards.length === 0 && (
-              <p className="col-span-full pt-20 text-center text-[13px] text-black/35">
-                {searching ? t("finder.noResults") : t("finder.empty")}
-              </p>
+              searching ? (
+                <div className="col-span-full pt-14">
+                  <MoleNotice pose="search" line={t("finder.noResults")} body={t("finder.noResultsBody")} />
+                </div>
+              ) : (
+                <p className="col-span-full pt-20 text-center text-[13px] text-text-muted">{t("finder.empty")}</p>
+              )
             )}
           </div>
           {notice && (
@@ -894,11 +899,11 @@ const FinderCard = ({
       }}
       className={
         layout === "grid"
-          ? "group flex cursor-default flex-col gap-2 rounded-xl p-1 data-[drop-target=true]:bg-[#0d99ff]/15 data-[canvas-drop=true]:bg-[#0d99ff]/15"
+          ? "group flex cursor-default flex-col gap-2 rounded-xl p-1 data-[drop-target=true]:bg-accent-blue/15 data-[canvas-drop=true]:bg-accent-blue/15"
           : [
               "group flex h-11 cursor-default items-center gap-3 rounded-md px-2",
-              selected ? "bg-[#0d99ff]/10" : "hover:bg-black/[0.03]",
-              "data-[drop-target=true]:bg-[#0d99ff]/15 data-[canvas-drop=true]:bg-[#0d99ff]/15",
+              selected ? "bg-accent-blue/10" : "hover:bg-black/[0.03]",
+              "data-[drop-target=true]:bg-accent-blue/15 data-[canvas-drop=true]:bg-accent-blue/15",
             ].join(" ")
       }
     >
@@ -908,7 +913,7 @@ const FinderCard = ({
             className={[
               "aspect-[16/10] overflow-hidden rounded-lg transition-shadow",
               selected
-                ? "shadow-[0_0_0_2px_#0d99ff]"
+                ? "shadow-[0_0_0_2px_var(--color-accent-blue)]"
                 : "shadow-[0_0_0_1px_rgba(0,0,0,0.09)] group-hover:shadow-[0_0_0_1px_rgba(0,0,0,0.2)]",
             ].join(" ")}
           >
@@ -943,7 +948,7 @@ function MenuItem({ children, danger, onSelect }: { children: React.ReactNode; d
   return (
     <ContextMenu.Item
       onSelect={onSelect}
-      className={`flex h-8 cursor-default items-center rounded-md px-2 outline-none data-[highlighted]:bg-[#0d99ff] data-[highlighted]:text-white ${danger ? "text-red-600" : ""}`}
+      className={`flex h-8 cursor-default items-center rounded-md px-2 outline-none data-[highlighted]:bg-accent-blue data-[highlighted]:text-white ${danger ? "text-red-600" : ""}`}
     >
       {children}
     </ContextMenu.Item>
@@ -1031,7 +1036,7 @@ function RenameInput({
           onCancel();
         }
       }}
-      className="w-full rounded border border-[#0d99ff] bg-white px-1 text-[13px] font-semibold text-[#1e1e1e] outline-none"
+      className="w-full rounded border border-accent-blue bg-white px-1 text-[13px] font-semibold text-[#1e1e1e] outline-none"
     />
   );
 }

@@ -19,16 +19,14 @@ export function LoginOnboarding({ context }: { context?: React.ReactNode } = {})
           className="absolute -inset-x-[160px] -inset-y-[150px] -z-10"
           style={{
             background:
-              "radial-gradient(closest-side, rgb(235 236 238 / 0.96) 68%, rgb(235 236 238 / 0))",
+              "radial-gradient(closest-side, rgb(239 240 242 / 0.96) 68%, rgb(239 240 242 / 0))",
           }}
         />
         {context ? <div className="mb-4">{context}</div> : null}
-        <div className="inline-flex items-center gap-[7px] text-[19px] font-bold tracking-[-0.02em]">
-          <i aria-hidden className="h-2.5 w-2.5 rounded-full bg-[var(--color-accent-lime)]" />
-          moss
-        </div>
-        <h1 className="mb-7 mt-4 whitespace-pre-line text-[clamp(34px,4vw,58px)] font-bold leading-[1.16] tracking-[-0.035em]">
-          {t("collab.auth.onboarding.title")}
+        <h1 className="mb-7">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/dooda.svg" alt={t("meta.title")} draggable={false} className="mx-auto h-[72px] w-auto select-none" />
+          <span className="mt-5 block text-[17px] font-medium">{t("collab.auth.onboarding.title")}</span>
         </h1>
         <div className="mx-auto w-[300px]">
           <LoginActions />

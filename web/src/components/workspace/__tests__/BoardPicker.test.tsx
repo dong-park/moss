@@ -56,13 +56,13 @@ function mount() {
 }
 
 describe("FEAT-boards · BoardPicker", () => {
-  it("기본: 첫 실행 부팅 뒤 트리거에 '기본 캔버스'이 노출되고 시스템 표시는 없다", async () => {
+  it("기본: 첫 실행 부팅 뒤 트리거에 '기본 보드'이 노출되고 시스템 표시는 없다", async () => {
     await useStorage.getState().init();
     await runBootstrap();
     mount();
 
-    expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("기본 캔버스");
-    expect(screen.queryByText("(시스템 프로젝트)")).toBeNull();
+    expect(screen.getByLabelText("보드 선택").textContent).toContain("기본 보드");
+    expect(screen.queryByText("(기본 보드)")).toBeNull();
   });
 
   it("시스템 벽 이름을 '이직 고민'으로 바꾸면 트리거·메뉴에 나오고 재로드 뒤에도 같다", async () => {
@@ -70,20 +70,20 @@ describe("FEAT-boards · BoardPicker", () => {
     await runBootstrap();
     mount();
 
-    fireEvent.doubleClick(screen.getByLabelText("프로젝트 선택"));
-    const input = screen.getByLabelText("프로젝트 이름 변경") as HTMLInputElement;
+    fireEvent.doubleClick(screen.getByLabelText("보드 선택"));
+    const input = screen.getByLabelText("보드 이름 변경") as HTMLInputElement;
     // 저장된 이름이 비어 있으므로 입력칸도 비어 시작한다 — 지울 글자가 없다.
     expect(input.value).toBe("");
     fireEvent.change(input, { target: { value: "이직 고민" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("이직 고민");
-    expect(screen.queryByText("기본 캔버스")).toBeNull();
+    expect(screen.getByLabelText("보드 선택").textContent).toContain("이직 고민");
+    expect(screen.queryByText("기본 보드")).toBeNull();
     expect((await getDB().boards.get(SYSTEM_BOARD_ID))?.name).toBe("이직 고민");
 
     // 메뉴를 열어도 같은 이름이고, 시스템 행이 한 번 더 목록에 끼지 않는다.
-    const trigger = screen.getByLabelText("프로젝트 선택");
+    const trigger = screen.getByLabelText("보드 선택");
     fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
     fireEvent.click(trigger);
     expect(screen.getAllByText("이직 고민")).toHaveLength(2); // 트리거 + 메뉴 첫 항목
@@ -95,20 +95,20 @@ describe("FEAT-boards · BoardPicker", () => {
     expect(screen.getAllByText("이직 고민").length).toBeGreaterThan(0);
   });
 
-  it("이름을 비우고 저장하면 다시 '기본 캔버스'으로 돌아온다", async () => {
+  it("이름을 비우고 저장하면 다시 '기본 보드'으로 돌아온다", async () => {
     await useStorage.getState().init();
     await runBootstrap();
     await useWorkspace.getState().renameBoard(SYSTEM_BOARD_ID, "임시");
     mount();
-    expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("임시");
+    expect(screen.getByLabelText("보드 선택").textContent).toContain("임시");
 
-    fireEvent.doubleClick(screen.getByLabelText("프로젝트 선택"));
-    const input = screen.getByLabelText("프로젝트 이름 변경") as HTMLInputElement;
+    fireEvent.doubleClick(screen.getByLabelText("보드 선택"));
+    const input = screen.getByLabelText("보드 이름 변경") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "   " } });
     fireEvent.keyDown(input, { key: "Enter" });
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(screen.getByLabelText("프로젝트 선택").textContent).toContain("기본 캔버스");
+    expect(screen.getByLabelText("보드 선택").textContent).toContain("기본 보드");
   });
 
   it("시스템 벽은 이름을 바꿔도 삭제할 수 없다", async () => {
@@ -128,7 +128,7 @@ describe("FEAT-boards · BoardPicker", () => {
     mount();
 
     // 빈 이름 → placeholder
-    expect(screen.getByText("(이름 없는 프로젝트)")).toBeTruthy();
+    expect(screen.getByText("(이름 없는 보드)")).toBeTruthy();
 
     // 이름 추가 후 다시 mount → 그 이름 표시
     await useWorkspace.getState().renameBoard(id, "Brand");
@@ -143,15 +143,15 @@ describe("FEAT-boards · BoardPicker", () => {
     mount();
 
     // 사용자 보드 alpha가 현재 보드이므로 트리거에 "alpha" 표시
-    const trigger = screen.getByLabelText("프로젝트 선택");
+    const trigger = screen.getByLabelText("보드 선택");
     fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
     fireEvent.click(trigger);
 
     // Radix Portal로 메뉴가 렌더된 뒤 항목들이 노출돼야 함
-    // "기본 캔버스"이 메뉴 첫 항목으로 등장 — 시스템 배지는 더 이상 없다
-    const stays = screen.getAllByText("기본 캔버스");
+    // "기본 보드"이 메뉴 첫 항목으로 등장 — 시스템 배지는 더 이상 없다
+    const stays = screen.getAllByText("기본 보드");
     expect(stays.length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("새 프로젝트 만들기")).toBeTruthy();
+    expect(screen.getByText("새 보드 만들기")).toBeTruthy();
     expect(screen.queryByText("시스템")).toBeNull();
   });
 
@@ -160,20 +160,20 @@ describe("FEAT-boards · BoardPicker", () => {
     await useWorkspace.getState().loadFromStorage();
     mount();
 
-    const trigger = screen.getByLabelText("프로젝트 선택");
+    const trigger = screen.getByLabelText("보드 선택");
     fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
     fireEvent.click(trigger);
 
     const before = useWorkspace.getState().boards.length;
-    const item = screen.getByText("새 프로젝트 만들기");
+    const item = screen.getByText("새 보드 만들기");
     fireEvent.click(item);
 
     // picker 다이얼로그 등장
     await new Promise((r) => setTimeout(r, 30));
-    expect(screen.getByText("자유 캔버스")).toBeTruthy();
+    expect(screen.getByText("자유 보드")).toBeTruthy();
 
     // free 카드 클릭 → 보드 생성
-    const freeCard = screen.getByText("자유 캔버스").closest("button")!;
+    const freeCard = screen.getByText("자유 보드").closest("button")!;
     fireEvent.click(freeCard);
 
     await new Promise((r) => setTimeout(r, 250));
@@ -186,8 +186,8 @@ describe("FEAT-boards · BoardPicker", () => {
     await useStorage.getState().init();
     await runBootstrap();
     mount();
-    fireEvent.doubleClick(screen.getByLabelText("프로젝트 선택"));
-    expect(screen.getByLabelText("프로젝트 이름 변경")).toBeTruthy();
+    fireEvent.doubleClick(screen.getByLabelText("보드 선택"));
+    expect(screen.getByLabelText("보드 이름 변경")).toBeTruthy();
   });
 
   it("사용자 보드에서 더블클릭 → input 노출, Enter로 저장", async () => {
@@ -196,8 +196,8 @@ describe("FEAT-boards · BoardPicker", () => {
     await new Promise((r) => setTimeout(r, 250));
     mount();
 
-    fireEvent.doubleClick(screen.getByLabelText("프로젝트 선택"));
-    const input = screen.getByLabelText("프로젝트 이름 변경") as HTMLInputElement;
+    fireEvent.doubleClick(screen.getByLabelText("보드 선택"));
+    const input = screen.getByLabelText("보드 이름 변경") as HTMLInputElement;
     expect(input).toBeTruthy();
     expect(input.value).toBe("draft");
 
@@ -216,8 +216,8 @@ describe("FEAT-boards · BoardPicker", () => {
     await new Promise((r) => setTimeout(r, 250));
     mount();
 
-    fireEvent.doubleClick(screen.getByLabelText("프로젝트 선택"));
-    const input = screen.getByLabelText("프로젝트 이름 변경") as HTMLInputElement;
+    fireEvent.doubleClick(screen.getByLabelText("보드 선택"));
+    const input = screen.getByLabelText("보드 이름 변경") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "should-not-save" } });
     fireEvent.keyDown(input, { key: "Escape" });
 
@@ -237,7 +237,7 @@ describe("FEAT-boards · BoardPicker", () => {
     await useWorkspace.getState().requestRenameBoard(id);
     await new Promise((r) => setTimeout(r, 250));
 
-    expect(screen.getByLabelText("프로젝트 이름 변경")).toBeTruthy();
+    expect(screen.getByLabelText("보드 이름 변경")).toBeTruthy();
     expect(useWorkspace.getState().pendingRenameBoardId).toBeNull();
   });
 
@@ -255,7 +255,7 @@ describe("FEAT-boards · BoardPicker", () => {
     // 1) 다이얼로그 오픈
     useWorkspace.getState().openDeleteDialog(id);
     await new Promise((r) => setTimeout(r, 30));
-    expect(screen.getByText("이 프로젝트를 삭제할까요?")).toBeTruthy();
+    expect(screen.getByText("이 보드를 삭제할까요?")).toBeTruthy();
 
     // 2) "삭제" 클릭
     const confirm = document.querySelector<HTMLButtonElement>(

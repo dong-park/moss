@@ -268,7 +268,7 @@ const FIRST_WALL_LOCK_KEY = "first-wall";
 /**
  * 첫 벽을 새 벽으로 옮겨 공유한다. 서버가 받은 뒤 새 벽 id를 돌려주고, 그 벽으로 이동해 둔다.
  * 실패하면 `ShareStartError`를 던지고 첫 벽은 손대기 전 그대로다. 이미 진행 중이면 같은 결과를 기다린다.
- * 다른 탭이 첫 벽을 공유하는 중이면 아무것도 건드리지 않고 `elsewhere` 이유로 멈춘다.
+ * 다른 탭이 첫 보드를 공유하는 중이면 아무것도 건드리지 않고 `elsewhere` 이유로 멈춘다.
  */
 export function shareFirstWall(): Promise<string> {
   if (running) return running;
@@ -281,7 +281,7 @@ export function shareFirstWall(): Promise<string> {
 async function runLocked(): Promise<string> {
   const lock = acquireShareStartLock(FIRST_WALL_LOCK_KEY);
   if (!lock) {
-    throw new ShareStartError("elsewhere", new Error("다른 창에서 첫 벽을 공유하는 중이에요"));
+    throw new ShareStartError("elsewhere", new Error("다른 창에서 첫 보드를 공유하는 중이에요"));
   }
   // 락을 얻은 뒤에는 이 try 밖에서 던지는 길이 없다 — 락과 heartbeat 가 새지 않는다.
   try {

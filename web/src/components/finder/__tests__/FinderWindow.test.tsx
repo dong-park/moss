@@ -61,7 +61,7 @@ function dragTo(source: Element, target: Element): boolean {
   return accepted;
 }
 
-function create(kind: "새 폴더" | "새 캔버스") {
+function create(kind: "새 폴더" | "새 보드") {
   fireEvent.click(document.querySelector("[data-finder-create]")!);
   fireEvent.click(screen.getByLabelText(kind));
 }
@@ -83,8 +83,8 @@ describe("Finder 창", () => {
   it("N11 · openFinderAt 은 그 폴더를 고른 채로 열고, 아직 없는 폴더면 생길 때 그 폴더로 간다", async () => {
     renderFinder();
     act(() => useFinder.getState().openFinderAt("f-later"));
-    await screen.findByRole("dialog", { name: "Finder" });
-    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("내 캔버스");
+    await screen.findByRole("dialog", { name: "보드 목록" });
+    expect(document.querySelector("[data-finder-title]")?.textContent).toBe("내 보드");
     // 공유받은 폴더를 받아 왔다.
     const now = Date.now();
     await getDB().folders.put({ id: "f-later", name: "가족여행", parentFolderId: null, remote: true, createdAt: now, updatedAt: now });
@@ -98,14 +98,14 @@ describe("Finder 창", () => {
   it("도크 폴더 도구가 Finder 를 열고, 열 때 공유 목록을 다시 받는다", async () => {
     renderFinder();
     const cardsBefore = useWorkspace.getState().cards.length;
-    expect(screen.queryByRole("dialog", { name: "Finder" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "보드 목록" })).toBeNull();
     act(() => createToolAtCenter("board"));
-    expect(await screen.findByRole("dialog", { name: "Finder" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "보드 목록" })).toBeTruthy();
     await waitFor(() => expect(syncMyBoards).toHaveBeenCalledTimes(1));
     // 캔버스에 카드를 만들지 않는다.
     expect(useWorkspace.getState().cards).toHaveLength(cardsBefore);
     fireEvent.click(screen.getByLabelText("닫기"));
-    expect(screen.queryByRole("dialog", { name: "Finder" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "보드 목록" })).toBeNull();
   });
 
   it("폴더 3단을 만들고 캔버스를 끌어 옮기면 트리와 목록이 바로 바뀐다", async () => {
@@ -238,7 +238,7 @@ describe("Finder 창", () => {
     renderFinder();
     showMine();
     fireEvent.doubleClick(items().getByRole("option", { name: "일" }));
-    create("새 캔버스");
+    create("새 보드");
     await waitFor(() => expect(useWorkspace.getState().boards.some((b) => b.folderId === id)).toBe(true));
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
   });
@@ -246,7 +246,7 @@ describe("Finder 창", () => {
     await useWorkspace.getState().createFolder("여행");
     useFinder.getState().openFinder();
     renderFinder();
-    const win = screen.getByRole("dialog", { name: "Finder" });
+    const win = screen.getByRole("dialog", { name: "보드 목록" });
     expect(document.activeElement).toBe(win);
     showMine();
     const spy = vi.fn();
@@ -298,10 +298,10 @@ describe("Finder 창", () => {
     useFinder.getState().openFinder();
     renderFinder();
     fireEvent.click(items().getByRole("option", { name: "가계부" }));
-    expect(screen.getByRole("dialog", { name: "Finder" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "보드 목록" })).toBeTruthy();
     fireEvent.doubleClick(items().getByRole("option", { name: "가계부" }));
     expect(navigate).toHaveBeenCalledWith("c5");
-    expect(screen.queryByRole("dialog", { name: "Finder" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "보드 목록" })).toBeNull();
     navigate.mockRestore();
   });
 

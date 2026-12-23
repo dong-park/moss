@@ -28,12 +28,12 @@ export function StorageFailureNotice() {
       role="alert"
       className="fixed inset-0 z-[var(--z-modal)] flex flex-col items-center justify-center gap-4"
     >
-      <p className="text-[15px] text-[#1d1d1f]">{t("storageFailure.message")}</p>
+      <p className="text-[15px] text-[var(--color-text)]">{t("storageFailure.message")}</p>
       <button
         type="button"
         onClick={() => void retry()}
         disabled={retrying}
-        className="rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-50"
+        className="rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-50"
       >
         {t("storageFailure.retry")}
       </button>

@@ -142,7 +142,7 @@ describe("DraggableCard · 탭·Finder 캔버스에 떨구기", () => {
     const h = getOrOpenBoardDoc(q);
     await h.whenLoaded;
     expect(readNote(h.doc, a)).toBeUndefined();
-    expect(useToasts.getState().toasts.map((t) => t.title)).toContain("보기 권한만 있는 캔버스예요");
+    expect(useToasts.getState().toasts.map((t) => t.title)).toContain("보기 권한만 있는 보드예요");
     expectGroupClosed();
   });
 });

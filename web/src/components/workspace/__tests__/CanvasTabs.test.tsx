@@ -72,16 +72,16 @@ describe("finder-folders N7 · CanvasTabs", () => {
     expect(selected?.getAttribute("data-canvas-tab-id")).toBe("b2");
   });
 
-  it("로그인하지 않았으면 기본 캔버스는 '기본 캔버스', '내 벽'은 쓰지 않는다", () => {
+  it("로그인하지 않았으면 기본 캔버스는 '기본 보드', '내 벽'은 쓰지 않는다", () => {
     mount();
-    expect(tabLabels()).toEqual(["기본 캔버스"]);
+    expect(tabLabels()).toEqual(["기본 보드"]);
     expect(screen.queryByText("내 벽")).toBeNull();
   });
 
   it("탭을 누르면 그 캔버스로 간다", () => {
     mount();
     goTo("b1");
-    fireEvent.click(screen.getByText("기본 캔버스"));
+    fireEvent.click(screen.getByText("기본 보드"));
     expect(navigate).toHaveBeenLastCalledWith(SYSTEM_BOARD_ID);
   });
 
@@ -101,7 +101,7 @@ describe("finder-folders N7 · CanvasTabs", () => {
     useCanvasTabs.setState(loadTabs());
     useWorkspace.setState({ currentBoardId: "b2" });
     mount();
-    expect(tabLabels()).toEqual(["기본 캔버스", "식전영상", "청첩장", "식전영상 2"]);
+    expect(tabLabels()).toEqual(["기본 보드", "식전영상", "청첩장", "식전영상 2"]);
   });
 
   it("마지막 탭을 닫으면 기본 캔버스가 열린다", () => {
@@ -112,7 +112,7 @@ describe("finder-folders N7 · CanvasTabs", () => {
     const tab = screen.getAllByRole("tab")[0];
     fireEvent.click(within(tab.parentElement!).getByRole("button", { name: /닫기/ }));
     expect(navigate).toHaveBeenLastCalledWith(SYSTEM_BOARD_ID);
-    expect(tabLabels()).toEqual(["기본 캔버스"]);
+    expect(tabLabels()).toEqual(["기본 보드"]);
     expect(useCanvasTabs.getState()).toMatchObject({ ids: [SYSTEM_BOARD_ID], active: SYSTEM_BOARD_ID });
   });
 
@@ -124,7 +124,7 @@ describe("finder-folders N7 · CanvasTabs", () => {
     const tab = screen.getAllByRole("tab").find((el) => el.getAttribute("data-canvas-tab-id") === "b1")!;
     fireEvent.click(within(tab.parentElement!).getByRole("button", { name: /닫기/ }));
     expect(navigate).toHaveBeenLastCalledWith("b2");
-    expect(tabLabels()).toEqual(["기본 캔버스", "식전영상 2"]);
+    expect(tabLabels()).toEqual(["기본 보드", "식전영상 2"]);
   });
 
   it("기본 캔버스 하나만 남으면 닫기 버튼이 없다", () => {
@@ -135,7 +135,7 @@ describe("finder-folders N7 · CanvasTabs", () => {
   it("지워진 캔버스의 탭은 보이지 않는다", () => {
     useCanvasTabs.setState({ ids: [SYSTEM_BOARD_ID, "gone", "b1"], active: SYSTEM_BOARD_ID });
     mount();
-    expect(tabLabels()).toEqual(["기본 캔버스", "식전영상"]);
+    expect(tabLabels()).toEqual(["기본 보드", "식전영상"]);
   });
 
   it("스토어 currentBoardId가 늦게 따라와도 닫은 탭이 되살아나지 않는다(주소가 원본)", () => {
@@ -158,7 +158,7 @@ describe("finder-folders N7 · CanvasTabs", () => {
         <CanvasTabs activeBoardId={route} />
       </I18nProvider>,
     );
-    expect(tabLabels()).toEqual(["기본 캔버스", "식전영상"]);
+    expect(tabLabels()).toEqual(["기본 보드", "식전영상"]);
     // 스토어가 뒤늦게 b1으로 와도 b2는 돌아오지 않는다.
     goTo("b1");
     expect(useCanvasTabs.getState().ids).toEqual([SYSTEM_BOARD_ID, "b1"]);
@@ -176,7 +176,7 @@ describe("finder-folders N7 · CanvasTabs", () => {
   it("고르지 않은 탭의 닫기 버튼은 자리를 차지하지 않는다(폭 0, 올리면 펼침)", () => {
     mount();
     goTo("b1");
-    const inactive = screen.getByRole("button", { name: "기본 캔버스 닫기" });
+    const inactive = screen.getByRole("button", { name: "기본 보드 닫기" });
     expect(inactive.className).toContain("w-0");
     expect(inactive.className).not.toContain("opacity-0");
     expect(inactive.className).toContain("group-hover:w-5");
@@ -187,11 +187,11 @@ describe("finder-folders N7 · CanvasTabs", () => {
 
   it("로그인·로그아웃하면 기본 캔버스 탭 이름이 바로 바뀐다", () => {
     mount();
-    expect(tabLabels()).toEqual(["기본 캔버스"]);
+    expect(tabLabels()).toEqual(["기본 보드"]);
     act(() => useAuth.setState({ user: { id: "u1", name: "동환", avatar: null } }));
     expect(tabLabels()).toEqual(["동환"]);
     act(() => useAuth.setState({ user: null }));
-    expect(tabLabels()).toEqual(["기본 캔버스"]);
+    expect(tabLabels()).toEqual(["기본 보드"]);
   });
 
   // finder-folders N9: 옛 브레드크럼의 「첫 벽 조각」 시험을 탭 줄로 옮겼다(경로 조각은 없어졌다).
@@ -201,6 +201,6 @@ describe("finder-folders N7 · CanvasTabs", () => {
     });
     mount();
     expect(tabLabels()).toEqual(["이직 고민"]);
-    expect(screen.queryByText("기본 캔버스")).toBeNull();
+    expect(screen.queryByText("기본 보드")).toBeNull();
   });
 });

@@ -41,6 +41,7 @@ import {
   type BoardAccess,
 } from "@/state/boardAccess";
 import { BoardAccessCard } from "./BoardAccessCard";
+import { BoardDocumentTitle } from "./BoardDocumentTitle";
 import { StorageFailureNotice } from "./StorageFailureNotice";
 import { navigateAfterMemoClose } from "./cards/memoHistory";
 import {
@@ -287,6 +288,7 @@ export function WorkspaceShell() {
         ) : boardId ? (
           <>
             <RouteBoardSync boardId={boardId} />
+            <BoardDocumentTitle boardId={boardId} />
             <div className={isCanvas ? "contents" : "flex min-h-0 flex-col"}>
               {!simpleMode && (
                 <div

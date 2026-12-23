@@ -118,7 +118,7 @@ describe("AC-4 · 공유 시작과 로그인", () => {
     mount();
 
     fireEvent.click(shareButton());
-    expect(await screen.findByRole("dialog", { name: "이 벽을 공유할까요?" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "이 보드를 공유할까요?" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Google로 로그인하고 공유" })).toBeTruthy();
     expect(shareApi.share).not.toHaveBeenCalled();
   });
@@ -152,7 +152,7 @@ describe("AC-4 · 공유 시작과 로그인", () => {
     mount();
 
     fireEvent.click(shareButton());
-    await screen.findByRole("dialog", { name: "이 벽을 공유할까요?" });
+    await screen.findByRole("dialog", { name: "이 보드를 공유할까요?" });
     fireEvent.click(screen.getByRole("button", { name: "공유" }));
     await waitFor(() => expect(shareApi.share).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("링크 복사")).toBeTruthy();

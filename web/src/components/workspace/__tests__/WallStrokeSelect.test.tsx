@@ -181,7 +181,7 @@ describe("빈 벽을 끌어 상자로 벽 획을 고른다 (T17)", () => {
     fireEvent.mouseDown(root, { button: 0, clientX: 250, clientY: 120 });
     fireEvent.mouseMove(window, { clientX: 270, clientY: 160 });
     // 화면 좌표 상자가 DOM에 보인다.
-    expect(root.innerHTML).toContain("rgba(79, 124, 243, 0.08)");
+    expect(root.innerHTML).toContain("rgba(47, 107, 224, 0.08)");
     fireEvent.mouseUp(window, { clientX: 270, clientY: 160 });
 
     // 밑줄의 두 끝점(190·330)은 상자 밖이지만 선분이 상자를 지난다.

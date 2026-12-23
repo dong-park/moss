@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderCard } from "./setupCard";
-import { MEMO_TINTS, memoTint } from "@/components/workspace/memoVariety";
+import { MEMO_DEFAULT_TINT, memoTint } from "@/components/workspace/memoVariety";
 
 /**
  * FEAT-memo-variety AC-2 — 앞면 색조 층.
@@ -35,8 +35,8 @@ describe("FEAT-memo-variety · 색조 층", () => {
     const tint = container.querySelector("[data-memo-tint]") as HTMLElement;
     expect(tint).toBeTruthy();
 
-    const tintColor = memoTint("c1");
-    expect(MEMO_TINTS.includes(tintColor as (typeof MEMO_TINTS)[number])).toBe(true);
+    const tintColor = memoTint();
+    expect(tintColor).toBe(MEMO_DEFAULT_TINT);
     // 색은 인라인 background(shorthand)로 들어간다 — jsdom은 rgb로 정규화한다.
     expect(tint.style.background || tint.style.backgroundColor).toBe(
       hexToRgb(tintColor),

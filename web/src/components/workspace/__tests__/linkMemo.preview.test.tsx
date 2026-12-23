@@ -62,7 +62,7 @@ describe("링크 미리보기 — 공유하지 않은 벽", () => {
         <TextCardContent card={cardById(id)} editing={false} onChange={() => {}} onCommitEdit={() => {}} />
       </I18nProvider>,
     );
-    expect(screen.getByText("주소만 moss 서버를 거쳐요")).toBeTruthy();
+    expect(screen.getByText("주소만 두다 메모 서버를 거쳐요")).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "미리보기 가져오기" }));

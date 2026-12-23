@@ -25,7 +25,7 @@ describe("useExportStore", () => {
   });
 
   it("exportFilename — 포맷별 확장자", () => {
-    expect(exportFilename("moss", "all")).toMatch(/\.moss\.zip$/);
+    expect(exportFilename("moss", "all")).toMatch(/\.dooda\.zip$/);
     expect(exportFilename("markdown", "board")).toMatch(/\.zip$/);
   });
 });

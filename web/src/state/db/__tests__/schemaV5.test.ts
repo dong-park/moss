@@ -108,7 +108,7 @@ describe("MossDB frame·frameId (FEAT-sticky-redesign n1)", () => {
 
   it("makeFrameNote falls back to default name and enforces minimum size", () => {
     const frame = makeFrameNote(null, 0, 0, 100, 50);
-    expect(JSON.parse(frame.content)).toEqual({ name: "새 메모판" });
+    expect(JSON.parse(frame.content)).toEqual({ name: "새 영역" });
     expect(frame.width).toBe(240);
     expect(frame.height).toBe(160);
     expect(frame.rotation).toBe(0);

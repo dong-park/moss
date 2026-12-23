@@ -54,8 +54,7 @@ export function FrameCardContent({ card }: { card: Card }) {
         border:
           "calc(1px * var(--zoom-inv, 1)) solid " +
           (selected ? "var(--color-accent-blue)" : "var(--color-frame-line)"),
-        borderRadius: 4,
-        // 옅은 흰 면 — 선보다 멀리서 판 자리가 보인다. 멀리 구간은 globals.css가 진하게 한다.
+        borderRadius: 10,
         background: "var(--frame-fill)",
       }}
     >
@@ -64,7 +63,7 @@ export function FrameCardContent({ card }: { card: Card }) {
         <div
           data-frame-bg={bg.state}
           className="pointer-events-none absolute inset-0 overflow-hidden"
-          style={{ borderRadius: 3 }}
+          style={{ borderRadius: 9 }}
         >
           {bg.state === "ready" && bg.url ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -114,7 +113,7 @@ export function FrameCardContent({ card }: { card: Card }) {
             transformOrigin: "left bottom",
             color: selected ? "var(--color-accent-blue)" : undefined,
           }}
-          className="absolute text-[15px] font-semibold leading-5 text-text-soft"
+          className="absolute text-[15px] font-semibold leading-5 text-text"
         >
           {editing ? (
             <input

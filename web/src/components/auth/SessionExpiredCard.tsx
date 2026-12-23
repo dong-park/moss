@@ -19,7 +19,7 @@ export function AuthSessionOverlay() {
       <div
         aria-hidden
         className="absolute inset-0 backdrop-blur-md"
-        style={{ background: "rgba(236,237,239,.35)" }}
+        style={{ background: "rgba(239,240,242,.35)" }}
       />
       <div
         role="dialog"
@@ -29,7 +29,7 @@ export function AuthSessionOverlay() {
         <h3 className="mb-1 text-[17px] font-semibold">
           {t("collab.auth.expired.title")}
         </h3>
-        <p className="text-[12px] text-[#8e8e93]">{t("collab.auth.expired.body")}</p>
+        <p className="text-[12px] text-[var(--color-text-muted)]">{t("collab.auth.expired.body")}</p>
         <LoginActions />
       </div>
     </div>

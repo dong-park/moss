@@ -116,14 +116,14 @@ export function LoginActions() {
         <button
           type="button"
           onClick={() => switchMode("login")}
-          className="mt-2 text-[12px] text-[#2c2e33] underline"
+          className="mt-2 text-[12px] text-[var(--color-text)] underline"
         >
           {t("collab.auth.email.continue")}
         </button>
       ) : (
         <form onSubmit={submit} noValidate className="mt-3 space-y-2 text-left">
           <div>
-            <label htmlFor="moss-auth-email" className="text-[11px] text-[#8e8e93]">
+            <label htmlFor="moss-auth-email" className="text-[11px] text-[var(--color-text-muted)]">
               {t("collab.auth.email.emailLabel")}
             </label>
             <input
@@ -143,7 +143,7 @@ export function LoginActions() {
           </div>
 
           <div>
-            <label htmlFor="moss-auth-password" className="text-[11px] text-[#8e8e93]">
+            <label htmlFor="moss-auth-password" className="text-[11px] text-[var(--color-text-muted)]">
               {t("collab.auth.email.passwordLabel")}
             </label>
             <input
@@ -164,7 +164,7 @@ export function LoginActions() {
 
           {mode === "signup" && (
           <div>
-              <label htmlFor="moss-auth-name" className="text-[11px] text-[#8e8e93]">
+              <label htmlFor="moss-auth-name" className="text-[11px] text-[var(--color-text-muted)]">
                 {t("collab.auth.email.nameLabel")}
               </label>
               <input
@@ -195,7 +195,7 @@ export function LoginActions() {
           <button
             type="submit"
             disabled={disabled}
-            className="w-full rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-60"
+            className="w-full rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-60"
           >
             {mode === "signup"
               ? t("collab.auth.email.signupButton")
@@ -205,7 +205,7 @@ export function LoginActions() {
           <button
             type="button"
             onClick={() => switchMode(mode === "login" ? "signup" : "login")}
-            className="w-full text-center text-[11px] text-[#2c2e33] underline"
+            className="w-full text-center text-[11px] text-[var(--color-text)] underline"
           >
             {mode === "signup"
               ? t("collab.auth.email.toLogin")
@@ -215,7 +215,7 @@ export function LoginActions() {
       )}
 
       {!online && (
-        <p role="alert" className="mt-2 text-[11px] text-[#9a9ca2]">
+        <p role="alert" className="mt-2 text-[11px] text-[var(--color-text-muted)]">
           {t("collab.auth.email.offline")}
         </p>
       )}

@@ -15,7 +15,7 @@ import { useWorkspace } from "@/state/workspace";
  * 네트워크 끝(서버 API·Google 토큰·업로드 확인)만 대신한다.
  */
 const NOW = 1_700_000_000_000;
-const SHEET = "이 벽을 공유할까요?";
+const SHEET = "이 보드를 공유할까요?";
 const GOOGLE_SHARE = "Google로 로그인하고 공유";
 
 function makeToken(exp: number): string {
@@ -125,9 +125,9 @@ describe("T4 · 혼자 쓰는 벽에서 공유 ↗ 를 누르면 시트가 뜬�
     mount();
 
     const sheet = await openSheet();
-    expect(sheet.textContent).toContain("이 벽을 공유할까요?");
-    expect(sheet.textContent).toContain("이 벽은 moss 서버에 올라갑니다.");
-    expect(sheet.textContent).toContain("다른 벽은 그대로 이 기기에만 있어요.");
+    expect(sheet.textContent).toContain("이 보드를 공유할까요?");
+    expect(sheet.textContent).toContain("이 보드는 두다 메모 서버에 올라가요.");
+    expect(sheet.textContent).toContain("다른 보드는 그대로 이 기기에만 있어요.");
     expect(screen.getByRole("button", { name: GOOGLE_SHARE })).toBeTruthy();
     expect(screen.getByRole("button", { name: "취소" })).toBeTruthy();
     // 열기만으로는 로그인 창도 서버 요청도 없다. 배지도 그대로다.
@@ -143,7 +143,7 @@ describe("T4 · 혼자 쓰는 벽에서 공유 ↗ 를 누르면 시트가 뜬�
     mount();
 
     const sheet = await openSheet();
-    expect(sheet.textContent).toContain("이 벽은 moss 서버에 올라갑니다.");
+    expect(sheet.textContent).toContain("이 보드는 두다 메모 서버에 올라가요.");
     expect(screen.queryByRole("button", { name: GOOGLE_SHARE })).toBeNull();
     expect(screen.getByRole("button", { name: "공유" })).toBeTruthy();
   });
@@ -253,7 +253,7 @@ describe("T8 · 로그인하지 못하면 이유를 말하고 벽은 이 기기�
     fireEvent.click(screen.getByRole("button", { name: GOOGLE_SHARE }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("로그인하지 못했어요. 벽은 이 기기에 그대로 있어요.");
+    expect(alert.textContent).toBe("로그인하지 못했어요. 보드는 이 기기에 그대로 있어요.");
     expect(shareApi.share).not.toHaveBeenCalled();
     expect(badgeLabel()).toBe("🔒 이 기기에만");
     expect(useShare.getState().byBoard.b1).toBeUndefined();
@@ -283,7 +283,7 @@ describe("T9 · 올리다 끊기면 공유하지 못했다고 말한다", () => 
     fireEvent.click(screen.getByRole("button", { name: "공유" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("공유하지 못했어요. 벽은 이 기기에 그대로 있어요.");
+    expect(alert.textContent).toBe("공유하지 못했어요. 보드는 이 기기에 그대로 있어요.");
     expect(shareApi.unshare).toHaveBeenCalledWith("b1", session.accessToken);
     expect(badgeLabel()).toBe("🔒 이 기기에만");
     expect(useShare.getState().byBoard.b1?.status ?? "local").toBe("local");

@@ -54,7 +54,7 @@ export function MarkerTray({ size, showLabel = false }: { size?: MotionValue<num
         aria-expanded={touch ? open : undefined}
         data-marker-tray="true"
         onClick={onClick}
-        className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus,#4f7cf3)]"
+        className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus,#2f6be0)]"
         // 독이 주는 확대 크기. 독 밖(테스트)에서는 40px 그대로다.
         style={size ? { width: size, height: size } : undefined}
       >

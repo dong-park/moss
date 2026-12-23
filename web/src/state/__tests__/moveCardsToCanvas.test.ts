@@ -219,7 +219,7 @@ describe("moss/140 · 편집 권한과 실패", () => {
     expect(await ws().moveCardsToCanvas([a, b], q)).toBe(false);
 
     await expectStayed(p, q, [a, b]);
-    expect(useToasts.getState().toasts.map((x) => x.title)).toContain("보기 권한만 있는 캔버스예요");
+    expect(useToasts.getState().toasts.map((x) => x.title)).toContain("보기 권한만 있는 보드예요");
   });
 
   it("출발이 보기 전용(공유가 끊김)이어도 옮기지 않는다", async () => {
@@ -229,7 +229,7 @@ describe("moss/140 · 편집 권한과 실패", () => {
     expect(await ws().moveCardsToCanvas([a], q)).toBe(false);
 
     await expectStayed(p, q, [a]);
-    expect(useToasts.getState().toasts.map((x) => x.title)).toContain("보기 권한만 있는 캔버스예요");
+    expect(useToasts.getState().toasts.map((x) => x.title)).toContain("보기 권한만 있는 보드예요");
   });
 
   it("편집자로 공유된 캔버스로는 그대로 옮긴다", async () => {

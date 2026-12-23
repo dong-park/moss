@@ -122,7 +122,7 @@ export function InviteRoute({
       <div
         aria-hidden
         className="absolute inset-0 backdrop-blur-md"
-        style={{ background: "rgba(236,237,239,.35)" }}
+        style={{ background: "rgba(239,240,242,.35)" }}
       />
       <div
         role="dialog"
@@ -136,7 +136,7 @@ export function InviteRoute({
           {ownerName ? initial(ownerName) : "?"}
         </div>
         {ownerName ? (
-          <p className="mb-1 text-[12px] text-[#8e8e93]">
+          <p className="mb-1 text-[12px] text-[var(--color-text-muted)]">
             {t("collab.auth.invite.ownerInvite", { name: ownerName })}
           </p>
         ) : null}
@@ -151,16 +151,16 @@ export function InviteRoute({
           <button
             type="button"
             onClick={join}
-            className="mx-auto mt-4 flex w-full items-center justify-center rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-[13px] font-medium text-white"
+            className="mx-auto mt-4 flex w-full items-center justify-center rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-[13px] font-medium text-white"
           >
             {t("collab.auth.invite.join")}
           </button>
         ) : null}
         {phase === "checking" || phase === "joining" ? (
-          <p className="mt-4 text-[12px] text-[#8e8e93]">{t("collab.auth.invite.checking")}</p>
+          <p className="mt-4 text-[12px] text-[var(--color-text-muted)]">{t("collab.auth.invite.checking")}</p>
         ) : null}
         {phase === "expired" ? (
-          <p className="mt-3 text-[13px] font-medium text-[#8e8e93]">
+          <p className="mt-3 text-[13px] font-medium text-[var(--color-text-muted)]">
             {t("collab.auth.invite.expired")}
             <span className="mt-1 block text-[12px] font-normal">
               {t("collab.auth.invite.expiredHint")}
@@ -168,19 +168,19 @@ export function InviteRoute({
           </p>
         ) : null}
         {phase === "full" ? (
-          <p className="mt-3 text-[13px] font-medium text-[#8e8e93]">
+          <p className="mt-3 text-[13px] font-medium text-[var(--color-text-muted)]">
             {t("collab.auth.invite.full")}
           </p>
         ) : null}
         {phase === "error" ? (
           <>
-            <p className="mt-3 text-[13px] font-medium text-[#8e8e93]">
+            <p className="mt-3 text-[13px] font-medium text-[var(--color-text-muted)]">
               {t("collab.auth.invite.error")}
             </p>
             <button
               type="button"
               onClick={retry}
-              className="mx-auto mt-3 text-[13px] font-medium text-[#1d1d1f] underline"
+              className="mx-auto mt-3 text-[13px] font-medium text-[var(--color-text)] underline"
             >
               {t("collab.auth.invite.retry")}
             </button>

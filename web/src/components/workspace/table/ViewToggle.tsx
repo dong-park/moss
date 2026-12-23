@@ -21,7 +21,7 @@ export function ViewToggle() {
       "flex h-[24px] cursor-pointer items-center rounded-full px-2.5 text-[11.5px] tracking-[-0.01em] transition-colors",
       active
         ? "bg-black/[0.06] font-semibold text-[#111111]"
-        : "font-normal text-[#8e8e93] hover:text-[#111111]",
+        : "font-normal text-[var(--color-text-muted)] hover:text-[#111111]",
     ].join(" ");
 
   return (

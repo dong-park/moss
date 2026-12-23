@@ -166,12 +166,12 @@ describe("RouteBoardSync · 로컬에 없는 보드 (n5)", () => {
         <RouteBoardSync boardId="unknown-id" />
       </I18nProvider>,
     );
-    expect(await screen.findByText("이 보드를 볼 수 없어요")).toBeTruthy();
+    expect(await screen.findByText("여긴 막혀 있네.")).toBeTruthy();
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
     expect(await getDB().boards.get("unknown-id")).toBeUndefined();
   });
 
-  it("휴지통에 흔적이 남은 보드는 '찾을 수 없는 보드예요' + '마지막 보드로' (AC-8)", async () => {
+  it("휴지통에 흔적이 남은 보드는 '잘못 팠다.' + '마지막 보드로' (AC-8)", async () => {
     await useStorage.getState().init();
     await getDB().trash.put({
       id: "t1",
@@ -201,13 +201,13 @@ describe("RouteBoardSync · 로컬에 없는 보드 (n5)", () => {
         <RouteBoardSync boardId="gone-board" />
       </I18nProvider>,
     );
-    expect(await screen.findByText("찾을 수 없는 보드예요")).toBeTruthy();
+    expect(await screen.findByText("잘못 팠다.")).toBeTruthy();
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
     fireEvent.click(screen.getByRole("button", { name: "마지막 보드로" }));
     expect(replace).toHaveBeenCalledWith("/");
   });
 
-  it("설정의 지운 보드 id 목록에 있으면 '찾을 수 없는 보드예요' (P1 AC-8)", async () => {
+  it("설정의 지운 보드 id 목록에 있으면 '잘못 팠다.' (P1 AC-8)", async () => {
     await useStorage.getState().init();
     await getDB().settings.put({
       ...DEFAULT_SETTINGS,
@@ -222,7 +222,7 @@ describe("RouteBoardSync · 로컬에 없는 보드 (n5)", () => {
         <RouteBoardSync boardId="deleted-board" />
       </I18nProvider>,
     );
-    expect(await screen.findByText("찾을 수 없는 보드예요")).toBeTruthy();
+    expect(await screen.findByText("잘못 팠다.")).toBeTruthy();
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
     expect(await getDB().boards.get("deleted-board")).toBeUndefined();
   });
@@ -407,7 +407,7 @@ describe("로그인 여부에 따라 /b/[boardId]를 가린다", () => {
     );
 
     expect(
-      screen.getByText("생각을 붙이면,\n연결이 보여요", { normalizer: (s) => s }),
+      screen.getByText("생각을 펼쳐두는 곳", { normalizer: (s) => s }),
     ).toBeTruthy();
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
   });

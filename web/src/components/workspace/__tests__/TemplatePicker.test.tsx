@@ -57,15 +57,15 @@ describe("FEAT-templates · TemplatePicker", () => {
     await useStorage.getState().init();
     render(<Harness />);
 
-    expect(screen.getByText("자유 캔버스")).toBeTruthy();
+    expect(screen.getByText("자유 보드")).toBeTruthy();
     expect(screen.getByText("마인드 확장")).toBeTruthy();
-    expect(screen.getByText("프로젝트")).toBeTruthy();
-    expect(screen.getByText("리서치 프로젝트")).toBeTruthy();
-    expect(screen.getByText("일기 프로젝트")).toBeTruthy();
+    expect(screen.getByText("프로젝트 보드")).toBeTruthy();
+    expect(screen.getByText("리서치 보드")).toBeTruthy();
+    expect(screen.getByText("일기 보드")).toBeTruthy();
 
     // AC-3 카피 톤
     expect(
-      screen.getByText("정답을 제공하지 않습니다. 당신만의 흐름을 만듭니다."),
+      screen.getByText("정답은 없어요. 나만의 흐름을 만들어 보세요."),
     ).toBeTruthy();
   });
 
@@ -111,6 +111,6 @@ describe("FEAT-templates · TemplatePicker", () => {
 
   it("open=false면 다이얼로그 콘텐츠 렌더 안 됨", async () => {
     render(<Harness initialOpen={false} />);
-    expect(screen.queryByText("자유 캔버스")).toBeNull();
+    expect(screen.queryByText("자유 보드")).toBeNull();
   });
 });

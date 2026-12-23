@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 
-const MESSAGE = "이 브라우저에 벽을 저장할 수 없어요";
+const MESSAGE = "이 브라우저에 보드를 저장할 수 없어요";
 const originalLoad = useWorkspace.getState().loadFromStorage;
 
 function mountApp() {

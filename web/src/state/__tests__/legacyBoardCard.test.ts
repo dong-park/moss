@@ -134,7 +134,7 @@ describe("새 캔버스로 올리기와 디바운스 persist 경쟁 (회귀)", (
     // 드래그: moveCard가 지금 보드로 디바운스 저장 예약.
     ws().moveCard(id, 220, 330);
     // 놓기 대신 새 캔버스로 올린다 — 즉시 이동 저장.
-    const target = await ws().promoteCardToNewBoard(id, "새 캔버스");
+    const target = await ws().promoteCardToNewBoard(id, "새 보드");
     // 예약된 디바운스가 발화할 시간을 충분히 준다.
     await sleep(350);
 

@@ -288,11 +288,11 @@ export function GoogleSlot({
     </p>
   ) : null;
 
-  const linkClass = "mt-2 text-[12px] text-[#2c2e33] underline disabled:opacity-60 disabled:no-underline";
+  const linkClass = "mt-2 text-[12px] text-[var(--color-text)] underline disabled:opacity-60 disabled:no-underline";
 
   if (phase.kind === "unavailable") {
     if (!googlePromptAvailable()) {
-      return <p className="mt-4 text-[12px] text-[#8e8e93]">{t("collab.auth.googleNoClient")}</p>;
+      return <p className="mt-4 text-[12px] text-[var(--color-text-muted)]">{t("collab.auth.googleNoClient")}</p>;
     }
     return (
       <button
@@ -301,7 +301,7 @@ export function GoogleSlot({
         onClick={() => {
           void signInWithGooglePrompt().catch(() => {});
         }}
-        className="mt-4 w-full rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-60"
+        className="mt-4 w-full rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-60"
       >
         {t("collab.auth.googleAria")}
       </button>
@@ -311,7 +311,7 @@ export function GoogleSlot({
   if (phase.kind === "loadFailed" && online && !isDesktopHost) {
     return (
       <div className="mt-4">
-        <p className="text-[12px] text-[#8e8e93]">{t("collab.auth.googleLoadFailed")}</p>
+        <p className="text-[12px] text-[var(--color-text-muted)]">{t("collab.auth.googleLoadFailed")}</p>
         <button type="button" onClick={retry} disabled={locked} className={linkClass}>
           {t("collab.auth.googleRetry")}
         </button>
@@ -323,7 +323,7 @@ export function GoogleSlot({
     const email = decodeJwtPayload(phase.token)?.email;
     return (
       <div className="mt-4 text-left">
-        <p className="text-[11px] text-[#8e8e93]">{t("collab.auth.googleFinishHint")}</p>
+        <p className="text-[11px] text-[var(--color-text-muted)]">{t("collab.auth.googleFinishHint")}</p>
         {email ? <p className="mb-2 break-all text-[13px] font-medium">{email}</p> : null}
         <TermsCheckbox accepted={accepted} onChange={setAccepted} />
         {noticeEl}
@@ -331,7 +331,7 @@ export function GoogleSlot({
           type="button"
           onClick={consent}
           disabled={locked || !online}
-          className="mt-2.5 w-full rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-60"
+          className="mt-2.5 w-full rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-60"
         >
           {t("collab.auth.googleStart")}
         </button>
@@ -347,7 +347,7 @@ export function GoogleSlot({
   if (phase.kind === "closed" || phase.kind === "mismatch") {
     return (
       <div className="mt-4">
-        <p className="text-[12px] text-[#2c2e33]">
+        <p className="text-[12px] text-[var(--color-text)]">
           {phase.kind === "closed" ? t("collab.auth.googleSignupClosed") : t("collab.auth.googleTermsChanged")}
         </p>
         <button type="button" onClick={otherAccount} disabled={locked} className={linkClass}>
@@ -366,12 +366,12 @@ export function GoogleSlot({
           aria-label={t("collab.auth.googleAria")}
           disabled={!online || mailBusy || waiting}
           onClick={() => void handleDesktopGoogleClick()}
-          className="flex h-[42px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border border-black/15 bg-white px-4 text-[13px] font-medium text-[#1d1d1f] shadow-sm transition-colors hover:bg-[#f7f7f8] disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex h-[42px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border border-black/15 bg-white px-4 text-[13px] font-medium text-[var(--color-text)] shadow-sm transition-colors hover:bg-[#f7f7f8] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <GoogleLogoIcon />
           <span>{waiting ? t("collab.auth.desktopBrowserWaiting") : t("collab.auth.google")}</span>
         </button>
-        <p className="mt-1.5 text-[11px] text-[#8e8e93]">
+        <p className="mt-1.5 text-[11px] text-[var(--color-text-muted)]">
           {t("collab.auth.desktopBrowserHint")}
         </p>
         {noticeEl}

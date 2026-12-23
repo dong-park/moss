@@ -194,7 +194,7 @@ describe("폴더 지우기와 되돌리기", () => {
   });
 });
 
-describe("기본 캔버스", () => {
+describe("기본 보드", () => {
   it("기본 캔버스를 폴더로 옮기면 거부한다", async () => {
     const ws = useWorkspace.getState();
     await useStorage

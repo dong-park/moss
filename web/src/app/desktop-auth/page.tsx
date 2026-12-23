@@ -93,13 +93,8 @@ function DesktopAuthContent() {
   return (
     <main className="moss-float flex min-h-dvh items-center justify-center p-6">
       <div className="w-full max-w-[360px] rounded-[18px] bg-white/95 p-7 text-center text-[var(--color-text)] shadow-[0_12px_40px_rgba(0,0,0,.08),0_0_0_.5px_rgba(0,0,0,.05)]">
-        <div className="inline-flex items-center gap-[7px] text-[17px] font-bold tracking-[-0.02em]">
-          <i
-            aria-hidden
-            className="h-2.5 w-2.5 rounded-full bg-[var(--color-accent-lime)]"
-          />
-          moss
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/dooda.svg" alt={t("meta.title")} draggable={false} className="mx-auto h-9 w-auto select-none" />
         <h1 className="mt-3 text-[20px] font-bold tracking-[-0.02em]">
           {t("collab.auth.desktopAuthTitle")}
         </h1>
@@ -114,7 +109,7 @@ function DesktopAuthContent() {
           </p>
         ) : (
           <>
-            <p className="mt-2 text-[12px] leading-relaxed text-[#8e8e93]">
+            <p className="mt-2 text-[12px] leading-relaxed text-[var(--color-text-muted)]">
               {t("collab.auth.desktopAuthSubtitle")}
             </p>
             <div className="mt-5 flex min-h-[44px] justify-center">
