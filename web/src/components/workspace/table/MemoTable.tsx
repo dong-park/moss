@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { MoleNotice } from "../MoleNotice";
 import * as Dialog from "@radix-ui/react-dialog";
 import styles from "./memoTable.module.css";
 import { useT } from "@/i18n/Provider";
@@ -521,16 +522,18 @@ export function MemoTable() {
 
           {isEmpty && (
             <div className="flex flex-col items-center justify-center gap-1 py-20 text-center">
-              <p className="text-sm font-medium text-text">
-                {emptySearch
-                  ? t("workspace.table.emptySearch.title")
-                  : t("workspace.table.empty.title")}
-              </p>
-              <p className="text-xs text-text-muted">
-                {emptySearch
-                  ? t("workspace.table.emptySearch.body")
-                  : t("workspace.table.empty.body")}
-              </p>
+              {emptySearch ? (
+                <MoleNotice
+                  pose="search"
+                  line={t("workspace.table.emptySearch.title")}
+                  body={t("workspace.table.emptySearch.body")}
+                />
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-text">{t("workspace.table.empty.title")}</p>
+                  <p className="text-xs text-text-muted">{t("workspace.table.empty.body")}</p>
+                </>
+              )}
             </div>
           )}
         </div>

@@ -1,7 +1,7 @@
 /**
  * FEAT-sticky-redesign — 메모판(frame) Note.content 인코딩 단일 소스.
  *
- * 2단계 리뷰 P2: `JSON.stringify({name})`·기본값 "새 영역"이 schema.ts(makeFrameNote)·
+ * 2단계 리뷰 P2: `JSON.stringify({name})`·기본 이름이 schema.ts(makeFrameNote)·
  * workspace.ts(renameFrame)·cards/frame/Content.tsx(parseFrameName) 세 곳에 흩어져
  * 있었다. 여기 하나로 모은다.
  *
@@ -9,6 +9,8 @@
  */
 
 export const FRAME_DEFAULT_NAME = "새 영역";
+/** 이름을 바꾸기 전의 기본 이름. 사용자가 붙인 이름이 아니므로 읽을 때 지금 기본 이름으로 보인다. */
+const OLD_DEFAULT_NAME = "새 메모판";
 export const FRAME_NAME_MAX = 40;
 
 export interface FrameContentJson {
@@ -42,7 +44,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** 이름 → trim 1~40자. 빈 이름은 기본 이름으로. */
 function normalizeName(name: unknown): string {
   const trimmed = (typeof name === "string" ? name : "").trim().slice(0, FRAME_NAME_MAX);
-  return trimmed === "" ? FRAME_DEFAULT_NAME : trimmed;
+  return trimmed === "" || trimmed === OLD_DEFAULT_NAME ? FRAME_DEFAULT_NAME : trimmed;
 }
 
 /** 배경 원본 크기 → 둘 다 양의 유한수일 때만 남긴다. 아니면 없음. */

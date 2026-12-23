@@ -16,7 +16,7 @@ import { SYSTEM_BOARD_ID, useWorkspace, type Card } from "@/state/workspace";
  */
 
 const HINT = "초성·부분 일치 · 펜 글씨는 검색하지 않아요";
-const EMPTY = "찾는 카드가 없어요";
+const EMPTY = "어디다 뒀더라.";
 
 let originalStorage: PropertyDescriptor | undefined;
 let jump: Mock<(noteId: string) => Promise<void>>;
@@ -218,7 +218,7 @@ describe("KS-4 · 안내 줄·빈 결과 (T6·T7)", () => {
     expect(screen.getByText(HINT)).toBeTruthy();
   });
 
-  it("마카 글씨뿐이라 포스트잇에 없는 검색어면 '찾는 카드가 없어요'", async () => {
+  it("마카 글씨뿐이라 포스트잇에 없는 검색어면 '어디다 뒀더라.'", async () => {
     await seedThreeWalls();
     mount();
     // 마카로 쓴 글씨는 글자로 읽지 않는다 → 어느 포스트잇 글에도 없다.

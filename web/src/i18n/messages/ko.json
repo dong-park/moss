@@ -323,8 +323,8 @@
         "body": "필터나 보드를 바꿔 보세요."
       },
       "emptySearch": {
-        "title": "검색 결과가 없어요",
-        "body": "다른 검색어로 찾아보세요."
+        "title": "어디다 뒀더라.",
+        "body": "다른 말로 찾아보세요."
       },
       "selection": {
         "count": "{count}개 선택",
@@ -406,10 +406,14 @@
       "delete": "지우기",
       "more": "카드 메뉴"
     },
-    "wallHint": "펜을 집거나, 아무 데나 두 번 눌러 메모",
+    "emptyBoard": {
+      "title": "일단 여기 둬.",
+      "body": "아래 도구를 누르거나 보드로 끌어 놓아 보세요."
+    },
     "memoSearch": {
       "hint": "초성·부분 일치 · 펜 글씨는 검색하지 않아요",
-      "empty": "찾는 카드가 없어요",
+      "empty": "어디다 뒀더라.",
+      "emptyBody": "다른 말로 찾아보세요.",
       "more": "{count}개 더 있어요, 더 쳐 보세요",
       "results": "검색 결과",
       "dismiss": "검색 닫기"
@@ -687,17 +691,17 @@
   },
   "boardAccess": {
     "notFound": {
-      "title": "찾을 수 없는 보드예요",
-      "body": "지워졌거나 주소가 잘못됐어요.",
+      "title": "잘못 팠다.",
+      "body": "지워졌거나 주소가 잘못된 보드예요.",
       "goLast": "마지막 보드로"
     },
     "noAccess": {
-      "title": "이 보드를 볼 수 없어요",
+      "title": "여긴 막혀 있네.",
       "body": "멤버가 아니거나 공유가 끝난 보드예요."
     },
     "offline": {
-      "title": "연결되면 다시 시도할게요",
-      "body": "오프라인이라 이 보드를 열 수 없어요.",
+      "title": "길이 끊겼어.",
+      "body": "인터넷에 연결되지 않아 이 보드를 열 수 없어요.",
       "retry": "다시 시도"
     }
   },
@@ -1076,7 +1080,8 @@
     "folders": "폴더",
     "search": "검색",
     "searchResults": "검색 결과",
-    "noResults": "찾는 항목이 없어요",
+    "noResults": "어디다 뒀더라.",
+    "noResultsBody": "다른 말로 찾아보세요.",
     "create": "새로 만들기",
     "sort": "정렬",
     "sortRecent": "최근 연 순",

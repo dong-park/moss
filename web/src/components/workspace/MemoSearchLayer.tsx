@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MoleNotice } from "./MoleNotice";
 import { useWorkspace } from "@/state/workspace";
 import type { MatchRange } from "@/state/memoSearch";
 import {
@@ -380,11 +381,13 @@ export function MemoSearchLayer() {
             )}
 
             {showEmpty && (
-              <div
-                className="px-[18px] py-6 text-center text-[14px]"
-                style={{ color: SOFT_TEXT }}
-              >
-                {t("workspace.memoSearch.empty")}
+              <div className="px-[18px] py-6">
+                <MoleNotice
+                  small
+                  pose="search"
+                  line={t("workspace.memoSearch.empty")}
+                  body={t("workspace.memoSearch.emptyBody")}
+                />
               </div>
             )}
 

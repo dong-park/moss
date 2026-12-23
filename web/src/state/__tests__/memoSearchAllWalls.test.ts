@@ -98,7 +98,7 @@ describe("모든 벽 검색 (T4)", () => {
       boardId: "w-job",
       boardName: "이직 고민 벽",
       // 사용자가 고른 분홍 — 이름이 아니라 칠할 hex 다.
-      color: "#f3e3e3",
+      color: "#fbcdb9",
       text: "이직 고민 중",
       ranges: [[0, 2]],
       current: false,

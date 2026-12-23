@@ -110,7 +110,7 @@ describe("MemoTable — 표 렌더·검색·인라인 편집", () => {
       target: { value: "없는말" },
     });
     await waitFor(() => {
-      expect(screen.getByText("검색 결과가 없어요")).toBeTruthy();
+      expect(screen.getByText("어디다 뒀더라.")).toBeTruthy();
     });
   });
 

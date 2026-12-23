@@ -13,7 +13,7 @@ import { isWallEmpty } from "@/components/workspace/wallEmpty";
 import { SYSTEM_BOARD_ID, useWorkspace, type Card } from "@/state/workspace";
 import { resetCollabStore } from "@/state/collab";
 
-const HINT = "펜을 집거나, 아무 데나 두 번 눌러 메모";
+const HINT = "일단 여기 둬.";
 
 function note(id: string): Card {
   return { id, kind: "text", x: 0, y: 0, width: 200, content: "" };

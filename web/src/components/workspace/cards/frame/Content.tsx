@@ -113,7 +113,7 @@ export function FrameCardContent({ card }: { card: Card }) {
             transformOrigin: "left bottom",
             color: selected ? "var(--color-accent-blue)" : undefined,
           }}
-          className="absolute text-[15px] font-semibold leading-5 text-text-soft"
+          className="absolute text-[15px] font-semibold leading-5 text-text"
         >
           {editing ? (
             <input

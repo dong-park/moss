@@ -22,6 +22,9 @@ describe("encodeFrameContent / decodeFrameConfig", () => {
   });
 
   it("깨진 content는 기본 이름으로 읽는다", () => {
+    // 이름을 바꾸기 전에 만든 영역의 기본 이름도 지금 말로 보인다. 사용자가 붙인 이름은 그대로다.
+    expect(decodeFrameConfig('{"name":"새 메모판"}').name).toBe("새 영역");
+    expect(decodeFrameConfig('{"name":"새 메모판 2"}').name).toBe("새 메모판 2");
     expect(decodeFrameConfig("not json").name).toBe("새 영역");
     expect(decodeFrameConfig("[]").name).toBe("새 영역");
   });
