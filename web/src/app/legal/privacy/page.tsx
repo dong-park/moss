@@ -5,11 +5,11 @@ export default function PrivacyPage() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-12 text-[15px] leading-7">
       <h1 className="text-2xl font-medium">개인정보 처리방침</h1>
-      <p className="mt-2 text-sm text-neutral-500">시행일: 2026-11-08</p>
+      <p className="mt-2 text-sm text-neutral-500">시행일: 2026-12-24</p>
 
       <p className="mt-6">
-        박동환은 moss 서비스를 운영하면서 사용자의 개인정보를 아래와 같이
-        처리합니다. moss는 서버 한 대로 운영하는 무료 개인 서비스입니다. 이 방침은 한국
+        박동환은 두다 메모 서비스를 운영하면서 사용자의 개인정보를 아래와 같이
+        처리합니다. 두다 메모는 서버 한 대로 운영하는 무료 개인 서비스입니다. 이 방침은 한국
         개인정보 보호법을 따릅니다.
       </p>
 

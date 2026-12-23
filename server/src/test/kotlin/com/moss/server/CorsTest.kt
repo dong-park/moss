@@ -47,3 +47,22 @@ class CorsTest : ApiTest() {
         assertFailsWith<IllegalArgumentException> { AppConfig.parseAllowedOrigins("https://*.example") }
     }
 }
+
+/** 웹 주소가 둘인 동안: 두 주소를 모두 받고 다른 주소는 거절한다. */
+class TwoOriginCorsTest : ApiTest() {
+    private val origins = listOf("https://old.example", "https://new.example")
+    override val config = AppConfig(jwtSecret = "test-secret", filesDir = filesDir.toString(), allowedOrigins = origins)
+
+    @Test
+    fun bothWebAddressesAreAllowedAndOthersAreNot() = app {
+        suspend fun allowed(origin: String) = client().options("/me/boards") {
+            header(HttpHeaders.Origin, origin)
+            header(HttpHeaders.AccessControlRequestMethod, "GET")
+            header(HttpHeaders.AccessControlRequestHeaders, "authorization")
+        }.headers[HttpHeaders.AccessControlAllowOrigin]
+        for (origin in origins) assertEquals(origin, allowed(origin))
+        assertNull(allowed("https://evil.example"))
+        assertNull(allowed("http://new.example"))
+        assertNull(allowed("https://new.example.evil.example"))
+    }
+}
