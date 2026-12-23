@@ -22,8 +22,8 @@ vi.mock("@/state/share/firstWall", () => ({
 }));
 
 const NOW = 1_700_000_000_000;
-const SHEET = "이 벽을 공유할까요?";
-const LINE = "이 벽을 새 벽으로 옮겨 공유해요";
+const SHEET = "이 보드를 공유할까요?";
+const LINE = "이 보드를 새 보드로 옮겨 공유해요";
 
 function makeToken(exp: number): string {
   const enc = (obj: unknown) =>
@@ -74,7 +74,7 @@ describe("T15 · 첫 벽 시트", () => {
   test("첫 벽이면 시트에 새 벽으로 옮겨 공유한다는 한 줄이 더 보인다", async () => {
     mount();
     const sheet = await openSheet();
-    expect(sheet.textContent).toContain("이 벽은 moss 서버에 올라갑니다.");
+    expect(sheet.textContent).toContain("이 보드는 두다 메모 서버에 올라가요.");
     expect(sheet.textContent).toContain(LINE);
   });
 
@@ -82,7 +82,7 @@ describe("T15 · 첫 벽 시트", () => {
     useShare.setState({ byBoard: { system: { status: "shared", inviteToken: null, role: "owner" } } });
     mount();
     const sheet = await openSheet();
-    expect(sheet.textContent).toContain("이 벽을 새 벽으로 복사해 공유해요. 이 벽은 그대로 남아요");
+    expect(sheet.textContent).toContain("이 보드를 새 보드로 복사해 공유해요. 이 보드는 그대로 남아요");
   });
 
   test("첫 벽이 아니면 그 줄이 없다", async () => {
@@ -328,10 +328,10 @@ describe("F4 · 정리하지 못한 것을 따로 말한다", () => {
     fireEvent.click(screen.getByRole("button", { name: "공유" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("새로 만든 벽에 있어요");
+    expect(alert.textContent).toContain("새로 만든 보드에 있어요");
     // 다시 시도 대신 그 벽으로 가는 버튼이 주 버튼이다.
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "그 벽으로 가기" }));
+    fireEvent.click(screen.getByRole("button", { name: "그 보드로 가기" }));
 
     expect(navigateToBoard).toHaveBeenCalledWith("new-wall");
     expect(screen.queryByRole("dialog", { name: SHEET })).toBeNull();

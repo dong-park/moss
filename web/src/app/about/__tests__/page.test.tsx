@@ -5,8 +5,8 @@ import AboutPage, { metadata } from "../page";
 const html = renderToStaticMarkup(<AboutPage />);
 
 describe("/about", () => {
-  it("h1이 moss다", () => {
-    expect(html).toMatch(/<h1[^>]*>moss<\/h1>/);
+  it("h1이 두다 메모다", () => {
+    expect(html).toMatch(/<h1[^>]*>두다 메모<\/h1>/);
   });
   it("개인정보·약관·서비스·연락처 링크를 둔다", () => {
     expect(html).toContain('href="/legal/privacy"');

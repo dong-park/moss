@@ -12,7 +12,7 @@ afterEach(() => {
 it("폰 왼쪽 위에 지금 캔버스 이름을 보이고, 누르면 Finder 를 연다", () => {
   useWorkspace.setState({ boards: [{ id: "b1", name: "결혼준비", isSystem: false }], currentBoardId: "b1" } as never);
   render(<I18nProvider locale="ko"><MobileFinderButton /></I18nProvider>);
-  const button = screen.getByRole("button", { name: "Finder 열기" });
+  const button = screen.getByRole("button", { name: "보드 목록 열기" });
   expect(button.textContent).toContain("결혼준비");
   fireEvent.click(button);
   expect(useFinder.getState().open).toBe(true);

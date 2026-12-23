@@ -407,7 +407,7 @@ describe("로그인 여부에 따라 /b/[boardId]를 가린다", () => {
     );
 
     expect(
-      screen.getByText("생각을 붙이면,\n연결이 보여요", { normalizer: (s) => s }),
+      screen.getByText("생각을 펼쳐두는 곳", { normalizer: (s) => s }),
     ).toBeTruthy();
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
   });

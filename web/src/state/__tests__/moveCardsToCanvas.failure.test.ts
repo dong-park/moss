@@ -73,7 +73,7 @@ it("기다리는 동안 도착 권한이 끊기면 쓰기 전에 멈추고 카�
   const h = getOrOpenBoardDoc(q);
   await h.whenLoaded;
   expect(readNote(h.doc, a)).toBeUndefined();
-  expect(useToasts.getState().toasts.map((t) => t.title)).toContain("보기 권한만 있는 캔버스예요");
+  expect(useToasts.getState().toasts.map((t) => t.title)).toContain("보기 권한만 있는 보드예요");
 });
 
 it("문서 이동 뒤 미러 쓰기가 실패해도 옮긴 것으로 끝내고 「그대로 있어요」라고 하지 않는다", async () => {

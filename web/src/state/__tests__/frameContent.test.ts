@@ -14,7 +14,7 @@ describe("encodeFrameContent / decodeFrameConfig", () => {
   });
 
   it("이름이 비면 기본 이름으로 되돌린다", () => {
-    expect(decodeFrameContent(encodeFrameContent({ name: "   " }))).toBe("새 메모판");
+    expect(decodeFrameContent(encodeFrameContent({ name: "   " }))).toBe("새 영역");
   });
 
   it("이름만 저장된 예전 판은 이름만 읽는다", () => {
@@ -22,8 +22,8 @@ describe("encodeFrameContent / decodeFrameConfig", () => {
   });
 
   it("깨진 content는 기본 이름으로 읽는다", () => {
-    expect(decodeFrameConfig("not json").name).toBe("새 메모판");
-    expect(decodeFrameConfig("[]").name).toBe("새 메모판");
+    expect(decodeFrameConfig("not json").name).toBe("새 영역");
+    expect(decodeFrameConfig("[]").name).toBe("새 영역");
   });
 
   it("T6: 옛 세로 칸 content는 칸 없이 읽고, 다시 써도 skin·columns가 원본 그대로 남는다", () => {

@@ -34,7 +34,7 @@ button.ok{background:#1c1917;color:#fff;border-color:#1c1917}
 
     /** 클라이언트나 redirect_uri를 믿을 수 없을 때. 어디로도 돌려보내지 않는다. */
     fun errorPage(message: String): String =
-        shell("moss 연결", "<h1>연결할 수 없어요</h1><p>${esc(message)}</p>")
+        shell("두다 메모 연결", "<h1>연결할 수 없어요</h1><p>${esc(message)}</p>")
 
     fun consentPage(
         client: ResolvedClient,
@@ -48,10 +48,10 @@ button.ok{background:#1c1917;color:#fff;border-color:#1c1917}
         }
         val errorHtml = error?.let { "<div class=\"err\" role=\"alert\">${esc(it)}</div>" } ?: ""
         return shell(
-            "moss 연결",
+            "두다 메모 연결",
             """
             <h1>${esc(client.name)}에 연결할까요?</h1>
-            <p>이 앱이 내 moss 보드의 메모를 읽고 쓰고 지울 수 있어요. 내가 접근할 수 있는 보드 안에서만 동작해요.</p>
+            <p>이 앱이 내 두다 메모 보드의 카드를 읽고 쓰고 지울 수 있어요. 내가 접근할 수 있는 보드 안에서만 동작해요.</p>
             <p class="dest">승인하면 ${esc(redirectUri)} 로 돌아가요.</p>
             <form method="post" action="/oauth/authorize">
               $fields

@@ -132,9 +132,9 @@ describe("레지스트리 — T7 예전·깨진 값", () => {
 describe("메모판 내용 JSON은 벽 재질과 칸 스킨을 담지 않는다", () => {
   it("재질·깨진 값이 있어도 이름만 읽는다", () => {
     expect(decodeFrameConfig('{"name":"옛 판"}')).toEqual({ name: "옛 판" });
-    expect(decodeFrameConfig('{"material":"marble"}').name).toBe("새 메모판");
-    expect(decodeFrameConfig('{"material":7}').name).toBe("새 메모판");
-    expect(decodeFrameConfig("not json").name).toBe("새 메모판");
+    expect(decodeFrameConfig('{"material":"marble"}').name).toBe("새 영역");
+    expect(decodeFrameConfig('{"material":7}').name).toBe("새 영역");
+    expect(decodeFrameConfig("not json").name).toBe("새 영역");
     expect("material" in decodeFrameConfig('{"name":"옛 판","material":"whiteboard"}')).toBe(false);
   });
 

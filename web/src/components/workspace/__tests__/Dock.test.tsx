@@ -18,11 +18,10 @@ let originalStorage: PropertyDescriptor | undefined;
 
 /** 아이콘별 가짜 화면 좌표 — hover 확대 거리 계산 테스트용. 80px 간격으로 배치. */
 const RECTS: Record<string, { left: number; width: number }> = {
-  마카: { left: -80, width: 72 },
-  메모판: { left: 0, width: 72 },
+  펜: { left: -80, width: 72 },
+  영역: { left: 0, width: 72 },
   메모: { left: 80, width: 72 },
   파일함: { left: 160, width: 72 },
-  펜: { left: 240, width: 72 },
   시그널스: { left: 320, width: 72 },
   휴지통: { left: 400, width: 72 },
 };
@@ -192,8 +191,8 @@ describe("AC-1: 독 버튼 (펜·시그널스 임시 숨김 + 휴지통)", () =>
     const buttons = screen.getAllByRole("button");
     const labels = buttons.map((b) => b.getAttribute("aria-label"));
     expect(labels).toEqual([
-      "마카",
-      "메모판",
+      "펜",
+      "영역",
       "메모",
       "할 일",
       "링크",
@@ -201,14 +200,14 @@ describe("AC-1: 독 버튼 (펜·시그널스 임시 숨김 + 휴지통)", () =>
       "텍스트",
       "인덱스",
       "스티커",
-      "폴더",
+      "보드 목록",
       "휴지통",
     ]);
     // 만드는 도구와 폴더·휴지통 사이에만 구분선이 하나 있다.
     const separators = toolbar.querySelectorAll(":scope > [aria-hidden]");
     expect(separators).toHaveLength(1);
     expect(separators[0].hasAttribute("data-dock-separator")).toBe(true);
-    expect(separators[0].nextElementSibling?.getAttribute("aria-label")).toBe("폴더");
+    expect(separators[0].nextElementSibling?.getAttribute("aria-label")).toBe("보드 목록");
   });
 
   it("FEAT-trash: 휴지통 버튼을 누르면 패널 열림 상태가 된다", () => {
@@ -292,7 +291,7 @@ describe("AC-2: 독 확대", () => {
     renderDock();
     const dock = screen.getByRole("toolbar");
     const memoBtn = screen.getByLabelText("메모");
-    const neighborBtn = screen.getByLabelText("메모판");
+    const neighborBtn = screen.getByLabelText("영역");
 
     fireEvent.mouseEnter(dock);
     // 메모 버튼 중심(80+36=116)에 마우스.
@@ -316,12 +315,12 @@ describe("AC-2: 독 확대", () => {
     mockRects();
     renderDock();
     const dock = screen.getByRole("toolbar");
-    const marker = screen.getByLabelText("마카");
+    const marker = screen.getByLabelText("펜");
     fireEvent.mouseEnter(dock);
     // 마카 버튼 중심(-80+36=-44)에 마우스.
     fireEvent.mouseMove(dock, { clientX: -44 });
     await waitFor(() => expect(Math.abs(parseFloat(marker.style.width) - 72)).toBeLessThan(1));
-    expect(marker.querySelector("[data-dock-label]")?.textContent).toBe("마카");
+    expect(marker.querySelector("[data-dock-label]")?.textContent).toBe("펜");
   });
 
   it("마우스가 독을 벗어나면 40px로 돌아온다(200ms 이내)", async () => {
@@ -397,9 +396,9 @@ describe("moss/110: 도크 이름표에 글자 키가 보인다", () => {
       ["링크", "L"],
       ["사진", "P"],
       ["텍스트", "T"],
-      ["메모판", "F"],
+      ["영역", "F"],
       ["인덱스", "I"],
-      ["폴더", "B"],
+      ["보드 목록", "B"],
       ["휴지통", null],
     ];
     for (const [name, key] of expected) {
@@ -480,7 +479,7 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     expect(state.editingId).toBe(card!.id);
   });
 
-  it("메모판 아이콘을 끌어 놓으면 이름이 '새 메모판'인 틀이 생긴다", async () => {
+  it("메모판 아이콘을 끌어 놓으면 이름이 '새 영역'인 틀이 생긴다", async () => {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
     mountCanvasStub();
@@ -488,7 +487,7 @@ describe("AC-3: 독에서 끌어 만들기", () => {
       document.querySelector("[data-canvas-root]"),
     );
     renderDock();
-    const frameBtn = screen.getByLabelText("메모판");
+    const frameBtn = screen.getByLabelText("영역");
 
     fireEvent.mouseDown(frameBtn, { clientX: 100, clientY: 700, button: 0 });
     fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
@@ -499,7 +498,7 @@ describe("AC-3: 독에서 끌어 만들기", () => {
       .getState()
       .cards.find((c) => c.kind === "frame");
     expect(frame).toBeDefined();
-    expect(JSON.parse(frame!.content).name).toBe("새 메모판");
+    expect(JSON.parse(frame!.content).name).toBe("새 영역");
   });
 
   it("finder-folders N6: 폴더 아이콘은 끌어도 카드를 만들지 않고, 누르면 Finder 창을 열고 닫는다", async () => {
@@ -510,7 +509,7 @@ describe("AC-3: 독에서 끌어 만들기", () => {
       document.querySelector("[data-canvas-root]"),
     );
     renderDock();
-    const folderBtn = screen.getByLabelText("폴더");
+    const folderBtn = screen.getByLabelText("보드 목록");
     const cardsBefore = useWorkspace.getState().cards.length;
 
     fireEvent.mouseDown(folderBtn, { clientX: 100, clientY: 700, button: 0 });
@@ -535,7 +534,7 @@ describe("AC-3: 독에서 끌어 만들기", () => {
       openFan();
       const cardsBefore = useWorkspace.getState().cards.length;
       fireEvent.keyDown(screen.getByRole("button", { name: "더 보기" }), { key: "ArrowDown" });
-      fireEvent.click(await screen.findByRole("menuitem", { name: "폴더" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "보드 목록" }));
       expect(useFinder.getState().open).toBe(true);
       expect(useWorkspace.getState().cards).toHaveLength(cardsBefore);
     } finally {
@@ -617,10 +616,10 @@ describe("마카는 독 버튼 하나", () => {
   it("마우스로 마카를 누르면 메뉴 없이 마지막 색 마카를 들고, 다시 누르면 내려놓는다", () => {
     useWorkspace.setState({ heldTool: null, lastMarkerColor: "green" });
     renderDock();
-    fireEvent.click(screen.getByLabelText("마카"));
+    fireEvent.click(screen.getByLabelText("펜"));
     expect(screen.queryByLabelText("빨강")).toBeNull();
     expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "green" });
-    fireEvent.click(screen.getByLabelText("마카"));
+    fireEvent.click(screen.getByLabelText("펜"));
     expect(useWorkspace.getState().heldTool).toBeNull();
   });
 
@@ -628,10 +627,11 @@ describe("마카는 독 버튼 하나", () => {
     coarsePointer();
     renderDock();
     const dock = screen.getByRole("toolbar", { name: "독" });
-    expect(dock.contains(screen.getByLabelText("마카"))).toBe(true);
-    expect(screen.queryByLabelText("펜")).toBeNull();
+    expect(dock.contains(screen.getByLabelText("펜"))).toBe(true);
+    // 옛 펜 도구는 없고, 긋는 도구는 이 버튼 하나다.
+    expect(screen.getAllByLabelText("펜")).toHaveLength(1);
     expect(screen.queryByLabelText("지우개")).toBeNull();
-    fireEvent.click(screen.getByLabelText("마카"));
+    fireEvent.click(screen.getByLabelText("펜"));
     expect(screen.getByLabelText("빨강")).toBeTruthy();
     expect(screen.getByLabelText("지우개")).toBeTruthy();
   });
@@ -639,7 +639,7 @@ describe("마카는 독 버튼 하나", () => {
   it("터치 메뉴에서 색을 고르면 실제 스토어의 heldTool이 바뀐다", () => {
     coarsePointer();
     renderDock();
-    fireEvent.click(screen.getByLabelText("마카"));
+    fireEvent.click(screen.getByLabelText("펜"));
     fireEvent.click(screen.getByLabelText("빨강"));
     expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "red" });
   });
@@ -675,7 +675,7 @@ describe("접근성: Enter로 화면 가운데에 생성", () => {
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
     renderDock();
-    const frameBtn = screen.getByLabelText("메모판");
+    const frameBtn = screen.getByLabelText("영역");
     fireEvent.click(frameBtn);
     await new Promise((r) => setTimeout(r, 10));
     const frame = useWorkspace
@@ -696,8 +696,9 @@ describe("compact dock", () => {
     openFan();
     // 휴지통은 폰 계정 메뉴로 갔다.
     expect(screen.getAllByRole("button").map(b => b.getAttribute("aria-label")))
-      .toEqual(["만들기 닫기", "마카", "메모", "할 일", "사진", "스티커", "더 보기"]);
-    expect(screen.queryByLabelText("펜")).toBeNull();
+      .toEqual(["만들기 닫기", "펜", "메모", "할 일", "사진", "스티커", "더 보기"]);
+    // 옛 펜 도구는 없고, 긋는 도구는 이 버튼 하나다.
+    expect(screen.getAllByLabelText("펜")).toHaveLength(1);
     expect(screen.queryByLabelText("시그널스")).toBeNull();
   });
 
@@ -710,7 +711,7 @@ describe("compact dock", () => {
     const more = screen.getByRole("button", { name: "더 보기" });
     fireEvent.keyDown(more, { key: "ArrowDown" });
     const link = await screen.findByRole("menuitem", { name: "링크" });
-    expect(screen.getAllByRole("menuitem").map(b => b.getAttribute("aria-label"))).toEqual(["메모판", "링크", "텍스트", "폴더"]);
+    expect(screen.getAllByRole("menuitem").map(b => b.getAttribute("aria-label"))).toEqual(["영역", "링크", "텍스트", "보드 목록"]);
     expect(link.textContent).toContain("주소와 페이지 미리보기");
     fireEvent.click(link);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -727,7 +728,7 @@ describe("compact dock", () => {
     expect(useWorkspace.getState().cards).toHaveLength(1);
   });
 
-  it.each([["메모판", "frame"], ["텍스트", "textbox"]])("More creates %s", async (label, kind) => {
+  it.each([["영역", "frame"], ["텍스트", "textbox"]])("More creates %s", async (label, kind) => {
     window.innerWidth = 390;
     await useStorage.getState().init();
     await useWorkspace.getState().loadFromStorage();
@@ -786,7 +787,7 @@ describe("compact dock", () => {
     window.innerWidth = 1280;
     fireEvent(window, new Event("resize"));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    expect(screen.getByRole("button", { name: "메모판" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "영역" })).toBeTruthy();
   });
 
   it("Escape dismisses and restores focus", async () => {

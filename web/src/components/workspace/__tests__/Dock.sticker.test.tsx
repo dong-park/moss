@@ -78,7 +78,7 @@ describe("도크 스티커", () => {
     expect(picker()).toBeNull();
     fireEvent.click(screen.getByLabelText("스티커"));
     expect(picker()).not.toBeNull();
-    expect(screen.getByRole("tab", { name: "moss" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "두다" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tab", { name: "얼굴" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "손" })).toBeTruthy();
     expect(useWorkspace.getState().cards).toHaveLength(0);
@@ -100,7 +100,7 @@ describe("도크 스티커", () => {
     renderDock();
     fireEvent.click(screen.getByLabelText("스티커"));
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs[0]).toBe("moss");
+    expect(tabs[0]).toBe("두다");
     const items = [...document.querySelectorAll<HTMLElement>("[role=tabpanel] [data-sticker-item]")];
     expect(items).toHaveLength(12);
     for (const it of items) {

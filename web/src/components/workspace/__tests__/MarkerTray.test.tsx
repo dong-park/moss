@@ -29,7 +29,7 @@ function mount() {
 }
 
 function openMenu() {
-  fireEvent.click(screen.getByRole("button", { name: "마카" }));
+  fireEvent.click(screen.getByRole("button", { name: "펜" }));
 }
 
 beforeEach(() => {
@@ -57,7 +57,7 @@ describe("마우스: 마카 버튼은 들고 내려놓기만 한다", () => {
     openMenu();
     expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "red" });
     expect(document.querySelector("[data-marker-panel]")).toBeNull();
-    expect(screen.getByRole("button", { name: "마카" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "펜" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("든 채 다시 누르면 내려놓는다. 천을 들었어도 내려놓는다", () => {
@@ -76,7 +76,7 @@ describe("터치: 마카 버튼 하나가 메뉴를 연다", () => {
 
   it("독에는 마카 버튼만 있고 색과 천은 메뉴를 열기 전에는 없다", () => {
     mount();
-    expect(screen.getByRole("button", { name: "마카" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "펜" }).getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByRole("radio", { name: "파랑" })).toBeNull();
     expect(screen.queryByRole("button", { name: "지우개" })).toBeNull();
     expect(useWorkspace.getState().heldTool).toBeNull();
@@ -95,7 +95,7 @@ describe("터치: 마카 버튼 하나가 메뉴를 연다", () => {
     openMenu();
     fireEvent.click(screen.getByRole("radio", { name: "파랑" }));
     expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "blue" });
-    expect(screen.getByRole("button", { name: "마카" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "펜" }).getAttribute("aria-pressed")).toBe("true");
 
     fireEvent.click(screen.getByRole("radio", { name: "파랑" }));
     expect(useWorkspace.getState().heldTool).toBeNull();

@@ -104,7 +104,7 @@ describe("MemoTable — 표 렌더·검색·인라인 편집", () => {
     await useStorage.getState().init();
     renderTable();
     await waitFor(() => {
-      expect(screen.getByText("이 필터에 맞는 메모가 없어요")).toBeTruthy();
+      expect(screen.getByText("이 필터에 맞는 카드가 없어요")).toBeTruthy();
     });
     fireEvent.change(screen.getByPlaceholderText("제목·본문 검색"), {
       target: { value: "없는말" },
@@ -209,7 +209,7 @@ describe("ViewToggle — 캔버스 ↔ 표(AC-1)", () => {
     );
     fireEvent.click(screen.getByRole("tab", { name: "표" }));
     expect(useWorkspace.getState().view).toBe("table");
-    fireEvent.click(screen.getByRole("tab", { name: "캔버스" }));
+    fireEvent.click(screen.getByRole("tab", { name: "보드" }));
     expect(useWorkspace.getState().view).toBe("canvas");
   });
 });
@@ -270,7 +270,7 @@ describe("phase5 — compact table", () => {
     expect(dialog.textContent).toContain("만든 날");
     expect(dialog.textContent).toContain("고친 날");
     expect(screen.getByTestId("memo-table-row").style.height).toBe("96px");
-    fireEvent.click(screen.getByRole("button", { name: "캔버스에서 보기" }));
+    fireEvent.click(screen.getByRole("button", { name: "보드에서 보기" }));
     expect(canvas).toHaveBeenCalledWith("mobile-0");
     expect(screen.queryByRole("dialog")).toBeNull();
     canvas.mockRestore();
@@ -339,7 +339,7 @@ describe("review table — filter feedback and semantic rows", () => {
     act(() => useMemoTable.setState({query:"abc", frameFilter:["frame-chip"], hasAttachment:false}));
     fireEvent.click(screen.getByRole("button", {name:"검색: abc 필터 해제"}));
     expect(useMemoTable.getState().query).toBe("");
-    fireEvent.click(screen.getByRole("button", {name:"메모판: Planning 필터 해제"}));
+    fireEvent.click(screen.getByRole("button", {name:"영역: Planning 필터 해제"}));
     expect(useMemoTable.getState().frameFilter).toBeNull();
     fireEvent.click(screen.getByRole("button", {name:"첨부 없음 필터 해제"}));
     expect(useMemoTable.getState().hasAttachment).toBeNull();

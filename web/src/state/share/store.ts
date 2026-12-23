@@ -230,7 +230,7 @@ export async function assertDeviceOwner(session: AuthSession): Promise<void> {
   if (resolveLocalOwner(ownerId, session.user.id) === "mismatch") {
     throw new ShareStartError(
       "account",
-      new Error("이 기기의 벽은 다른 계정의 것이라 공유할 수 없어요"),
+      new Error("이 기기의 보드는 다른 계정의 것이라 공유할 수 없어요"),
     );
   }
 }
@@ -335,7 +335,7 @@ export const useShare = create<ShareState>((set) => ({
         phaseByBoard: { ...s.phaseByBoard, [boardId]: "login" },
       }));
       if (!startLock) {
-        throw fail("elsewhere", new Error("다른 창에서 이 벽을 공유하는 중이에요"));
+        throw fail("elsewhere", new Error("다른 창에서 이 보드를 공유하는 중이에요"));
       }
 
       // 1. 로그인 확인 — 여기서 실패하면 서버를 부르지 않는다.

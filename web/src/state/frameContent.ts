@@ -1,14 +1,14 @@
 /**
  * FEAT-sticky-redesign — 메모판(frame) Note.content 인코딩 단일 소스.
  *
- * 2단계 리뷰 P2: `JSON.stringify({name})`·기본값 "새 메모판"이 schema.ts(makeFrameNote)·
+ * 2단계 리뷰 P2: `JSON.stringify({name})`·기본값 "새 영역"이 schema.ts(makeFrameNote)·
  * workspace.ts(renameFrame)·cards/frame/Content.tsx(parseFrameName) 세 곳에 흩어져
  * 있었다. 여기 하나로 모은다.
  *
  * 옛 세로 칸 판(FEAT-frame-skins)의 skin·columns는 읽지 않고, 다시 쓸 때 원본 그대로 보존한다.
  */
 
-export const FRAME_DEFAULT_NAME = "새 메모판";
+export const FRAME_DEFAULT_NAME = "새 영역";
 export const FRAME_NAME_MAX = 40;
 
 export interface FrameContentJson {

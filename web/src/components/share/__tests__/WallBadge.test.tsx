@@ -85,7 +85,7 @@ describe("ShareControl — 공유 ↗ 누름", () => {
   it("혼자 쓰는 벽의 누름은 팝오버 대신 시트를 연다", async () => {
     wrap(<ShareControl boardId="b1" boardName="벽" role="owner" />);
     fireEvent.click(screen.getByRole("button", { name: "공유" }));
-    expect(await screen.findByRole("dialog", { name: "이 벽을 공유할까요?" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "이 보드를 공유할까요?" })).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "함께 쓰기" })).toBeNull();
   });
 
@@ -95,6 +95,6 @@ describe("ShareControl — 공유 ↗ 누름", () => {
     wrap(<ShareControl boardId="b1" boardName="벽" role="owner" />);
     fireEvent.click(screen.getByRole("button", { name: "공유" }));
     expect(await screen.findByRole("dialog", { name: "함께 쓰기" })).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name: "이 벽을 공유할까요?" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "이 보드를 공유할까요?" })).toBeNull();
   });
 });

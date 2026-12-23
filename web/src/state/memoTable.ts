@@ -14,6 +14,7 @@ import { UNTRACKED_ORIGIN } from "./ydoc/origin";
 import { useToasts } from "./notifications";
 import { t } from "@/i18n";
 import { systemBoardName } from "./systemBoardName";
+import { FRAME_DEFAULT_NAME } from "./frameContent";
 
 /* ─────────────────────────────────────────────────────────────
  * FEAT-memo-table-view — 전체 메모 표 뷰 상태·셀렉터.
@@ -151,9 +152,9 @@ function decodeFrameName(content: string): string {
   try {
     const parsed = JSON.parse(content) as { name?: string };
     const name = parsed.name?.trim();
-    return name ? name : "새 메모판";
+    return name ? name : FRAME_DEFAULT_NAME;
   } catch {
-    return "새 메모판";
+    return FRAME_DEFAULT_NAME;
   }
 }
 

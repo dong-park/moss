@@ -592,7 +592,7 @@ function FinderWindowBody() {
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1e1e1e] text-[10px] text-white">
               {(userName.trim()[0] ?? "m").toUpperCase()}
             </span>
-            <span className="truncate">{userName.trim() || "moss"}</span>
+            <span className="truncate">{userName.trim() || t("meta.title")}</span>
           </div>
           <div className="px-3 pb-2" onPointerDown={(e) => e.stopPropagation()}>
             <label className="flex h-8 items-center gap-2 rounded-md border border-black/10 bg-white px-2 text-[12.5px] focus-within:border-[#0d99ff]">

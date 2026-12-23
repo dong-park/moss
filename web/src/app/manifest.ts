@@ -4,7 +4,7 @@ import { t } from "@/i18n";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: t("meta.title"),
-    short_name: "moss",
+    short_name: t("meta.title"),
     description: t("meta.description"),
     start_url: "/",
     display: "standalone",

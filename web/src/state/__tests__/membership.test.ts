@@ -587,7 +587,7 @@ describe("finder-folders N5 · 공유받은 폴더를 받아 온다", () => {
     await getDB().folders.put({ id: "mineSub", name: "내 하위", parentFolderId: "fW", createdAt: now, updatedAt: now });
     await getDB().folders.put({ id: "mineDeep", name: "더 아래", parentFolderId: "mineSub", createdAt: now, updatedAt: now });
     await useStorage.getState().saveBoard({
-      id: "mineCanvas", name: "내 캔버스", isSystem: false, folderId: "fW", createdAt: now, lastOpenedAt: now,
+      id: "mineCanvas", name: "내 보드", isSystem: false, folderId: "fW", createdAt: now, lastOpenedAt: now,
     } as never);
     let folders = [folderSummary("fW", null), folderSummary("mineSub", "fW")];
     configureMembership({ folderApi: fakeFolderApi({ myFolders: vi.fn(async () => folders) }) });
@@ -1124,7 +1124,7 @@ describe("moss/130 · 공유 이름 동기화", () => {
   it("받은 원격 사본 캔버스는 서버의 바뀐 이름을 따른다 (옛 사본도)", async () => {
     await useStorage.getState().init();
     await getDB().folders.put({ id: "fW", name: "가족여행", parentFolderId: null, remote: true, createdAt: NOW, updatedAt: NOW });
-    await getDB().boards.put(makeBoard("c", { name: "새 캔버스", remote: true, folderId: "fW" }));
+    await getDB().boards.put(makeBoard("c", { name: "새 보드", remote: true, folderId: "fW" }));
     const share = vi.fn(async () => summary("c", "editor"));
     configureMembership({
       api: fakeShareApi({
@@ -1142,7 +1142,7 @@ describe("moss/130 · 공유 이름 동기화", () => {
   it("다른 멤버가 내 캔버스 이름을 바꿨으면 따른다", async () => {
     await useStorage.getState().init();
     await getDB().folders.put({ id: "fW", name: "가족여행", parentFolderId: null, createdAt: NOW, updatedAt: NOW });
-    await getDB().boards.put(makeBoard("c", { name: "새 캔버스", serverName: "새 캔버스", folderId: "fW" }));
+    await getDB().boards.put(makeBoard("c", { name: "새 보드", serverName: "새 보드", folderId: "fW" }));
     const share = vi.fn(async () => summary("c", "owner"));
     configureMembership({
       api: fakeShareApi({
@@ -1160,14 +1160,14 @@ describe("moss/130 · 공유 이름 동기화", () => {
     await useStorage.getState().init();
     await getDB().folders.put({ id: "fW", name: "가족여행", parentFolderId: null, createdAt: NOW, updatedAt: NOW });
     await getDB().boards.put(makeBoard("c", { name: "제주 일정", folderId: "fW" })); // serverName 없음 = 옛 행
-    await getDB().boards.put(makeBoard("d", { name: "부산", serverName: "새 캔버스", folderId: "fW" }));
+    await getDB().boards.put(makeBoard("d", { name: "부산", serverName: "새 보드", folderId: "fW" }));
     const share = vi.fn(async (id: string, name: string) => ({ ...summary(id, "owner"), name, folderId: "fW" }));
     configureMembership({
       api: fakeShareApi({
         share,
         myBoards: vi.fn(async () => [
-          { ...summary("c", "owner"), name: "새 캔버스", folderId: "fW" },
-          { ...summary("d", "owner"), name: "새 캔버스", folderId: "fW" },
+          { ...summary("c", "owner"), name: "새 보드", folderId: "fW" },
+          { ...summary("d", "owner"), name: "새 보드", folderId: "fW" },
         ]),
       }),
       folderApi: fakeFolderApi({ myFolders: vi.fn(async () => [folderSummary("fW", null, "owner", "가족여행")]) }),
@@ -1203,7 +1203,7 @@ describe("moss/130 · 공유 이름 동기화", () => {
       createdAt: NOW,
       updatedAt: NOW,
     });
-    await getDB().boards.put(makeBoard("c", { name: "새 캔버스", serverName: "새 캔버스", folderId: "fW" }));
+    await getDB().boards.put(makeBoard("c", { name: "새 보드", serverName: "새 보드", folderId: "fW" }));
     useShare.getState().restoreShared("c", "owner");
     await useWorkspace.getState().renameBoard("c", "제주 일정");
     await vi.waitFor(() => expect(share).toHaveBeenCalledWith("c", "제주 일정", session.accessToken, "fW"));
@@ -1214,7 +1214,7 @@ describe("moss/130 · 공유 이름 동기화", () => {
     await useStorage.getState().init();
     const share = vi.fn(async () => summary("c", "owner"));
     configureMembership({ api: fakeShareApi({ share }) });
-    await getDB().boards.put(makeBoard("c", { name: "새 캔버스" }));
+    await getDB().boards.put(makeBoard("c", { name: "새 보드" }));
     await useWorkspace.getState().renameBoard("c", "제주 일정");
     await new Promise((r) => setTimeout(r, 20));
     expect(share).not.toHaveBeenCalled();
@@ -1329,7 +1329,7 @@ describe("moss/130 · 공유 이름 동기화", () => {
       createdAt: NOW,
       updatedAt: NOW,
     });
-    await getDB().boards.put(makeBoard("c", { name: "새 캔버스", serverName: "새 캔버스", folderId: "fW" }));
+    await getDB().boards.put(makeBoard("c", { name: "새 보드", serverName: "새 보드", folderId: "fW" }));
     useShare.getState().restoreShared("c", "owner");
     await useWorkspace.getState().renameBoard("c", "A");
     await vi.waitFor(() => expect(calls).toEqual(["A"]));

@@ -339,7 +339,7 @@ describe("Canvas · 데스크톱 투명 모드 & 빈 캔버스 우클릭 원형 
 
     open();
     const menu = screen.getByTestId("canvas-context-menu");
-    expect(menu.getAttribute("aria-label")).toBe("마카");
+    expect(menu.getAttribute("aria-label")).toBe("펜");
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(8);
     expect(screen.queryByTestId("canvas-context-menu-add-memo")).toBeNull();
     expect(screen.getByRole("menuitemradio", { name: "검정" }).getAttribute("aria-checked")).toBe("true");

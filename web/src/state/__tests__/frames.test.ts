@@ -392,12 +392,12 @@ describe("resizeFrame — 리사이즈로 빠진 메모는 소속 해제", () =>
 });
 
 describe("renameFrame", () => {
-  it("빈 이름은 '새 메모판'으로 되돌린다", async () => {
+  it("빈 이름은 '새 영역'으로 되돌린다", async () => {
     await init();
     const frameId = useWorkspace.getState().addFrameAt(0, 0);
     useWorkspace.getState().renameFrame(frameId, "   ");
     const frame = useWorkspace.getState().cards.find((c) => c.id === frameId)!;
-    expect(JSON.parse(frame.content).name).toBe("새 메모판");
+    expect(JSON.parse(frame.content).name).toBe("새 영역");
   });
 
   it("40자를 넘는 이름은 40자로 잘린다", async () => {
@@ -506,7 +506,7 @@ describe("2단계 리뷰 P2: 판 이름 encode/decode 단일 소스", () => {
       decodeFrameContent(
         useWorkspace.getState().cards.find((c) => c.id === frameId)!.content,
       ),
-    ).toBe("새 메모판");
+    ).toBe("새 영역");
 
     useWorkspace.getState().renameFrame(frameId, "  회의록  ");
     expect(

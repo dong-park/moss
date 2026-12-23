@@ -53,11 +53,11 @@ function exportFilename(format: ExportFormat, scope: ExportScope): string {
   const ts = new Date().toISOString().slice(0, 10);
   switch (format) {
     case "moss":
-      return `moss-backup-${ts}.moss.zip`;
+      return `dooda-backup-${ts}.dooda.zip`;
     case "markdown":
-      return `moss-markdown-${ts}.zip`;
+      return `dooda-markdown-${ts}.zip`;
     case "jsonCanvas":
-      return `moss-canvas-${ts}.zip`;
+      return `dooda-canvas-${ts}.zip`;
   }
 }
 

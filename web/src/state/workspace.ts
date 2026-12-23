@@ -5569,7 +5569,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
     if (parentFolderId !== null && !(await getDB().folders.get(parentFolderId))) {
-      throw new FolderOpError("not-found", `없는 폴더입니다: ${parentFolderId}`);
+      throw new FolderOpError("not-found", `폴더를 찾지 못했어요`);
     }
     const id = newBoardId();
     await storage.saveFolder({ id, name: name.trim(), parentFolderId });
@@ -5581,7 +5581,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
     if (!(await getDB().folders.get(id))) {
-      throw new FolderOpError("not-found", `없는 폴더입니다: ${id}`);
+      throw new FolderOpError("not-found", `폴더를 찾지 못했어요`);
     }
     await storage.saveFolder({ id, name: name.trim() });
     set({ folders: await storage.loadFolders() });
@@ -5601,16 +5601,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // 읽기와 쓰기를 한 트랜잭션에 둔다 — 동시에 도는 두 옮기기가 함께 사이클을 만들지 못하게.
     await db.transaction("rw", db.folders, async () => {
       const folder = await db.folders.get(id);
-      if (!folder) throw new FolderOpError("not-found", `없는 폴더입니다: ${id}`);
+      if (!folder) throw new FolderOpError("not-found", `폴더를 찾지 못했어요`);
       if (parentFolderId !== null && !(await db.folders.get(parentFolderId))) {
-        throw new FolderOpError("not-found", `없는 폴더입니다: ${parentFolderId}`);
+        throw new FolderOpError("not-found", `폴더를 찾지 못했어요`);
       }
       const all = await db.folders.toArray();
       if (wouldCreateFolderCycle(all, id, parentFolderId)) {
-        throw new FolderOpError("cycle", "폴더를 자기 아래로 옮길 수 없습니다.");
+        throw new FolderOpError("cycle", "폴더를 자기 아래로 옮길 수 없어요");
       }
       if (!canMoveFolderTo(all, folder, parentFolderId)) {
-        throw new FolderOpError("shared-received", "공유받은 폴더는 그 공유 폴더 안에서만 옮길 수 있습니다.");
+        throw new FolderOpError("shared-received", "공유받은 폴더는 그 공유 폴더 안에서만 옮길 수 있어요");
       }
       if ((folder.parentFolderId ?? null) === parentFolderId) return;
       oldParentId = folder.parentFolderId ?? null;
@@ -5630,7 +5630,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   moveBoardToFolder: async (boardId, folderId) => {
     if (boardId === SYSTEM_BOARD_ID) {
-      throw new FolderOpError("system-board", "기본 캔버스는 옮길 수 없습니다.");
+      throw new FolderOpError("system-board", "기본 보드는 옮길 수 없어요");
     }
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
@@ -5638,16 +5638,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     let oldFolderId: string | null | undefined;
     await db.transaction("rw", db.boards, db.folders, async () => {
       const board = await db.boards.get(boardId);
-      if (!board) throw new FolderOpError("not-found", `없는 캔버스입니다: ${boardId}`);
+      if (!board) throw new FolderOpError("not-found", `보드를 찾지 못했어요`);
       if (board.isSystem) {
-        throw new FolderOpError("system-board", "기본 캔버스는 옮길 수 없습니다.");
+        throw new FolderOpError("system-board", "기본 보드는 옮길 수 없어요");
       }
       if (folderId !== null && !(await db.folders.get(folderId))) {
-        throw new FolderOpError("not-found", `없는 폴더입니다: ${folderId}`);
+        throw new FolderOpError("not-found", `폴더를 찾지 못했어요`);
       }
       if ((board.folderId ?? null) === folderId) return;
       if (!canMoveBoardTo(await db.folders.toArray(), board, folderId)) {
-        throw new FolderOpError("shared-received", "공유받은 캔버스는 그 공유 폴더 안에서만 옮길 수 있습니다.");
+        throw new FolderOpError("shared-received", "공유받은 보드는 그 공유 폴더 안에서만 옮길 수 있어요");
       }
       oldFolderId = board.folderId ?? null;
       // 보드 문서에는 쓰지 않는다 — 폴더 자리는 목록 정보다.
