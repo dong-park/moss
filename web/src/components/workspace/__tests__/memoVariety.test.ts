@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  MEMO_COLORS,
+  MEMO_DEFAULT_TINT,
   MEMO_ROTATION_MAX_DEG,
-  MEMO_TINT_COUNT,
-  MEMO_TINTS,
   cardRotationDeg,
   formatDeg,
   memoBaseTransform,
@@ -37,10 +37,9 @@ describe("FEAT-memo-variety · 각도", () => {
     }
   });
 
-  it("AC-1: 같은 id는 몇 번을 계산해도 같은 각도·색이다", () => {
+  it("AC-1: 같은 id는 몇 번을 계산해도 같은 각도다", () => {
     for (const id of ["c1", "abc", "메모-한글", "9f2a"]) {
       expect(memoRotationDeg(id)).toBe(memoRotationDeg(id));
-      expect(memoTint(id)).toBe(memoTint(id));
     }
   });
 
@@ -87,39 +86,15 @@ describe("FEAT-memo-variety · 각도", () => {
   });
 });
 
-describe("FEAT-memo-variety · 색조", () => {
-  it("AC-1: 색은 팔레트 6색 중 하나다", () => {
-    const palette = new Set<string>(MEMO_TINTS);
-    for (const id of randomIds(500)) {
-      expect(palette.has(memoTint(id))).toBe(true);
-    }
+describe("메모 색조", () => {
+  it("색을 고르지 않았거나 모르는 값이면 기본 노랑 하나다", () => {
+    expect(memoTint()).toBe(MEMO_DEFAULT_TINT);
+    expect(memoTint("없는 색")).toBe(MEMO_DEFAULT_TINT);
   });
 
-  it("AC-1: 무작위 1000개에서 6색이 모두 나오고 어느 색도 25%를 넘지 않는다", () => {
-    const counts = new Map<string, number>();
-    const ids = randomIds(1000);
-    for (const id of ids) {
-      const tint = memoTint(id);
-      counts.set(tint, (counts.get(tint) ?? 0) + 1);
+  it("고른 색은 이름에 맞는 색으로 나온다", () => {
+    for (const [name, hex] of Object.entries(MEMO_COLORS)) {
+      expect(memoTint(name)).toBe(hex);
     }
-    expect(counts.size).toBe(MEMO_TINT_COUNT);
-    for (const n of counts.values()) {
-      expect(n).toBeLessThanOrEqual(ids.length * 0.25);
-    }
-  });
-});
-describe("저장된 기울기(손으로 붙인 벽)", () => {
-  it("저장된 값이 있으면 그 각도, 없으면 id 해시 각도", async () => {
-    const { cardTilt, cardRotationDeg, memoBaseTransform, memoLiftedTransform } = await import("../memoVariety");
-    expect(cardTilt({ id: "m1", kind: "text", rotation: -1.7 })).toBe(-1.7);
-    expect(cardTilt({ id: "m1", kind: "text" })).toBe(cardRotationDeg("m1", "text"));
-    // 사진은 원래 안 기울지만, 저장된 값이 있으면 기운다.
-    expect(memoBaseTransform({ id: "p", kind: "photo" }, false)).toBeUndefined();
-    expect(memoBaseTransform({ id: "p", kind: "photo", rotation: 2.3 }, false)).toBe("rotate(2.3deg)");
-    expect(memoLiftedTransform({ id: "p", kind: "photo" }, false)).toBe("scale(1.03)");
-    expect(memoLiftedTransform({ id: "p", kind: "photo", rotation: 2.3 }, false)).toBe("scale(1.03) rotate(0.8deg)");
-    // 펜 모드와 메모판은 그대로 0.
-    expect(memoBaseTransform({ id: "m", kind: "text", rotation: 3 }, true)).toBe("rotate(0deg)");
-    expect(memoBaseTransform({ id: "f", kind: "frame", rotation: 3 }, false)).toBeUndefined();
   });
 });

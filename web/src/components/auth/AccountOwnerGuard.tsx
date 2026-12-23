@@ -68,7 +68,7 @@ function ForeignAccountCard({ onContinue }: { onContinue: () => void }) {
       <div
         aria-hidden
         className="absolute inset-0 backdrop-blur-md"
-        style={{ background: "rgba(236,237,239,.35)" }}
+        style={{ background: "rgba(239,240,242,.35)" }}
       />
       <div
         role="dialog"
@@ -78,20 +78,20 @@ function ForeignAccountCard({ onContinue }: { onContinue: () => void }) {
         <h3 className="mb-1 text-[17px] font-semibold">
           {t("collab.auth.account.title")}
         </h3>
-        <p className="text-[12px] text-[#8e8e93]">
+        <p className="text-[12px] text-[var(--color-text-muted)]">
           {t("collab.auth.account.body")}
         </p>
         <button
           type="button"
           onClick={handleLogout}
-          className="mx-auto mt-4 flex w-full items-center justify-center rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-[13px] font-medium text-white"
+          className="mx-auto mt-4 flex w-full items-center justify-center rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-[13px] font-medium text-white"
         >
           {t("collab.auth.account.logout")}
         </button>
         <button
           type="button"
           onClick={onContinue}
-          className="mx-auto mt-3 text-[13px] font-medium text-[#1d1d1f] underline"
+          className="mx-auto mt-3 text-[13px] font-medium text-[var(--color-text)] underline"
         >
           {t("collab.auth.account.continue")}
         </button>

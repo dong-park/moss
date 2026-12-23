@@ -170,7 +170,7 @@ export function DesktopSettingsControl() {
       <div
         aria-hidden="true"
         className="absolute inset-0 backdrop-blur-md"
-        style={{ background: "rgba(236,237,239,.35)" }}
+        style={{ background: "rgba(239,240,242,.35)" }}
         onClick={() => setOpen(false)}
       />
       <div
@@ -182,7 +182,7 @@ export function DesktopSettingsControl() {
         <h3 className="text-center text-[17px] font-semibold text-text">
           {t("workspace.desktopSettings.title")}
         </h3>
-        <p className="mt-1 text-center text-[12px] text-[#8e8e93]">
+        <p className="mt-1 text-center text-[12px] text-[var(--color-text-muted)]">
           {t("workspace.desktopSettings.subtitle")}
         </p>
 
@@ -199,7 +199,7 @@ export function DesktopSettingsControl() {
                   <div className="text-[13px] font-medium text-text">
                     {t(row.labelKey)}
                   </div>
-                  <div className="mt-0.5 text-[11px] leading-snug text-[#8e8e93]">
+                  <div className="mt-0.5 text-[11px] leading-snug text-[var(--color-text-muted)]">
                     {t(row.descKey)}
                   </div>
                 </div>
@@ -253,7 +253,7 @@ export function DesktopSettingsControl() {
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="mt-4 flex w-full cursor-pointer items-center justify-center rounded-lg px-4 py-2 text-[12px] font-medium text-[#8e8e93] transition-colors hover:bg-hover hover:text-text"
+          className="mt-4 flex w-full cursor-pointer items-center justify-center rounded-lg px-4 py-2 text-[12px] font-medium text-[var(--color-text-muted)] transition-colors hover:bg-hover hover:text-text"
         >
           {t("workspace.desktopSettings.close")}
         </button>

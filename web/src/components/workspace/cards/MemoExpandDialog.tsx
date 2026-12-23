@@ -98,7 +98,7 @@ export function MemoExpandDialog() {
     setPaper({
       id: card.id,
       isPaper: memoFace(card.content).t === "paper",
-      tint: memoTint(card.id, card.color),
+      tint: memoTint(card.color),
       // Keep the entry intent through rotation/resizing; switching layout must
       // not replace a live editor or unexpectedly open the keyboard.
       mode: compactControls(window.innerWidth, window.innerHeight) ? "read" : "edit",

@@ -27,7 +27,7 @@ import {
   formatDeg,
   isMemoColor,
   MEMO_COLORS,
-  MEMO_TINTS,
+  MEMO_DEFAULT_TINT,
   memoBaseTransform,
   memoLiftedTransform,
   type MemoColor,
@@ -1132,7 +1132,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
             : holderLayer >= 0
               ? Math.max(lifted ? 40 : selected ? 20 : 10, [10, 20, 40][holderLayer]) + 1
               : lifted ? 40 : selected ? 20 : 10,
-        outline: selected ? "2px solid rgba(79, 124, 243, 0.45)" : "none",
+        outline: selected ? "2px solid rgba(47, 107, 224, 0.45)" : "none",
         outlineOffset: 2,
         borderRadius: 8,
         // 들어올림(grab): 살짝 떠오르며 그림자 깊어짐. 손 떼면(lifted=false)
@@ -1392,7 +1392,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
 
 /** 메모 색 메뉴 — 기본 노랑(저장 안 함) + MEMO_COLORS 순서. */
 const MEMO_COLOR_MENU: { id: MemoColor | null; labelKey: string; swatch: string }[] = [
-  { id: null, labelKey: "workspace.memoColor.default", swatch: MEMO_TINTS[1] },
+  { id: null, labelKey: "workspace.memoColor.default", swatch: MEMO_DEFAULT_TINT },
   ...(Object.keys(MEMO_COLORS) as MemoColor[]).map((id) => ({
     id,
     labelKey: `workspace.memoColor.${id}`,

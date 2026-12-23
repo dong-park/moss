@@ -145,6 +145,9 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
         background: MEMO_PAPER,
         // 색조 층(z-index:-1)이 이 배경 위, 모든 자식 아래에 깔리게 스택을 가둔다.
         isolation: "isolate",
+        // 메모 색 위에서는 작은 글자도 본문 색으로 써야 읽힌다(대비 4.5:1).
+        ["--color-text-muted" as string]: "var(--color-text)",
+        ["--color-text-soft" as string]: "var(--color-text)",
         ["--memo-pad" as string]: pad,
         ["--memo-pad-x" as string]: padX,
       }}
@@ -166,7 +169,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
         data-memo-tint
         className="pointer-events-none absolute inset-0"
         style={{
-          background: memoTint(card.id, card.color),
+          background: memoTint(card.color),
           mixBlendMode: "multiply",
           zIndex: -1,
           borderRadius: 6,

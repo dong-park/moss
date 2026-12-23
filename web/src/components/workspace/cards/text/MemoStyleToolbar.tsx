@@ -5,7 +5,7 @@ import type { MemoTitleAlign, TextSize } from "@/state/db/schema";
 import { canEditCanvas } from "@/state/canvasEdit";
 import { useShare } from "@/state/share/store";
 import { useT } from "@/i18n/Provider";
-import { isMemoColor, MEMO_COLORS, MEMO_TINTS, type MemoColor } from "../../memoVariety";
+import { isMemoColor, MEMO_COLORS, MEMO_DEFAULT_TINT, type MemoColor } from "../../memoVariety";
 import { useCompactControls } from "../../useCompactControls";
 import { memoFace } from "./face";
 
@@ -24,7 +24,7 @@ const ALIGNS: MemoTitleAlign[] = ["topLeft", "center", "topRight"];
 const SIZES: TextSize[] = ["s", "m", "l", "xl"];
 /** 우클릭 「색」 메뉴와 같은 5색, 같은 순서. */
 const COLORS: { id: MemoColor | null; swatch: string }[] = [
-  { id: null, swatch: MEMO_TINTS[1] },
+  { id: null, swatch: MEMO_DEFAULT_TINT },
   ...(Object.keys(MEMO_COLORS) as MemoColor[]).map((id) => ({ id, swatch: MEMO_COLORS[id] })),
 ];
 /** 막대 아래 끝과 카드 위 끝 사이. 기운 카드의 모서리(2~3px)보다 넉넉하다. */

@@ -101,7 +101,7 @@ export function AccountMenu() {
               }}
             >
               <span>{t("workspace.desktopSettings.button")}</span>
-              <span className="text-[11px] text-[#8e8e93]">⌘,</span>
+              <span className="text-[11px] text-[var(--color-text-muted)]">⌘,</span>
             </DropdownMenu.Item>
           ) : null}
           <DropdownMenu.Item

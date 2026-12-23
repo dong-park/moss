@@ -42,23 +42,23 @@ export function ConnectedAppsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center">
-      <div aria-hidden className="absolute inset-0 backdrop-blur-md" style={{ background: "rgba(236,237,239,.35)" }} onClick={onClose} />
+      <div aria-hidden className="absolute inset-0 backdrop-blur-md" style={{ background: "rgba(239,240,242,.35)" }} onClick={onClose} />
       <div
         role="dialog"
         aria-label={t("collab.apps.title")}
         className="relative w-[360px] rounded-[18px] bg-white/90 p-[26px_24px_20px] shadow-[0_12px_40px_rgba(0,0,0,.08),0_0_0_.5px_rgba(0,0,0,.05)]"
       >
         <h3 className="mb-1 text-center text-[17px] font-semibold">{t("collab.apps.title")}</h3>
-        <p className="text-center text-[12px] text-[#8e8e93]">{t("collab.apps.body")}</p>
+        <p className="text-center text-[12px] text-[var(--color-text-muted)]">{t("collab.apps.body")}</p>
         {apps && apps.length === 0 ? (
-          <p className="mt-4 text-center text-[13px] text-[#8e8e93]">{t("collab.apps.empty")}</p>
+          <p className="mt-4 text-center text-[13px] text-[var(--color-text-muted)]">{t("collab.apps.empty")}</p>
         ) : null}
         <ul className="mt-4 max-h-[260px] overflow-y-auto">
           {(apps ?? []).map((app) => (
             <li key={app.id} className="flex items-center gap-2 py-1.5">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] font-medium">{app.clientName}</div>
-                <div className="text-[11px] text-[#8e8e93]">
+                <div className="text-[11px] text-[var(--color-text-muted)]">
                   {t("collab.apps.connectedAt", { date: fmt(app.createdAt) })}
                   {app.lastUsedAt ? ` · ${t("collab.apps.lastUsed", { date: fmt(app.lastUsedAt) })}` : ""}
                 </div>
@@ -83,7 +83,7 @@ export function ConnectedAppsDialog({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           onClick={onClose}
-          className="mt-4 flex w-full cursor-pointer items-center justify-center px-4 py-2 text-[12px] text-[#8e8e93]"
+          className="mt-4 flex w-full cursor-pointer items-center justify-center px-4 py-2 text-[12px] text-[var(--color-text-muted)]"
         >
           {t("collab.apps.close")}
         </button>

@@ -8,31 +8,31 @@
 
 :root {
   /* color — base (Milanote 톤) */
-  --color-bg: #ebecee;
+  --color-bg: #eff0f2;
   --color-panel: #ffffff;
-  --color-border: #dadbde;
+  --color-border: #e3e4e7;
   --color-border-strong: #c3c5ca;
-  /* PZ-3: 메모판 선 — 배경 #ebecee 위에서 보이는 진하기. */
-  --color-frame-line: #aeb2ba;
-  --color-text: #2c2e33;
-  --color-text-muted: #6a6c72;
-  --color-text-soft: #9a9ca2;
+  /* 영역 테두리 — 흰 바탕이 보드와 구분되므로 선은 옅게 둔다. */
+  --color-frame-line: #e3e4e7;
+  --color-text: #393536;
+  --color-text-muted: #6a686b;
+  --color-text-soft: #6a686b;
 
   /* color — accent (Milanote 정통 블루) */
-  --color-accent-blue: #4f7cf3;
-  --color-accent-link: #4575e6; /* Reply 텍스트 */
+  --color-accent-blue: #2f6be0;
+  --color-accent-link: #2f6be0; /* Reply 텍스트 */
   --color-accent-lime: #a8b89c;
   --color-accent-purple: #b8a8c4;
   --color-accent-yellow: #d4c890;
   --color-accent-pink: #e8aaa0; /* 아바타 등 */
 
   /* color — card (살짝 warm 톤으로 종이 느낌) */
-  --color-card-base: #fdfcfa;
-  --color-card-edge: #f5f3ef; /* 카드 하단 그라데이션 끝 */
-  --color-card-yellow: #fbf5d8;
-  --color-card-blue: #e5edf2;
-  --color-card-lime: #e8eee0;
-  --color-card-purple: #ece5f0;
+  --color-card-base: #ffffff;
+  --color-card-edge: #ffffff; /* 카드 하단 그라데이션 끝 */
+  --color-card-yellow: #ffe29a;
+  --color-card-blue: #bed4e4;
+  --color-card-lime: #c9d9ba;
+  --color-card-purple: #d9cbe4;
 
   /* color — interaction */
   --color-hover: rgba(0, 0, 0, 0.04);
@@ -102,8 +102,8 @@
 
   /* 활성 박스 (Board) — 명확히 떠 있음 */
   --shadow-icon-active:
-    0 2px 4px rgba(79, 124, 243, 0.28),
-    0 6px 14px rgba(79, 124, 243, 0.22),
+    0 2px 4px rgba(47, 107, 224, 0.28),
+    0 6px 14px rgba(47, 107, 224, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
     inset 0 -1px 1px rgba(0, 0, 0, 0.12);
 
@@ -255,7 +255,7 @@ html[data-desktop="1"] [data-canvas-root="true"] {
 }
 
 /* KS-5 D5: 검색으로 날아온 포스트잇 반짝임 — 두 번 깜빡이고 1.2초 뒤 store가 걷는다.
- * 색은 기존 검색 강조(rgba(79,124,243))를 쓴다. 줄인 모션이면 깜빡이지 않고 테두리만 보인다. */
+ * 색은 기존 검색 강조(rgba(47,107,224))를 쓴다. 줄인 모션이면 깜빡이지 않고 테두리만 보인다. */
 @keyframes moss-card-flash {
   0% { opacity: 0; }
   15% { opacity: 1; }
@@ -265,8 +265,8 @@ html[data-desktop="1"] [data-canvas-root="true"] {
 }
 .moss-card-flash {
   box-shadow:
-    0 0 0 2px rgba(79, 124, 243, 0.9),
-    0 0 16px 3px rgba(79, 124, 243, 0.45);
+    0 0 0 2px rgba(47, 107, 224, 0.9),
+    0 0 16px 3px rgba(47, 107, 224, 0.45);
   animation: moss-card-flash 1.2s ease-in-out 1 both;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -374,7 +374,7 @@ html[data-desktop="1"] [data-canvas-root="true"] {
  * ───────────────────────────────────────────────────────────── */
 .moss-card-face .card {
   box-sizing: border-box;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--color-card-base);
   padding: 12px 14px;
   font-size: 14px;
@@ -507,10 +507,7 @@ html[data-desktop="1"] [data-canvas-root="true"] {
  * --zoom-inv(1/배율)를 단다. 카드는 줌 때문에 다시 렌더하지 않고 이 규칙만 바뀐다.
  * ───────────────────────────────────────────────────────────── */
 [data-frame-line] {
-  --frame-fill: rgba(255, 255, 255, 0.45);
-}
-[data-zoom-tier="far"] [data-frame-line] {
-  --frame-fill: rgba(255, 255, 255, 0.7);
+  --frame-fill: #ffffff;
 }
 [data-zoom-tier="far"] [data-frame-label] {
   font-size: 16px;

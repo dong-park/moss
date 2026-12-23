@@ -270,7 +270,7 @@ export function MemoSearchLayer() {
                         width: c.width,
                         height: h,
                         boxShadow:
-                          "0 0 0 2px rgba(79,124,243,0.9), 0 0 16px 3px rgba(79,124,243,0.45)",
+                          "0 0 0 2px rgba(47, 107, 224, 0.9), 0 0 16px 3px rgba(47, 107, 224, 0.45)",
                       }
                     : {
                         left: c.x,

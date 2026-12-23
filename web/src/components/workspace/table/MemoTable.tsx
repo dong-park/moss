@@ -359,7 +359,7 @@ export function MemoTable() {
                         aria-label={row.preview === row.displayTitle ? row.displayTitle : `${row.displayTitle} ${row.preview || "—"}`}
                         onClick={() => void openMemo(row.id)}>
                         <span className="flex min-w-0 items-center gap-2 font-medium">
-                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: memoTint(row.id, row.color) }} aria-hidden />
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: memoTint(row.color) }} aria-hidden />
                           <span className="truncate">{row.displayTitle}</span>
                         </span>
                         <span className="block truncate text-xs text-text-soft"><span className={styles.typeBadge}>{row.typeLabel}</span> {row.preview !== row.displayTitle && <Preview row={row} />}</span>
@@ -415,7 +415,7 @@ export function MemoTable() {
                     <div role="gridcell" className="flex items-center justify-center">
                       <span
                         className="h-3 w-3 rounded-full border border-border"
-                        style={{ background: memoTint(row.id, row.color) }}
+                        style={{ background: memoTint(row.color) }}
                         aria-hidden
                       />
                     </div>

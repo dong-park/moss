@@ -40,7 +40,7 @@ export function SaveFeedback({ problemsOnly = false, compactSaved = false }: { p
       data-quiet={isQuiet ? "true" : "false"}
       className={
         inlineSaved
-          ? "flex min-w-0 items-center gap-1.5 bg-transparent px-0.5 py-0 text-[11px] tracking-[-0.01em] text-[#8e8e93]"
+          ? "flex min-w-0 items-center gap-1.5 bg-transparent px-0.5 py-0 text-[11px] tracking-[-0.01em] text-[var(--color-text-muted)]"
           : `flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-white/90 px-2 py-1 text-[11px] ${
               phase === "error" ? "text-[#c0392b]" : "text-text-soft"
             }`

@@ -17,7 +17,7 @@ export function LinkFace({ cardId, face }: { cardId: string; face: Extract<MemoF
   return (
     <div className="moss-card-face" data-memo-face="link">
       <div className="card face link">
-        <small><span className="fav" style={{ background: "#6a6c72" }}>{face.site[0]?.toUpperCase()}</span>{face.site}</small>
+        <small><span className="fav" style={{ background: "var(--color-text-muted)" }}>{face.site[0]?.toUpperCase()}</span>{face.site}</small>
         {editing ? (
           <LinkFields
             autoFocus

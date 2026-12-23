@@ -18,7 +18,7 @@ const FILL: Partial<Record<Note["kind"], string>> = {
   highlight: "#f7e08a",
 };
 
-const BACKDROP = { glass: "#eceae4", whiteboard: "#fbfbf8", cork: "#c79a62" } as const;
+const BACKDROP = { glass: "#eff0f2", whiteboard: "#fbfbf8", cork: "#c79a62" } as const;
 
 /** 카드 상자들을 감싸는 영역. 카드가 없으면 null. */
 export function thumbBounds(shapes: readonly Shape[]): { x: number; y: number; w: number; h: number } | null {

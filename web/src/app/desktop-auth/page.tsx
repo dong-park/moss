@@ -114,7 +114,7 @@ function DesktopAuthContent() {
           </p>
         ) : (
           <>
-            <p className="mt-2 text-[12px] leading-relaxed text-[#8e8e93]">
+            <p className="mt-2 text-[12px] leading-relaxed text-[var(--color-text-muted)]">
               {t("collab.auth.desktopAuthSubtitle")}
             </p>
             <div className="mt-5 flex min-h-[44px] justify-center">

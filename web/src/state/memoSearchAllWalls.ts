@@ -302,7 +302,7 @@ export function searchAllWalls(
       id: c.card.id,
       boardId: c.bucket.boardId,
       boardName: c.bucket.boardName,
-      color: memoTint(c.card.id, c.card.color),
+      color: memoTint(c.card.color),
       kind: c.card.kind,
       text,
       ranges,

@@ -243,7 +243,7 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
             <button
               type="button"
               onClick={goToContentWall}
-              className="mt-4 block w-full cursor-pointer rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-center text-[13px] font-medium text-white"
+              className="mt-4 block w-full cursor-pointer rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-center text-[13px] font-medium text-white"
             >
               {t("collab.share.sheet.goToWall")}
             </button>
@@ -251,7 +251,7 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
             <button
               type="button"
               onClick={() => void logoutAndReset()}
-              className="mt-4 block w-full cursor-pointer rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-center text-[13px] font-medium text-white"
+              className="mt-4 block w-full cursor-pointer rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-center text-[13px] font-medium text-white"
             >
               {t("collab.auth.account.logout")}
             </button>
@@ -260,7 +260,7 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
               type="button"
               onClick={() => void share()}
               disabled={busy}
-              className="mt-4 block w-full cursor-pointer rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-center text-[13px] font-medium text-white disabled:cursor-default disabled:opacity-60"
+              className="mt-4 block w-full cursor-pointer rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-center text-[13px] font-medium text-white disabled:cursor-default disabled:opacity-60"
             >
               {primaryLabel}
             </button>
@@ -269,7 +269,7 @@ export function ShareSheet({ boardId, boardName, firstWall = false, onClose, onS
               type="button"
               onClick={() => void share()}
               disabled={busy}
-              className="mt-4 block w-full cursor-pointer rounded-[10px] bg-[#1d1d1f] px-4 py-2.5 text-center text-[13px] font-medium text-white disabled:cursor-default disabled:opacity-60"
+              className="mt-4 block w-full cursor-pointer rounded-[10px] bg-[var(--color-accent-blue)] px-4 py-2.5 text-center text-[13px] font-medium text-white disabled:cursor-default disabled:opacity-60"
             >
               {primaryLabel}
             </button>

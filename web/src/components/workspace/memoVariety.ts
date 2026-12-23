@@ -3,25 +3,16 @@ import { layout } from "@/design/tokens";
 /* ─────────────────────────────────────────────────────────────
  * FEAT-memo-variety — 메모마다 조금씩 다른 생김새.
  *
- * 각도와 기본 색조를 메모 id 해시로 정한다. DB `rotation` 칸에는 아무것도
+ * 각도를 메모 id 해시로 정한다. DB `rotation` 칸에는 아무것도
  * 쓰지 않는다. `color` 칸은 사용자가 고른 메모 색(MEMO_COLORS)만 담는다 — 같은 id면 새로고침·다른 기기에서도 같은 값이 나온다.
  *
  * - 각도: ±tokens.card.rotation(1.5)도, 소수 둘째 자리까지.
- * - 색조: 노랑 계열 6단계 중 하나. 종이 위에 multiply로 얹는다(Content.tsx).
+ * - 색조: 고른 색 또는 기본 노랑. 종이 위에 multiply로 얹는다(Content.tsx).
  * - 펜 모드에서는 각도를 0으로 세운다(펜 좌표 1:1, useDrawing.toLocal).
  * ───────────────────────────────────────────────────────────── */
 
-/** 노랑 계열 6단계 — 레몬 → 꿀. 종이 결 위에 multiply로 얹힌다. */
-export const MEMO_TINTS = [
-  "#fff7bf",
-  "#ffef9e",
-  "#ffe27a",
-  "#ffd98f",
-  "#ffcf6e",
-  "#ffe8b0",
-] as const;
-
-export const MEMO_TINT_COUNT = MEMO_TINTS.length;
+/** 색을 고르지 않은 메모의 노랑. 종이 결 위에 multiply로 얹힌다. */
+export const MEMO_DEFAULT_TINT = "#ffe29a";
 
 /** 각도 상한(도) — tokens.card.rotation. 현재 1.5. */
 export const MEMO_ROTATION_MAX_DEG = layout.card.rotation;
@@ -66,10 +57,10 @@ export function memoRotationDeg(id: string): number {
  * 톤을 다듬어도 저장된 데이터를 고칠 필요가 없다. 기본 노랑은 저장하지 않는다(빈 칸 = 기본).
  */
 export const MEMO_COLORS = {
-  blue: "#e5edf2",
-  lime: "#e8eee0",
-  purple: "#ece5f0",
-  pink: "#f3e3e3",
+  blue: "#bed4e4",
+  lime: "#c9d9ba",
+  purple: "#d9cbe4",
+  pink: "#fbcdb9",
 } as const;
 
 export type MemoColor = keyof typeof MEMO_COLORS;
@@ -78,10 +69,9 @@ export function isMemoColor(value: unknown): value is MemoColor {
   return typeof value === "string" && Object.hasOwn(MEMO_COLORS, value);
 }
 
-/** 색조 — 고른 색이 있으면 그 단색, 없거나 모르는 값이면 노랑 6단계 중 하나(id 해시). */
-export function memoTint(id: string, color?: string): string {
-  if (isMemoColor(color)) return MEMO_COLORS[color];
-  return MEMO_TINTS[hashMemoId(`${id}#tint`) % MEMO_TINT_COUNT];
+/** 색조 — 고른 색이 있으면 그 색, 없거나 모르는 값이면 기본 노랑. */
+export function memoTint(color?: string): string {
+  return isMemoColor(color) ? MEMO_COLORS[color] : MEMO_DEFAULT_TINT;
 }
 
 /** 기울일 수 있는 kind — 메모(text)와 텍스트(textbox). */

@@ -1081,8 +1081,8 @@ export function Canvas() {
             top: Math.min(marquee.startY, marquee.endY),
             width: Math.abs(marquee.endX - marquee.startX),
             height: Math.abs(marquee.endY - marquee.startY),
-            background: "rgba(79, 124, 243, 0.08)",
-            border: "1px solid rgba(79, 124, 243, 0.5)",
+            background: "rgba(47, 107, 224, 0.08)",
+            border: "1px solid rgba(47, 107, 224, 0.5)",
             borderRadius: 2,
           }}
         />

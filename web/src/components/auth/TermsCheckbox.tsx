@@ -3,7 +3,7 @@
 /** 약관 링크와 동의 체크. 메일 가입과 Google 가입 마무리가 같이 쓴다. */
 export function TermsCheckbox({ accepted, onChange }: { accepted: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex items-start gap-2 text-[11px] text-[#2c2e33]">
+    <label className="flex items-start gap-2 text-[11px] text-[var(--color-text)]">
       <input
         type="checkbox"
         checked={accepted}

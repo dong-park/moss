@@ -19,7 +19,7 @@ export function LoginOnboarding({ context }: { context?: React.ReactNode } = {})
           className="absolute -inset-x-[160px] -inset-y-[150px] -z-10"
           style={{
             background:
-              "radial-gradient(closest-side, rgb(235 236 238 / 0.96) 68%, rgb(235 236 238 / 0))",
+              "radial-gradient(closest-side, rgb(239 240 242 / 0.96) 68%, rgb(239 240 242 / 0))",
           }}
         />
         {context ? <div className="mb-4">{context}</div> : null}
