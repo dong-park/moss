@@ -11,6 +11,7 @@ import { OfflineStrip } from "@/components/notifications/OfflineStrip";
 import { StorageBootstrap } from "@/components/notifications/StorageBootstrap";
 import { ServiceWorkerRegister } from "@/components/notifications/ServiceWorkerRegister";
 import { DESKTOP_BOOTSTRAP_SCRIPT } from "@/components/workspace/desktopMode";
+import { SITE_URL } from "./site";
 import "./globals.css";
 
 // 메모지 앞면 손글씨. SIL OFL 1.1 (fonts/NanumPenScript-OFL.txt).
@@ -21,8 +22,19 @@ const memoHand = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: t("meta.title"),
   description: t("meta.description"),
+  // 모든 페이지가 같은 미리보기를 쓴다 — 보드 이름이나 초대한 사람을 링크에 드러내지 않는다.
+  openGraph: {
+    type: "website",
+    locale: "ko_KR",
+    siteName: t("meta.title"),
+    title: t("meta.title"),
+    description: t("meta.description"),
+    images: [{ url: "/brand/og.png", width: 1200, height: 630, alt: t("meta.title") }],
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({
