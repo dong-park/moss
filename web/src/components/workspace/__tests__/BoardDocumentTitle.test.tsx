@@ -20,9 +20,9 @@ afterEach(() => {
 
 describe("BoardDocumentTitle", () => {
   it("보드 이름과 앱 이름을 함께 쓰고, 이름을 바꾸면 따라간다", () => {
-    useWorkspace.setState({ boards: [board("b1", "결혼 준비")] });
+    useWorkspace.setState({ boards: [board("b1", "장보기")] });
     render(ui("b1"));
-    expect(document.title).toBe("결혼 준비 · 두다 메모");
+    expect(document.title).toBe("장보기 · 두다 메모");
     act(() => useWorkspace.setState({ boards: [board("b1", "여행")] }));
     expect(document.title).toBe("여행 · 두다 메모");
   });
