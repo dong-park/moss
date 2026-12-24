@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 // next/font/google과 달리 빌드 시 Google Fonts를 fetch하지 않아 오프라인/CI에서도 빌드된다.
 import { GeistMono } from "geist/font/mono";
 import localFont from "next/font/local";
+import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { Providers } from "@/components/providers";
 import { I18nProvider } from "@/i18n/Provider";
 import { t } from "@/i18n";
@@ -55,6 +56,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: DESKTOP_BOOTSTRAP_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
+        <GoogleAnalytics />
         <I18nProvider locale="ko">
           <Providers>
             <StorageBootstrap />

@@ -1361,8 +1361,8 @@ score(a, b) = cos(emb_a, emb_b) × temporal_decay × user_signal
 
 ### 31-1. 클라이언트
 
-- **PostHog** (셀프 호스팅 옵션 있음, 프라이버시 친화)
-- 이벤트: 캡처, 보드 열기, 연결 수락·거절, AI 쿼터 도달, 내보내기
+- **Google Analytics 4** — 방문 수와 유입 경로만 본다. 보드 주소·이름과 초대 토큰은 보내지 않는다.
+- 이벤트: 화면 조회. 캡처, 보드 열기, 연결 수락·거절, AI 쿼터 도달, 내보내기는 아직 보내지 않는다.
 - **본문은 절대 이벤트에 포함하지 않는다.** (타입·개수·지속 시간만)
 
 ### 31-2. 백엔드 프록시
@@ -1390,7 +1390,7 @@ score(a, b) = cos(emb_a, emb_b) × temporal_decay × user_signal
 | 인증 | **Ktor 자체 인증** | Google OAuth, JWT 직접 서명 (FEAT-collab-auth D5·D7) |
 | 결제 | **Stripe** | — |
 | AI | **Anthropic SDK** + **OpenAI SDK** | 이중 공급자 |
-| 분석 | **PostHog** | 셀프 호스팅 가능 |
+| 분석 | **Google Analytics 4** | 방문 수·유입 경로 |
 | 에러 추적 | **Sentry** | — |
 | 테스트 | **Vitest** + **Playwright** | — |
 
@@ -1518,7 +1518,7 @@ score(a, b) = cos(emb_a, emb_b) × temporal_decay × user_signal
 1. **AI 쿼터 단위** — 호출 횟수 vs 토큰 수 vs 임베딩·요약 분리?
 2. **익명 모드** — Free에서 가입 없이 어디까지 허용? (브라우저 닫으면 데이터 손실 위험)
 3. **첫 백엔드 호스팅** — Vercel Edge로 시작 vs Cloudflare Workers
-4. **분석 인프라** — PostHog vs Plausible vs 자체 구축
+4. ~~**분석 인프라**~~ — Google Analytics 4로 결정 (2026-12-25)
 5. **온보딩 시나리오** — 빈 캔버스 첫 진입 시 어떻게 안내할지 (강한 안티-튜토리얼 기조와 충돌 가능)
 
 ### 39-2. 비즈니스 (출시 후 데이터로 검증)
