@@ -312,6 +312,8 @@ export interface Card {
    * 배치가 메모·사진에 쓴다. 사진은 이 값이 있을 때만 기운다.
    */
   rotation?: number;
+  /** 앞뒤 순서([[paintOrder]]). 없으면 0. */
+  z?: number;
   author?: string;
   time?: string;
   aiOptOut?: boolean;
@@ -880,6 +882,8 @@ interface WorkspaceState {
    * 메모가 아닌 카드와 이미 그 색인 메모는 건드리지 않는다.
    */
   setMemoColor: (ids: string[], color: MemoColor | null) => void;
+  /** 맨 앞·맨 뒤로 보낸다. 여러 장은 서로의 순서를 지킨다. 선택은 푼다. */
+  reorderCards: (ids: string[], to: "front" | "back") => void;
   /** moss/250: 메모(kind "text") 앞면 제목의 자리·크기 단계를 바꾼다. 지정한 항목만, 즉시 영속. */
   setMemoTitleStyle: (id: string, style: { titleAlign?: MemoTitleAlign; titleSize?: TextSize }) => void;
   /**
@@ -1411,6 +1415,7 @@ function decodeNoteToCard(note: Note): Card {
     // FEAT-memo-title: 제목. 옛 행은 필드가 없다 — undefined = 제목 없음.
     title: note.title,
     rotation: note.rotation ? note.rotation : undefined,
+    z: Number.isFinite(note.z) ? note.z : undefined,
     aiOptOut: note.aiOptOut || undefined,
     lastVisitedAt: note.lastVisitedAt,
   };
@@ -1508,9 +1513,39 @@ export function findOwningFrame(
 ): Card | undefined {
   let winner: Card | undefined;
   for (const f of frames) {
-    if (frameContainsPoint(f, pt)) winner = f;
+    if (frameContainsPoint(f, pt) && (!winner || layerOf(f) >= layerOf(winner))) winner = f;
   }
   return winner;
+}
+
+/* ─────────── 앞뒤 순서 ─────────── */
+
+const layerOf = (card: Card): number => card.z ?? 0;
+const byLayer = (a: Card, b: Card): number => layerOf(a) - layerOf(b);
+
+/**
+ * 그리는 순서(뒤가 위). z 로 안정 정렬하고, 붙은 스티커는 붙은 카드 바로 뒤에 둔다.
+ * 메모판은 z-index 를 주지 않아 순서와 상관없이 다른 카드 아래다. 원본 배열은 바꾸지 않는다.
+ */
+export function paintOrder(cards: readonly Card[]): Card[] {
+  const ids = new Set(cards.map((c) => c.id));
+  const attached = new Map<string, Card[]>();
+  const rest: Card[] = [];
+  for (const c of cards) {
+    if (c.kind === "sticker" && c.stickerOn !== undefined && ids.has(c.stickerOn)) {
+      attached.set(c.stickerOn, [...(attached.get(c.stickerOn) ?? []), c]);
+    } else rest.push(c);
+  }
+  return rest.sort(byLayer).flatMap((c) => [c, ...(attached.get(c.id)?.sort(byLayer) ?? [])]);
+}
+
+/** 새 카드의 z — 같은 무리의 최대값. 같은 값이면 배열 뒤가 위라 새 카드가 맨 위다. */
+function topLayer(cards: readonly Card[], kind: CardKind): number | undefined {
+  let max = 0;
+  for (const c of cards) {
+    if ((c.kind === "frame") === (kind === "frame")) max = Math.max(max, layerOf(c));
+  }
+  return max > 0 ? max : undefined;
 }
 
 /* ─────────── spec 220: 카드에 붙인 스티커 ─────────── */
@@ -1521,20 +1556,20 @@ function canHoldSticker(card: Card): boolean {
 }
 
 /**
- * 점(스티커 가운데) 아래 맨 위 카드. cards 배열 뒤가 위에 그려진다. 기울기는 보지 않는다.
+ * 점(스티커 가운데) 아래 맨 위 카드. z 가 크거나, 같으면 배열 뒤가 위다. 기울기는 보지 않는다.
  * 스티커 크기를 바꿀 때 비율로 맞추지 않는다 — 스티커는 카드 왼쪽 위 기준 거리를 지킨다.
  */
 export function findStickerTarget(
   cards: readonly Card[],
   pt: { x: number; y: number },
 ): Card | undefined {
-  for (let i = cards.length - 1; i >= 0; i--) {
-    const c = cards[i];
-    if (!canHoldSticker(c)) continue;
+  let winner: Card | undefined;
+  for (const c of cards) {
+    if (!canHoldSticker(c) || (winner && layerOf(c) < layerOf(winner))) continue;
     const h = memoHeight(c.kind, c.width, c.height) ?? c.width;
-    if (pt.x >= c.x && pt.x <= c.x + c.width && pt.y >= c.y && pt.y <= c.y + h) return c;
+    if (pt.x >= c.x && pt.x <= c.x + c.width && pt.y >= c.y && pt.y <= c.y + h) winner = c;
   }
-  return undefined;
+  return winner;
 }
 
 /** ids에 그 카드들에 붙은 스티커 id까지 더한 새 Set. 스티커는 스티커에 붙지 않아 한 단계면 된다. */
@@ -1595,6 +1630,8 @@ function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
     title: card.title,
     aiOptOut: !!card.aiOptOut,
     rotation: card.rotation ?? 0,
+    // undefined 도 싣는다 — 되돌리기 뒤 미러에 옛 z 가 남지 않게.
+    z: card.z,
   }));
 }
 
@@ -1702,6 +1739,7 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
     overlay: card.overlay,
     frameId: card.frameId,
     ...(card.stickerOn !== undefined ? { stickerOn: card.stickerOn } : {}),
+    ...(card.z !== undefined ? { z: card.z } : {}),
     title: card.title,
     aiOptOut: !!card.aiOptOut,
     createdAt: now,
@@ -3673,6 +3711,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const isCapture = isCaptureKind(kind);
     const isCaptureTool = (CAPTURE_TOOLS as readonly ToolId[]).includes(toolId);
+    card.z = topLayer(get().cards, card.kind);
     set((s) => ({
       cards: [...s.cards, card],
       selectedIds: [id],
@@ -3712,6 +3751,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       cardCenter(card),
     );
     if (owner) card.frameId = owner.id;
+    card.z = topLayer(get().cards, card.kind);
     set((s) => ({
       cards: [...s.cards, card],
       selectedIds: [id],
@@ -3743,6 +3783,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         return copy;
       });
     if (copies.length === 0) return [];
+    // 사본은 맨 위에 올리되 서로의 앞뒤는 지킨다.
+    for (const frame of [true, false]) {
+      const group = copies.filter((c) => (c.kind === "frame") === frame);
+      if (group.length === 0) continue;
+      const base = topLayer(get().cards, group[0].kind) ?? 0;
+      const min = Math.min(...group.map(layerOf));
+      for (const c of group) c.z = base + layerOf(c) - min || undefined;
+    }
     // spec 220: 붙은 카드도 함께 복제했으면 그 사본에 붙는다. 아니면 놓인 자리 맨 위 카드다.
     const byCopyId = new Map(copies.map((c) => [c.id, c]));
     for (let i = 0; i < source.length; i++) {
@@ -3790,6 +3838,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       cardCenter(card),
     );
     if (owner) card.frameId = owner.id;
+    card.z = topLayer(get().cards, card.kind);
     set((s) => ({
       cards: [...s.cards, card],
       selectedIds: [id],
@@ -3827,6 +3876,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       );
       if (owner) card.frameId = owner.id;
     }
+    card.z = topLayer(get().cards, card.kind);
     set((s) => ({
       cards: [...s.cards, card],
       selectedIds: [id],
@@ -4062,6 +4112,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const boardId = get().currentBoardId;
     const note = makeFrameNote(boardId, x, y, FRAME_DEFAULT_WIDTH, FRAME_DEFAULT_HEIGHT);
     const card = decodeNoteToCard(note);
+    card.z = topLayer(get().cards, card.kind);
     set((s) => ({
       cards: [...s.cards, card],
       selectedIds: [card.id],
@@ -4502,6 +4553,43 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // ponytail: 카드마다 디바운스 영속 — 여러 장이어도 상태 갱신은 한 번이다. 수백 장이 느리면 일괄 쓰기로.
     const boardId = get().currentBoardId;
     for (const card of changed) persistCardDebounced(card, boardId);
+  },
+
+  reorderCards: (ids, to) => {
+    const boardId = get().currentBoardId;
+    if (!canEditCanvas(boardId)) {
+      notifyCanvasViewOnly();
+      return;
+    }
+    const picked = new Set(ids);
+    const next = new Map<string, number>();
+    for (const frame of [true, false]) {
+      const group = get().cards.filter((c) => (c.kind === "frame") === frame);
+      const targets = group.filter((c) => picked.has(c.id));
+      if (targets.length === 0) continue;
+      const ranks = [...new Set(targets.map(layerOf))].sort((a, b) => a - b);
+      const layers = group.map(layerOf);
+      const base = to === "front" ? Math.max(...layers) + 1 : Math.min(...layers) - ranks.length;
+      for (const c of targets) next.set(c.id, base + ranks.indexOf(layerOf(c)));
+    }
+    if (next.size === 0) return;
+    const changed: Card[] = [];
+    set((s) => ({
+      cards: s.cards.map((c) => {
+        const z = next.get(c.id);
+        if (z === undefined) return c;
+        const moved = { ...c, z };
+        changed.push(moved);
+        return moved;
+      }),
+      // 고른 카드는 위로 떠 있어 결과가 안 보인다.
+      selectedIds: [],
+    }));
+    for (const card of changed) persistCardDebounced(card, boardId);
+    // 겹친 판의 앞뒤가 바뀌면 소속도 보이는 앞 판을 따른다.
+    if (changed.some((c) => c.kind === "frame")) {
+      get().resolveMembership(get().cards.filter((c) => c.kind !== "frame").map((c) => c.id), []);
+    }
   },
 
   setMemoTitleStyle: (id, style) => {
@@ -5905,6 +5993,7 @@ const RECORDED_ACTIONS = [
   "setTitle",
   "commitTitle",
   "setMemoColor",
+  "reorderCards",
   "setMemoTitleStyle",
   "alignSelected",
   "setCardRotation",

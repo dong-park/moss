@@ -38,6 +38,7 @@ import { nextTiltAngle } from "./dragTilt";
 import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { beginUndoGroup, endUndoGroup, type UndoGroupToken } from "@/state/ydoc/undo";
 import { canEditCanvas, notifyCanvasViewOnly } from "@/state/canvasEdit";
+import { useShare } from "@/state/share/store";
 import { MemoStyleToolbarLayer } from "./cards/text/MemoStyleToolbar";
 
 /** 판 바탕에서 시작한 누름 → 그 판 id. 캔버스가 이 누름으로 판 안 고르기 상자를 연다. */
@@ -146,6 +147,10 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const clearFrameBackground = useWorkspace((s) => s.clearFrameBackground);
   const frameBgInputRef = useRef<HTMLInputElement>(null);
   const setMemoColor = useWorkspace((s) => s.setMemoColor);
+  const boardId = useWorkspace((s) => s.currentBoardId);
+  // 공유 정보가 바뀌면 다시 그린다 — 판정은 canEditCanvas 한 곳이 한다.
+  useShare((s) => (boardId ? s.byBoard[boardId] : undefined));
+  const editable = canEditCanvas(boardId);
   // 드래그 grab/drop 손맛: 들어올린 카드에 lift 시각효과(scale/shadow/z).
   const setDragging = useWorkspace((s) => s.setDragging);
   // wall-marker n2: 마카·천을 들고 있으면 포스트잇을 끌거나 고칠 수 없다(T7).
@@ -188,6 +193,13 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     if (on === undefined) return -1;
     if (s.draggingId === on || (s.draggingMulti && s.selectedIds.includes(on))) return 2;
     return s.selectedIds.includes(on) ? 1 : 0;
+  });
+  // 붙은 카드보다 앞에 놓인 카드가 있으면 스티커도 같은 층에 둬 함께 가려지게 한다.
+  const holderCovered = useWorkspace((s) => {
+    const on = card.kind === "sticker" ? card.stickerOn : undefined;
+    const holder = on === undefined ? undefined : s.cards.find((c) => c.id === on);
+    if (!holder) return false;
+    return s.cards.some((c) => c.kind !== "frame" && c.kind !== "sticker" && (c.z ?? 0) > (holder.z ?? 0));
   });
   // KS-5 D5: 검색으로 날아온 카드 — 시작 시각을 구독해 같은 카드를 다시 골라도 처음부터 반짝인다.
   const flashStartedAt = useWorkspace((s) =>
@@ -1129,7 +1141,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         zIndex:
           card.kind === "frame"
             ? undefined
-            : holderLayer >= 0
+            : holderLayer >= 0 && !(holderLayer === 0 && holderCovered)
               ? Math.max(lifted ? 40 : selected ? 20 : 10, [10, 20, 40][holderLayer]) + 1
               : lifted ? 40 : selected ? 20 : 10,
         outline: selected ? "2px solid rgba(47, 107, 224, 0.45)" : "none",
@@ -1265,7 +1277,22 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const isPhoto = card.kind === "photo";
   // 메모는 어디서든 우클릭으로 색을 고른다 (spec/memo-color.md).
   const isMemo = card.kind === "text";
-  if (!isFrame && !isPhoto && !isMemo) return cardNode;
+  const hasOwnItems = isFrame || isPhoto || isMemo;
+  if (!hasOwnItems && !editable) return cardNode;
+
+  // 고른 카드 안에서 우클릭했으면 고른 전부, 아니면 이 카드만.
+  const menuTargets = () => {
+    const { selectedIds } = useWorkspace.getState();
+    return selectedIds.includes(card.id) ? selectedIds : [card.id];
+  };
+  // Delete 키와 같은 길(Canvas) — 함께 고른 벽 획도 한 번의 ⌘Z 로 돌아온다.
+  const deleteFromMenu = () => {
+    const ws = useWorkspace.getState();
+    const group = beginUndoGroup();
+    if (ws.selectedIds.includes(card.id) && ws.selectedWallStrokeIds.length > 0) ws.deleteSelectedWallStrokes();
+    ws.removeSelected(menuTargets());
+    endUndoGroup(group);
+  };
 
   const hasFrameBg = isFrame && !!card.attachmentRef;
   const onFrameBgPicked = async (file: File | undefined) => {
@@ -1366,6 +1393,30 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
                 </ContextMenu.SubContent>
               </ContextMenu.Portal>
             </ContextMenu.Sub>
+          )}
+          {editable && (
+            <>
+              {hasOwnItems && <ContextMenu.Separator className="my-1 h-px bg-border" />}
+              {(["front", "back"] as const).map((to) => (
+                <ContextMenu.Item
+                  key={to}
+                  data-layer-item={to}
+                  className="cursor-pointer rounded-md px-3 py-1.5 text-sm text-text outline-none transition-colors data-[highlighted]:bg-panel"
+                  onSelect={() => useWorkspace.getState().reorderCards(menuTargets(), to)}
+                >
+                  {to === "front" ? t("workspace.cardMenu.front") : t("workspace.cardMenu.back")}
+                </ContextMenu.Item>
+              ))}
+              <ContextMenu.Separator className="my-1 h-px bg-border" />
+              <ContextMenu.Item
+                data-card-delete-item
+                className="flex cursor-pointer items-center justify-between gap-4 rounded-md px-3 py-1.5 text-sm text-text outline-none transition-colors data-[highlighted]:bg-panel"
+                onSelect={deleteFromMenu}
+              >
+                <span>{t("workspace.cardMenu.delete")}</span>
+                <span aria-hidden="true" className="text-text-soft">⌫</span>
+              </ContextMenu.Item>
+            </>
           )}
         </ContextMenu.Content>
       </ContextMenu.Portal>

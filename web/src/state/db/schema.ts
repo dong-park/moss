@@ -79,6 +79,8 @@ export interface Note {
    * 거리만큼 따라가고, 카드를 지우면 함께 휴지통에 간다. 벽에 붙은 스티커는 undefined.
    */
   stickerOn?: string;
+  /** 앞뒤 순서. 클수록 앞. 없으면 0. 메모판끼리, 나머지끼리 견준다. 비인덱스 optional. */
+  z?: number;
   /**
    * FEAT-memo-title: 메모 제목. 평문 한 줄, 최대 80자. normalizeTitle 통과 값만
    * 저장되고 비면 undefined다. 비인덱스 optional — Dexie stores() 변경 불필요.

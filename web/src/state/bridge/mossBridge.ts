@@ -416,6 +416,11 @@ export async function dispatchOp(
         aiOptOut: false,
         rotation: rotation ?? 0,
       };
+      // 새 메모는 그 캔버스에서도 맨 위다.
+      const top = Math.max(0, ...(await getDB().notes.where("boardId").equals(storageId ?? "").toArray())
+        .filter((n) => n.kind !== "frame")
+        .map((n) => n.z ?? 0));
+      if (top > 0) Object.assign(note, { z: top });
       const storage = useStorage.getState();
       // n23 P1-5: saveNote가 정규화된 Note를 돌려준다 — Dexie read-back이 비어
       // Y.Doc 쓰기를 조용히 건너뛰던 경로가 없다.
