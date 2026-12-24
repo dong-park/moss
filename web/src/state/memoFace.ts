@@ -24,10 +24,11 @@ const TASK_RE = /^\s*[-*+] \[([ xX])\]\s?(.*)$/;
 export function memoFace(content: string): MemoFace {
   if (content === EMPTY_LINK_CONTENT) return { t: "linkEmpty" };
   if (content === INDEX_CONTENT) return { t: "index" };
-  const md = blocksToMarkdown(content).trim();
+  // 끝 공백은 남긴다 — 할 일 입력칸이 이 값을 다시 그려서, 자르면 띄어쓰기를 칠 수 없다.
+  const md = blocksToMarkdown(content).trimStart().replace(/[\r\n]+$/, "");
   if (!md) return { t: "paper" };
 
-  if (!md.includes("\n")) {
+  if (!md.trimEnd().includes("\n")) {
     const block = parseBlock(md);
     if (block?.type === "link") {
       let site = block.url;

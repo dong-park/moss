@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace, type Card } from "@/state/workspace";
 import { TextCardContent } from "../Content";
+import { memoFace } from "@/state/memoFace";
 
 /* spec/card-faces.md — 할 일 앞면은 카드에서 바로 고친다. */
 
@@ -83,5 +84,18 @@ describe("TodoFace", () => {
     fireEvent.mouseDown(secondLi, { button: 0, clientX: 0, clientY: 0 });
     fireEvent.click(secondLi, { clientX: 40, clientY: 20 });
     expect(card().content).toBe("- [x] 여권\n- [ ] 우산");
+  });
+
+  it.each([
+    ["하나", "- [ ] 우유", 0],
+    ["여럿", "- [ ] 여권\n- [ ] 우유", 1],
+  ])("항목이 %s일 때 마지막 항목에서 친 끝 공백이 남는다", (_, content, i) => {
+    useWorkspace.setState({ cards: [{ ...card(), content }] });
+    renderFace();
+    const input = () => screen.getAllByLabelText("할 일 항목")[i] as HTMLInputElement;
+    fireEvent.change(input(), { target: { value: "우유 " } });
+    expect(card().content.endsWith("- [ ] 우유 ")).toBe(true);
+    expect(memoFace(card().content)).toMatchObject({ t: "todo" });
+    expect((memoFace(card().content) as { items: { text: string }[] }).items[i].text).toBe("우유 ");
   });
 });

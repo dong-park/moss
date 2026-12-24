@@ -45,6 +45,25 @@ export const frameMarqueeStarts = new WeakMap<Event, string>();
 
 const DRAG_THRESHOLD = 3; // px — 이 거리 넘으면 드래그로 인식
 
+/** 입력칸에서 시작한 끌기 동안 글자 선택을 커서로 접고 글자 끌어 놓기를 막는다. 돌려준 함수가 푼다. */
+function holdCaret(input: HTMLInputElement): () => void {
+  const caret = input.selectionStart ?? input.value.length;
+  const collapse = () => {
+    if (input.selectionStart !== input.selectionEnd) input.setSelectionRange(caret, caret);
+  };
+  const block = (ev: Event) => ev.preventDefault();
+  collapse();
+  input.addEventListener("select", collapse);
+  input.addEventListener("selectionchange", collapse);
+  input.addEventListener("dragstart", block);
+  return () => {
+    collapse();
+    input.removeEventListener("select", collapse);
+    input.removeEventListener("selectionchange", collapse);
+    input.removeEventListener("dragstart", block);
+  };
+}
+
 const FRAME_BG_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
 
 /**
@@ -367,7 +386,15 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     // 읽기 전용이므로 편집 중이어도 종이 아무 데나 잡아 카드를 끌 수 있다.
     if (editing && (e.target as HTMLElement).closest("[data-memo-title-input]")) return;
     // spec/card-faces.md: 할 일 앞면의 제목·항목·상자는 편집 전에도 바로 누를 수 있다.
-    if ((e.target as HTMLElement).closest("[data-todo-input], [data-link-input], [data-photo-pick]")) return;
+    // 편집 중 제목·항목 입력칸은 마우스로 끌면 카드가 움직인다 — 새 할 일은 카드가 거의 다 입력칸이다.
+    const todoField =
+      !touchControls &&
+      e.button === 0 &&
+      !(e.shiftKey || e.metaKey || e.ctrlKey) &&
+      (e.target as HTMLElement).matches("input[data-todo-input]")
+        ? (e.target as HTMLInputElement)
+        : null;
+    if (!todoField && (e.target as HTMLElement).closest("[data-todo-input], [data-link-input], [data-photo-pick]")) return;
     // FEAT-text-tool: textbox 편집 중 textarea·툴바 위에서는 드래그를 시작하지 않는다.
     if (
       editing &&
@@ -703,6 +730,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         setDragging(card.id, d.multi);
         if (willTilt) startTilt();
         if (willWobble) startWobble();
+        if (todoField) releaseField = holdCaret(todoField);
       }
       if (!d.moved) return;
       // FEAT-drag-tilt: 커서만 기록한다. 각도 계산은 tiltTick(rAF) 한 곳에서.
@@ -880,7 +908,10 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       playSnap(el, deg);
     };
 
+    let releaseField: (() => void) | undefined;
+
     const onUp = (cancelled = false) => {
+      releaseField?.();
       touchDragRef.current = undefined;
       // Interruption retains the current position as one undoable move, but never
       // executes a destructive trash or canvas-move drop.
@@ -1031,6 +1062,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onMouseUp);
     dragListenersRef.current = () => {
+      releaseField?.();
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onMouseUp);
       if (tiltRaf) cancelAnimationFrame(tiltRaf);
