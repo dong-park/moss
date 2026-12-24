@@ -1038,7 +1038,8 @@ interface WorkspaceState {
    * 휴지통에서 복구. fallback으로 현재 보드와 뷰포트 중심을 넘긴다. 복구된 메모의
    * boardId가 현재 보드이면 cards에 넣는다. 아니면 cards는 그대로(AC-5).
    */
-  restoreFromTrash: (id: string) => Promise<void>;
+  /** at(월드 좌표)을 주면 지금 캔버스의 그 자리에, 없으면 원래 자리(보드가 없으면 화면 가운데)에. */
+  restoreFromTrash: (id: string, at?: { x: number; y: number }) => Promise<void>;
 
   /**
    * FEAT-card-flow REQ-flow-1/2: 현 카드 편집 종료. 콘텐츠가 비어있지 않으면
@@ -5173,7 +5174,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  restoreFromTrash: async (id) => {
+  restoreFromTrash: async (id, at) => {
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
     // cmd-z-undo n5: 같은 id 카드가 이미 보드에 있으면 덧붙이지 않는다. 원격이나 되돌리기가
@@ -5195,6 +5196,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const v = get().viewport;
     const { sx, sy } = viewportCenterScreenPoint();
     const boardId = get().currentBoardId;
+    if (at && !canEditCanvas(boardId)) {
+      notifyCanvasViewOnly();
+      return;
+    }
+    const point = at ?? { x: (sx - v.x) / v.scale, y: (sy - v.y) / v.scale };
+    const opts = { currentBoardId: boardId, toFallback: at !== undefined };
     // n5: 휴지통 쓰기 차례에 await 없이 바로 넣는다. 살리는 도중 원격이나 되돌리기가 같은 메모를
     // 되살려도 관찰자의 휴지통 빼기가 이 살리기 뒤에 돈다. 그새 행이 빠졌으면 아무것도 안 한다.
     const restoredAll = await runTrashJob(async () => {
@@ -5205,8 +5212,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       // n5(U8·W2): 지금 보드 id를 넘겨 다른 보드로 살리면 연결선 쓰기도 기록하지 않게 한다.
       const main = await storage.restoreNote(
         id,
-        { boardId, x: (sx - v.x) / v.scale - w / 2, y: (sy - v.y) / v.scale - 20 },
-        { currentBoardId: boardId },
+        { boardId, x: point.x - w / 2, y: point.y - 20 },
+        opts,
       );
       // spec 220: 이 카드에 붙어 함께 휴지통에 간 스티커도 카드와 같은 거리로 되살린다.
       const stickers: Note[] = [];
@@ -5227,7 +5234,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
                 x: main.x + (e.note.x - entry.note.x),
                 y: main.y + (e.note.y - entry.note.y),
               },
-              { currentBoardId: boardId },
+              opts,
             ),
           );
         }
@@ -5239,6 +5246,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return;
     }
     const note = restoredAll[0];
+    // 자리를 골라 놓았으면 끌어 놓은 것과 같게 판 소속·붙는 카드를 다시 정한다.
+    if (at && note.boardId === boardId && note.kind !== "frame") {
+      const cards = get().cards;
+      const mid = cardCenter(decodeNoteToCard(note));
+      const holder = note.kind === "sticker" ? findStickerTarget(cards, mid) : undefined;
+      const frameId = holder
+        ? holder.frameId
+        : findOwningFrame(cards.filter((c) => c.kind === "frame"), mid)?.id;
+      if (note.kind === "sticker") note.stickerOn = holder?.id;
+      for (const n of restoredAll) {
+        n.frameId = frameId;
+        await getDB().notes.update(n.id, { frameId, stickerOn: n.stickerOn }).catch(() => undefined);
+      }
+    }
     // spec 220: 스티커만 되살렸는데 붙었던 카드가 없거나 그 자리를 떠났으면 벽 스티커로 돌아온다.
     if (note.kind === "sticker" && note.stickerOn !== undefined) {
       const holder = get().cards.find((c) => c.id === note.stickerOn);
