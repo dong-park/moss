@@ -1253,8 +1253,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       {showResizeHandles && (
         <ResizeHandles card={card} measuredHeight={measuredHeight} mobile={touchControls} />
       )}
-      {/* spec 210: 고른 스티커 위쪽 돌리기 손잡이(폰에서 붙이기는 다른 카드). */}
-      {showResizeHandles && card.kind === "sticker" && !touchControls && <StickerRotateHandle card={card} />}
+      {/* spec 210: 고른 스티커·사진 위쪽 돌리기 손잡이(폰에서 붙이기는 다른 카드). */}
+      {showResizeHandles && (card.kind === "sticker" || (card.kind === "photo" && !!card.attachmentRef)) && !touchControls && <StickerRotateHandle card={card} />}
     </div>
   );
 

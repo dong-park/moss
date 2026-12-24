@@ -23,6 +23,11 @@ export function isFreeSizeCard(card: Card): boolean {
   return card.kind === "textbox" || (card.kind === "text" && memoFace(card.content).t !== "index");
 }
 
+/** 비율을 지키는 모서리 넷만 쓰는 카드 — 스티커와, ±10°를 넘게 돌린 사진. */
+export function isCornerResizeCard(card: Card): boolean {
+  return card.kind === "sticker" || (card.kind === "photo" && Math.abs(card.rotation ?? 0) > 10);
+}
+
 /** The same finite, clamp and shape rules serve pointer drags and discrete controls. */
 function dimensions(card: Card, next: Resize): Dimensions | undefined {
   if (!Number.isFinite(next.width) || (next.height !== undefined && !Number.isFinite(next.height))) return;
@@ -111,10 +116,11 @@ export function resizeCardDimensions(id: string, next: Dimensions): Dimensions |
 
 /** Opposite edges stay anchored to the drag-start geometry, including at clamp limits. */
 export function resizeFromHandle(card: Card, measuredHeight: number, dir: ResizeDirection, dx: number, dy: number): Resize {
-  if (card.kind === "sticker") {
+  if (isCornerResizeCard(card)) {
     // 스티커는 모서리만 잡는다(ResizeHandles). 변을 받으면 가까운 모서리로 친다.
     const corner = (dir.length === 2 ? dir : dir === "n" || dir === "w" ? "nw" : "se") as StickerCorner;
-    return stickerResizeFromCorner({ x: card.x, y: card.y, width: card.width, height: card.height ?? card.width }, corner, dx, dy)
+    return stickerResizeFromCorner({ x: card.x, y: card.y, width: card.width, height: card.height ?? card.width }, corner, dx, dy,
+      card.kind === "photo" ? (width) => dimensions(card, { width }) : undefined)
       ?? { width: NaN };
   }
   if (isFreeSizeCard(card)) return freeResize(card, measuredHeight, dir, dx, dy);

@@ -523,6 +523,7 @@
       "unnamed": "이름 없는 보드"
     },
     "photo": {
+      "rotate": "사진 돌리기",
       "caption": {
         "add": "캡션 달기",
         "edit": "캡션 고치기",
