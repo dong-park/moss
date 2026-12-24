@@ -25,7 +25,7 @@ export function rotationFromPointer(
 }
 
 /**
- * spec 210 — 고른 스티커 위쪽 돌리기 손잡이. 카드 상자 안에 있어 스티커와 함께 돈다.
+ * spec 210 — 고른 스티커·사진 위쪽 돌리기 손잡이. 카드 상자 안에 있어 카드와 함께 돈다.
  * 한 번 끌기 = 기록 1단계. 각도는 card.rotation에 저장돼 새로고침·공유 벽에도 남는다.
  */
 export function StickerRotateHandle({ card }: { card: Card }) {
@@ -83,7 +83,7 @@ export function StickerRotateHandle({ card }: { card: Card }) {
       />
       <span
         role="slider"
-        aria-label={t("workspace.sticker.rotate")}
+        aria-label={card.kind === "photo" ? t("cards.photo.rotate") : t("workspace.sticker.rotate")}
         aria-valuenow={Math.round(card.rotation ?? 0)}
         data-sticker-rotate-handle
         onPointerDown={onPointerDown}

@@ -113,6 +113,17 @@ export function findFreeSpot(boxes: readonly Box[], width: number, height: numbe
 
 const isYMap = (value: unknown): value is Y.Map<unknown> => value instanceof Y.Map;
 
+/** 새 메모의 z — web 처럼 메모판이 아닌 카드의 최대값이면 맨 위에 그려진다. 0 이하면 쓰지 않는다. */
+function topLayer(doc: Y.Doc): number | undefined {
+  let max = 0;
+  for (const value of doc.getMap<unknown>(NOTES_MAP).values()) {
+    if (!isYMap(value) || value.get("kind") === "frame") continue;
+    const z = value.get("z");
+    if (typeof z === "number" && Number.isFinite(z)) max = Math.max(max, z);
+  }
+  return max > 0 ? max : undefined;
+}
+
 /** Boxes of the notes already on the board. Frames are backgrounds, so they do not block a spot. */
 function noteBoxes(doc: Y.Doc): Box[] {
   const boxes: Box[] = [];
@@ -241,6 +252,7 @@ export const createNoteTool = defineTool({
         ...(textSize !== undefined ? { textSize } : isTextbox ? { textSize: "m" } : {}),
         ...(isTextbox ? { autoWidth: false } : {}),
       };
+      note.z = topLayer(doc);
       const map = new Y.Map<unknown>();
       for (const field of NOTE_FIELDS) {
         const value = note[field];
@@ -481,10 +493,11 @@ export const uploadAttachmentTool = defineTool({
           const spot = findFreeSpot(noteBoxes(doc), TEXT_NOTE_SIZE, TEXT_NOTE_SIZE);
           const now = Date.now();
           const id = newId("mcp");
+          const z = topLayer(doc);
           const map = new Y.Map<unknown>();
           for (const [field, value] of Object.entries({
             id, boardId: board, kind: "text", x: spot.x, y: spot.y, width: TEXT_NOTE_SIZE, height: TEXT_NOTE_SIZE,
-            rotation: 0, content: text, aiOptOut: false, createdAt: now, updatedAt: now,
+            rotation: 0, content: text, aiOptOut: false, createdAt: now, updatedAt: now, ...(z !== undefined ? { z } : {}),
           })) {
             map.set(field, value);
           }

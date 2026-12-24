@@ -255,6 +255,15 @@ export function CollapseIcon(props: IconProps) {
   );
 }
 
+/* Close — 닫기 X */
+export function CloseIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </Svg>
+  );
+}
+
 /* Trash — 큰 휴지통 (박스 없이 단독) */
 export function TrashIcon(props: IconProps) {
   return (

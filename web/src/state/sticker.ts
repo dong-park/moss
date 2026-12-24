@@ -121,6 +121,7 @@ export function stickerResizeFromCorner(
   corner: StickerCorner,
   dx: number,
   dy: number,
+  sizeOf: (width: number, ratio: number) => { width: number; height?: number } | undefined = stickerSize,
 ): { x: number; y: number; width: number; height: number } | undefined {
   const ratio = start.width / start.height;
   const sx = corner.includes("e") ? 1 : -1;
@@ -128,8 +129,9 @@ export function stickerResizeFromCorner(
   // 대각선 단위 벡터 (w, h)/|.| 위로 투영 → 대각선 길이 변화 → 폭 변화.
   const diag = Math.hypot(start.width, start.height);
   const along = (sx * dx * start.width + sy * dy * start.height) / diag;
-  const size = stickerSize(start.width + along * (start.width / diag), ratio);
-  if (!size) return;
+  const sized = sizeOf(start.width + along * (start.width / diag), ratio);
+  if (!sized) return;
+  const size = { width: sized.width, height: sized.height ?? sized.width / ratio };
   return {
     ...size,
     x: sx > 0 ? start.x : start.x + start.width - size.width,

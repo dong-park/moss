@@ -38,12 +38,32 @@ import { nextTiltAngle } from "./dragTilt";
 import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { beginUndoGroup, endUndoGroup, type UndoGroupToken } from "@/state/ydoc/undo";
 import { canEditCanvas, notifyCanvasViewOnly } from "@/state/canvasEdit";
+import { useShare } from "@/state/share/store";
 import { MemoStyleToolbarLayer } from "./cards/text/MemoStyleToolbar";
 
 /** 판 바탕에서 시작한 누름 → 그 판 id. 캔버스가 이 누름으로 판 안 고르기 상자를 연다. */
 export const frameMarqueeStarts = new WeakMap<Event, string>();
 
 const DRAG_THRESHOLD = 3; // px — 이 거리 넘으면 드래그로 인식
+
+/** 입력칸에서 시작한 끌기 동안 글자 선택을 커서로 접고 글자 끌어 놓기를 막는다. 돌려준 함수가 푼다. */
+function holdCaret(input: HTMLInputElement): () => void {
+  const caret = input.selectionStart ?? input.value.length;
+  const collapse = () => {
+    if (input.selectionStart !== input.selectionEnd) input.setSelectionRange(caret, caret);
+  };
+  const block = (ev: Event) => ev.preventDefault();
+  collapse();
+  input.addEventListener("select", collapse);
+  input.addEventListener("selectionchange", collapse);
+  input.addEventListener("dragstart", block);
+  return () => {
+    collapse();
+    input.removeEventListener("select", collapse);
+    input.removeEventListener("selectionchange", collapse);
+    input.removeEventListener("dragstart", block);
+  };
+}
 
 const FRAME_BG_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
 
@@ -146,6 +166,10 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const clearFrameBackground = useWorkspace((s) => s.clearFrameBackground);
   const frameBgInputRef = useRef<HTMLInputElement>(null);
   const setMemoColor = useWorkspace((s) => s.setMemoColor);
+  const boardId = useWorkspace((s) => s.currentBoardId);
+  // 공유 정보가 바뀌면 다시 그린다 — 판정은 canEditCanvas 한 곳이 한다.
+  useShare((s) => (boardId ? s.byBoard[boardId] : undefined));
+  const editable = canEditCanvas(boardId);
   // 드래그 grab/drop 손맛: 들어올린 카드에 lift 시각효과(scale/shadow/z).
   const setDragging = useWorkspace((s) => s.setDragging);
   // wall-marker n2: 마카·천을 들고 있으면 포스트잇을 끌거나 고칠 수 없다(T7).
@@ -188,6 +212,13 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     if (on === undefined) return -1;
     if (s.draggingId === on || (s.draggingMulti && s.selectedIds.includes(on))) return 2;
     return s.selectedIds.includes(on) ? 1 : 0;
+  });
+  // 붙은 카드보다 앞에 놓인 카드가 있으면 스티커도 같은 층에 둬 함께 가려지게 한다.
+  const holderCovered = useWorkspace((s) => {
+    const on = card.kind === "sticker" ? card.stickerOn : undefined;
+    const holder = on === undefined ? undefined : s.cards.find((c) => c.id === on);
+    if (!holder) return false;
+    return s.cards.some((c) => c.kind !== "frame" && c.kind !== "sticker" && (c.z ?? 0) > (holder.z ?? 0));
   });
   // KS-5 D5: 검색으로 날아온 카드 — 시작 시각을 구독해 같은 카드를 다시 골라도 처음부터 반짝인다.
   const flashStartedAt = useWorkspace((s) =>
@@ -367,7 +398,15 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     // 읽기 전용이므로 편집 중이어도 종이 아무 데나 잡아 카드를 끌 수 있다.
     if (editing && (e.target as HTMLElement).closest("[data-memo-title-input]")) return;
     // spec/card-faces.md: 할 일 앞면의 제목·항목·상자는 편집 전에도 바로 누를 수 있다.
-    if ((e.target as HTMLElement).closest("[data-todo-input], [data-link-input], [data-photo-pick]")) return;
+    // 편집 중 제목·항목 입력칸은 마우스로 끌면 카드가 움직인다 — 새 할 일은 카드가 거의 다 입력칸이다.
+    const todoField =
+      !touchControls &&
+      e.button === 0 &&
+      !(e.shiftKey || e.metaKey || e.ctrlKey) &&
+      (e.target as HTMLElement).matches("input[data-todo-input]")
+        ? (e.target as HTMLInputElement)
+        : null;
+    if (!todoField && (e.target as HTMLElement).closest("[data-todo-input], [data-link-input], [data-photo-pick]")) return;
     // FEAT-text-tool: textbox 편집 중 textarea·툴바 위에서는 드래그를 시작하지 않는다.
     if (
       editing &&
@@ -703,6 +742,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         setDragging(card.id, d.multi);
         if (willTilt) startTilt();
         if (willWobble) startWobble();
+        if (todoField) releaseField = holdCaret(todoField);
       }
       if (!d.moved) return;
       // FEAT-drag-tilt: 커서만 기록한다. 각도 계산은 tiltTick(rAF) 한 곳에서.
@@ -880,7 +920,10 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       playSnap(el, deg);
     };
 
+    let releaseField: (() => void) | undefined;
+
     const onUp = (cancelled = false) => {
+      releaseField?.();
       touchDragRef.current = undefined;
       // Interruption retains the current position as one undoable move, but never
       // executes a destructive trash or canvas-move drop.
@@ -1031,6 +1074,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onMouseUp);
     dragListenersRef.current = () => {
+      releaseField?.();
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onMouseUp);
       if (tiltRaf) cancelAnimationFrame(tiltRaf);
@@ -1129,7 +1173,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         zIndex:
           card.kind === "frame"
             ? undefined
-            : holderLayer >= 0
+            : holderLayer >= 0 && !(holderLayer === 0 && holderCovered)
               ? Math.max(lifted ? 40 : selected ? 20 : 10, [10, 20, 40][holderLayer]) + 1
               : lifted ? 40 : selected ? 20 : 10,
         outline: selected ? "2px solid rgba(47, 107, 224, 0.45)" : "none",
@@ -1253,8 +1297,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       {showResizeHandles && (
         <ResizeHandles card={card} measuredHeight={measuredHeight} mobile={touchControls} />
       )}
-      {/* spec 210: 고른 스티커 위쪽 돌리기 손잡이(폰에서 붙이기는 다른 카드). */}
-      {showResizeHandles && card.kind === "sticker" && !touchControls && <StickerRotateHandle card={card} />}
+      {/* spec 210: 고른 스티커·사진 위쪽 돌리기 손잡이(폰에서 붙이기는 다른 카드). */}
+      {showResizeHandles && (card.kind === "sticker" || (card.kind === "photo" && !!card.attachmentRef)) && !touchControls && <StickerRotateHandle card={card} />}
     </div>
   );
 
@@ -1265,7 +1309,22 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const isPhoto = card.kind === "photo";
   // 메모는 어디서든 우클릭으로 색을 고른다 (spec/memo-color.md).
   const isMemo = card.kind === "text";
-  if (!isFrame && !isPhoto && !isMemo) return cardNode;
+  const hasOwnItems = isFrame || isPhoto || isMemo;
+  if (!hasOwnItems && !editable) return cardNode;
+
+  // 고른 카드 안에서 우클릭했으면 고른 전부, 아니면 이 카드만.
+  const menuTargets = () => {
+    const { selectedIds } = useWorkspace.getState();
+    return selectedIds.includes(card.id) ? selectedIds : [card.id];
+  };
+  // Delete 키와 같은 길(Canvas) — 함께 고른 벽 획도 한 번의 ⌘Z 로 돌아온다.
+  const deleteFromMenu = () => {
+    const ws = useWorkspace.getState();
+    const group = beginUndoGroup();
+    if (ws.selectedIds.includes(card.id) && ws.selectedWallStrokeIds.length > 0) ws.deleteSelectedWallStrokes();
+    ws.removeSelected(menuTargets());
+    endUndoGroup(group);
+  };
 
   const hasFrameBg = isFrame && !!card.attachmentRef;
   const onFrameBgPicked = async (file: File | undefined) => {
@@ -1366,6 +1425,30 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
                 </ContextMenu.SubContent>
               </ContextMenu.Portal>
             </ContextMenu.Sub>
+          )}
+          {editable && (
+            <>
+              {hasOwnItems && <ContextMenu.Separator className="my-1 h-px bg-border" />}
+              {(["front", "back"] as const).map((to) => (
+                <ContextMenu.Item
+                  key={to}
+                  data-layer-item={to}
+                  className="cursor-pointer rounded-md px-3 py-1.5 text-sm text-text outline-none transition-colors data-[highlighted]:bg-panel"
+                  onSelect={() => useWorkspace.getState().reorderCards(menuTargets(), to)}
+                >
+                  {to === "front" ? t("workspace.cardMenu.front") : t("workspace.cardMenu.back")}
+                </ContextMenu.Item>
+              ))}
+              <ContextMenu.Separator className="my-1 h-px bg-border" />
+              <ContextMenu.Item
+                data-card-delete-item
+                className="flex cursor-pointer items-center justify-between gap-4 rounded-md px-3 py-1.5 text-sm text-text outline-none transition-colors data-[highlighted]:bg-panel"
+                onSelect={deleteFromMenu}
+              >
+                <span>{t("workspace.cardMenu.delete")}</span>
+                <span aria-hidden="true" className="text-text-soft">⌫</span>
+              </ContextMenu.Item>
+            </>
           )}
         </ContextMenu.Content>
       </ContextMenu.Portal>

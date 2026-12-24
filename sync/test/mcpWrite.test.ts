@@ -138,6 +138,22 @@ describe("mcp write tools", () => {
     expect(typeof note?.[AT_FIELD]).toBe("number");
   });
 
+  test("a new note goes on top of notes that were brought to the front", async () => {
+    harness = await start();
+    const browser = await harness.openAsBrowser(BOARD);
+    try {
+      const first = idIn((await harness.call("create_note", { board: BOARD, content: "앞" })).text);
+      await waitFor(() => noteOf(browser.doc, first) !== undefined, { label: "first note" });
+      browser.doc.getMap<Y.Map<unknown>>("notes").get(first)!.set("z", 3);
+      await new Promise((r) => setTimeout(r, 100));
+      const next = idIn((await harness.call("create_note", { board: BOARD, content: "새" })).text);
+      await waitFor(() => noteOf(browser.doc, next) !== undefined, { label: "next note" });
+      expect(browser.doc.getMap<Y.Map<unknown>>("notes").get(next)!.get("z")).toBe(3);
+    } finally {
+      browser.close();
+    }
+  });
+
   test("a text memo takes a memo color name and refuses a hex value; bad input writes nothing", async () => {
     harness = await start();
     expect((await harness.call("create_note", { board: BOARD, content: "x", color: "#ff0000" })).isError).toBe(true);

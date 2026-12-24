@@ -76,6 +76,14 @@ describe("스티커 카드", () => {
     expect(card(id)!.kind).toBe("sticker");
   });
 
+  it("사진의 큰 각도도 새로고침 뒤에 남는다", async () => {
+    const p = await bootBoard();
+    const id = ws().addPhotoAt(0, 0, { ref: "r", mediaType: "image/png", naturalW: 300, naturalH: 200 });
+    ws().setCardRotation(id, 137.5);
+    await reload(p);
+    expect(card(id)).toMatchObject({ kind: "photo", rotation: 137.5 });
+  });
+
   it("모서리 리사이즈는 비율을 지키고 32~480에 묶인다", async () => {
     await bootBoard();
     const id = ws().addStickerAt(0, 0, "😀");
