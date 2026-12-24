@@ -189,21 +189,38 @@ async function receiveFolders(
     const key = `folder:${folder.id}`;
     if (ledger.has(key)) continue;
     const existing = await db.folders.get(folder.id);
-    // 서버가 먼저 연 공유 폴더는 내 폴더 안의 자리를 모른다. 그 자리와 원본 표시만 옛 것으로 채운다.
+    // 서버가 먼저 연 공유 폴더는 내 폴더 안의 자리와 아직 못 올린 이름을 모른다. 옛 것으로 채운다.
     await db.folders.put(
       existing
-        ? { ...existing, remote: folder.remote, parentFolderId: existing.parentFolderId ?? folder.parentFolderId }
+        ? {
+            ...existing,
+            ...mergedName(existing, folder),
+            remote: folder.remote,
+            parentFolderId: existing.parentFolderId ?? folder.parentFolderId,
+          }
         : folder,
     );
     remember(key);
   }
 }
 
+/**
+ * 새 주소에서 바꾼 이름은 그대로 두고, 아니면 옛 이름을 쓴다. serverName 은 옛 것만 믿는다 — 옛 행에 없으면
+ * 비워 두어야 다음 동기화가 옛 주소에서 못 올린 이름을 서버 이름으로 덮지 않고 올린다.
+ */
+function mergedName(
+  existing: { name: string; serverName?: string },
+  old: { name: string; serverName?: string },
+): { name: string; serverName?: string } {
+  const touched = existing.name !== "" && existing.name !== existing.serverName;
+  if (touched || old.name === "") return { name: existing.name, serverName: existing.serverName };
+  return { name: old.name, serverName: old.serverName };
+}
+
 function mergeBoardRow(existing: Board, old: Board): Board {
-  const untouchedName = existing.name === "" || existing.name === existing.serverName;
   return {
     ...existing,
-    ...(untouchedName ? { name: old.name || existing.name, serverName: old.serverName ?? existing.serverName } : {}),
+    ...mergedName(existing, old),
     remote: old.remote,
     folderId: existing.folderId ?? old.folderId,
     wallMaterial: existing.wallMaterial ?? old.wallMaterial,

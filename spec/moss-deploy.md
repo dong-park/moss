@@ -18,7 +18,7 @@ moss main을 운영 서버 한 대에 올려 `https://moss.dongpark.dev`로 공�
 - `chat.dongpark.dev`는 건드리지 않는다. DNS가 Tailscale IP를 직접 가리키고 nginx가 받는다. 지금 200이다.
 - `docs-edit.dongpark.dev`는 Cloudflare Access가 앞에서 302를 준다. 뒤가 죽은 터널인지는 추론이다.
 - 경로는 nginx 없이 cloudflared ingress의 path 규칙으로 가른다. 그러면 `TRUSTED_PROXY_HOPS`는 1이다. 실제 X-Forwarded-For 모양은 배포 전에 확인한다.
-- 경로 표는 코드에서 뽑았다. Ktor 8080은 `/auth/ /boards/ /invites/ /me /oauth/ /.well-known/oauth-* /health`를 받는다. sync 1234는 `/mcp`와 웹소켓 `/sync`를 받는다. 나머지는 web 3001이다. `/internal/`은 공개하지 않는다.
+- 경로 표는 코드에서 뽑았다. Ktor 8080은 `/auth/ /boards/ /folders/ /invites/ /me /oauth/ /.well-known/oauth-* /health`를 받는다. sync 1234는 `/mcp`와 웹소켓 `/sync`를 받는다. 나머지는 web 3001이다. `/internal/`은 공개하지 않는다.
 - AI 키는 이슈 범위에 없어 넣지 않는다. 비어 있으면 AI가 가짜 결과를 낸다. 운영자가 정한다.
 
 ## 진행
