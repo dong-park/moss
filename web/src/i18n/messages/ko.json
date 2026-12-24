@@ -367,6 +367,11 @@
         "xl": "제목 아주 크게"
       }
     },
+    "cardMenu": {
+      "front": "맨 앞으로",
+      "back": "맨 뒤로",
+      "delete": "삭제"
+    },
     "memoColor": {
       "menu": "색",
       "default": "기본",

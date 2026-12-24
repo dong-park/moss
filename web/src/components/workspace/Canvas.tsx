@@ -8,6 +8,7 @@ import {
   PHOTO_DEFAULT_WIDTH,
   runAsUserAction,
   zoomTier,
+  paintOrder,
 } from "@/state/workspace";
 import { useToasts } from "@/state/notifications";
 import { useT } from "@/i18n/Provider";
@@ -206,6 +207,11 @@ export function Canvas() {
     canvasSize: { width: canvasRect.width, height: canvasRect.height },
     editingId,
   });
+  // 앞뒤 순서는 전체 카드에서 정하고, 화면 안의 것만 그린다.
+  const paintedCards = useMemo(() => {
+    const visible = new Set(visibleCards.map((c) => c.id));
+    return paintOrder(cards).filter((c) => visible.has(c.id));
+  }, [cards, visibleCards]);
 
   /* ─ FEAT-collab-auth n7: 로컬 선택·드래그를 Awareness로 발행 (D4) ─
    * 좌표는 문서에 쓰지 않는다 — 원격 화면이 이 값으로 테두리·잔상을 그린다. */
@@ -1034,7 +1040,7 @@ export function Canvas() {
           hostRef={canvasRef}
           suspended={spaceDown}
         />
-        {visibleCards.map((card) => (
+        {paintedCards.map((card) => (
           <DraggableCard key={card.id} card={card} />
         ))}
         {/* FEAT-connectors: 연결선(카드 아래) + hover/드래그 연결점(카드 위 오버레이). */}
