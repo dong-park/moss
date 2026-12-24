@@ -113,7 +113,6 @@ export function findFreeSpot(boxes: readonly Box[], width: number, height: numbe
 
 const isYMap = (value: unknown): value is Y.Map<unknown> => value instanceof Y.Map;
 
-/** Boxes of the notes already on the board. Frames are backgrounds, so they do not block a spot. */
 /** 새 메모의 z — web 처럼 메모판이 아닌 카드의 최대값이면 맨 위에 그려진다. 0 이하면 쓰지 않는다. */
 function topLayer(doc: Y.Doc): number | undefined {
   let max = 0;
@@ -125,6 +124,7 @@ function topLayer(doc: Y.Doc): number | undefined {
   return max > 0 ? max : undefined;
 }
 
+/** Boxes of the notes already on the board. Frames are backgrounds, so they do not block a spot. */
 function noteBoxes(doc: Y.Doc): Box[] {
   const boxes: Box[] = [];
   for (const value of doc.getMap<unknown>(NOTES_MAP).values()) {
