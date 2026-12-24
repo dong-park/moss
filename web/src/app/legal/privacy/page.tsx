@@ -1,11 +1,11 @@
 // 개인정보 처리방침 초안. 운영자가 읽고 승인한 뒤 공개한다.
-// 수집·처리 항목은 2026-11-08 기준 코드 근거로 작성했다. 코드가 바뀌면 이 문서도 함께 고친다.
+// 수집·처리 항목은 2026-12-25 기준 코드 근거로 작성했다. 코드가 바뀌면 이 문서도 함께 고친다.
 
 export default function PrivacyPage() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-12 text-[15px] leading-7">
       <h1 className="text-2xl font-medium">개인정보 처리방침</h1>
-      <p className="mt-2 text-sm text-neutral-500">시행일: 2026-12-24</p>
+      <p className="mt-2 text-sm text-neutral-500">시행일: 2026-12-25</p>
 
       <p className="mt-6">
         박동환은 두다 메모 서비스를 운영하면서 사용자의 개인정보를 아래와 같이
@@ -36,6 +36,11 @@ export default function PrivacyPage() {
           서비스 로그: 운영자가 서버 동작과 오류를 확인하기 위한 요청 로그. 메모 본문과
           비밀번호는 로그에 남기지 않습니다.
         </li>
+        <li>
+          방문 통계: 구글 애널리틱스가 쿠키로 만든 방문자 식별자, 방문한 화면 종류와 시각,
+          들어온 사이트, 브라우저·기기 종류, 대략적인 지역. 메모 내용, 보드 이름과 주소,
+          초대 링크는 보내지 않습니다.
+        </li>
       </ul>
       <p className="mt-4">
         비밀번호는 평문으로 저장하지 않습니다. bcrypt 해시로 바꿔 저장하므로 운영자도
@@ -49,6 +54,7 @@ export default function PrivacyPage() {
         <li>로그인 사용자의 AI 요약·연결 기능 제공</li>
         <li>부정 가입과 무차별 로그인 시도 차단</li>
         <li>서비스 장애 대응과 백업</li>
+        <li>방문 수와 유입 경로 파악</li>
       </ul>
 
       <h2 className="mt-8 text-lg font-medium">3. 보유 기간과 파기</h2>
@@ -60,6 +66,10 @@ export default function PrivacyPage() {
         백업은 데이터베이스 전체와 첨부 파일을 날짜별 파일로 만듭니다. 백업은 30일 동안
         보관합니다. 30일이 지난 백업 파일은 자동으로 지웁니다. 탈퇴한 사용자의 데이터는
         백업에 최대 30일 남았다가, 그 백업이 지워질 때 함께 사라집니다.
+      </p>
+      <p className="mt-4">
+        구글 애널리틱스에 쌓인 방문자별 기록은 2개월 뒤 지워집니다. 개인을 알아볼 수 없는
+        합계 통계는 계속 남습니다.
       </p>
 
       <h2 className="mt-8 text-lg font-medium">4. 제3자 제공</h2>
@@ -104,10 +114,27 @@ export default function PrivacyPage() {
         운영자는 전송한 메모 본문과 AI 응답을 서버에 따로 저장하지 않습니다. 두 회사의
         데이터 처리는 각 회사의 개인정보 정책을 따릅니다.
       </p>
+      <p className="mt-4">
+        방문 통계는 미국 회사 Google LLC의 구글 애널리틱스로 처리합니다. 웹 서비스를 열 때
+        1번의 방문 통계 항목이 인터넷을 통해 Google LLC로 전송됩니다. 보유 기간은 3번과
+        같습니다. Google LLC의 데이터 처리는{" "}
+        <a className="underline" href="https://policies.google.com/privacy">
+          구글 개인정보처리방침
+        </a>
+        을 따릅니다. 데스크톱 앱에서는 방문 통계를 보내지 않습니다.
+      </p>
 
       <h2 className="mt-8 text-lg font-medium">6. 쿠키와 브라우저 저장소</h2>
       <p className="mt-4">
-        서비스는 광고·추적 쿠키를 쓰지 않습니다. 로그인 상태를 유지하려고 인증 토큰을
+        서비스는 광고 쿠키를 쓰지 않습니다. 방문 통계를 내려고 구글 애널리틱스 쿠키를
+        씁니다. 이 쿠키는 최대 2년 동안 남습니다. 브라우저 설정에서 쿠키를 막거나{" "}
+        <a className="underline" href="https://tools.google.com/dlpage/gaoptout">
+          구글의 차단 도구
+        </a>
+        를 설치하면 거부할 수 있습니다. 거부해도 서비스는 그대로 쓸 수 있습니다.
+      </p>
+      <p className="mt-4">
+        로그인 상태를 유지하려고 인증 토큰을
         사용자 브라우저의 저장소에 보관합니다. 로그아웃하면 서버가 해당 토큰을 폐기합니다.
       </p>
 
