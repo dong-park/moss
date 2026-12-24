@@ -225,6 +225,21 @@ describe("자료 옮기기", () => {
     expect((await env.db.boards.get("b1"))?.remote).toBeUndefined();
   });
 
+  it("서버에 못 올린 폴더 이름도 옮기고, 새 주소에서 바꾼 이름은 둔다", async () => {
+    const { request } = await connect(oldWorld);
+    const env = await enter(newer);
+    const server = { name: "이름 없는 보드", serverName: "이름 없는 보드", createdAt: 5, updatedAt: 5 };
+    await env.db.folders.bulkPut([
+      { id: "f1", parentFolderId: null, ...server },
+      { id: "f2", parentFolderId: "f1", ...server, name: "새로 지음" },
+    ]);
+    await env.receive.receiveMove(request);
+    const f1 = await env.db.folders.get("f1");
+    // serverName 이 비어 있어야 다음 동기화가 이 이름을 서버로 올린다.
+    expect([f1?.name, f1?.serverName]).toEqual(["바깥", undefined]);
+    expect((await env.db.folders.get("f2"))?.name).toBe("새로 지음");
+  });
+
   it("중간에 끊기면 넘기지 않고, 다시 누르면 이어서 끝낸다", async () => {
     const { request } = await connect(oldWorld);
     const env = await enter(newer);
