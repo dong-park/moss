@@ -10,6 +10,7 @@ import { useExportStore } from "@/state/exportStore";
 import type { Board } from "@/state/db/schema";
 import { BoardPicker } from "./BoardPicker";
 import { CanvasGlyph } from "@/components/finder/glyphs";
+import { CloseIcon } from "@/components/icons";
 import { glassBar } from "@/design/canvasControls";
 import { isCommitEnter, useImeSafeBlur } from "./ime";
 
@@ -195,14 +196,14 @@ export function CanvasTabs({
                         close(board.id);
                       }}
                       className={[
-                        "flex h-5 shrink-0 cursor-pointer items-center justify-center rounded text-xs text-text-soft transition-colors hover:bg-panel hover:text-text",
+                        "flex h-5 shrink-0 cursor-pointer items-center justify-center rounded text-text-soft transition-colors hover:bg-panel hover:text-text",
                         // 고르지 않은 탭의 ✕는 자리를 차지하지 않다가 올리거나 포커스하면 펼친다.
                         active
                           ? "mr-1 w-5"
                           : "mr-0 w-0 overflow-hidden group-hover:mr-1 group-hover:w-5 focus-visible:mr-1 focus-visible:w-5",
                       ].join(" ")}
                     >
-                      ✕
+                      <CloseIcon size={12} aria-hidden="true" />
                     </button>
                   ) : null}
                 </div>

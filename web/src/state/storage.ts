@@ -132,7 +132,7 @@ interface StorageState {
   restoreNote: (
     id: string,
     fallback: { boardId: string | null; x: number; y: number },
-    opts?: { origin?: WriteOrigin; currentBoardId?: string | null },
+    opts?: { origin?: WriteOrigin; currentBoardId?: string | null; toFallback?: boolean },
   ) => Promise<Note>;
   /**
    * FEAT-trash: 영구 삭제. ids 생략 시 전체(비우기). 행을 지운 뒤 첨부 blob을 지운다.
@@ -581,11 +581,11 @@ export const useStorage = create<StorageState>((set, get) => ({
         const entry = await db.trash.get(id);
         if (!entry) throw new Error(`휴지통에 없는 메모입니다: ${id}`);
         const note = entry.note;
-        // 원래 보드가 살아 있으면 원래 자리, 없으면 fallback 자리로.
+        // 원래 보드가 살아 있으면 원래 자리, 없거나 자리를 골랐으면(toFallback) fallback 자리로.
         let boardId = note.boardId;
         let x = note.x;
         let y = note.y;
-        if (boardId !== null && !(await db.boards.get(boardId))) {
+        if (opts?.toFallback || (boardId !== null && !(await db.boards.get(boardId)))) {
           boardId = fallback.boardId;
           x = fallback.x;
           y = fallback.y;

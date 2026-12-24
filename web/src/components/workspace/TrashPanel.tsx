@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { CloseIcon } from "@/components/icons";
+import { clientToWorld } from "./desktopMode";
 import { useWorkspace } from "@/state/workspace";
 import { useStorage } from "@/state/storage";
 import { isSystemBoardNote } from "@/state/boardIds";
@@ -15,6 +18,8 @@ const PANEL_MAX_HEIGHT_RATIO = 0.6;
 /** 독(bottomMargin 20 + height 56) 위 여백 12px. */
 const DOCK_CLEARANCE_PX = 88;
 const SNIPPET_LEN = 40;
+/** 이보다 많이 움직여야 끌기다. */
+const DRAG_THRESHOLD_PX = 3;
 /** 행마다 Intl 포맷터를 새로 만들지 않게 하나만 둔다. */
 const DATE_FMT = new Intl.DateTimeFormat(undefined, {
   dateStyle: "short",
@@ -95,6 +100,10 @@ export function TrashPanel() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const [preview, setPreview] = useState<{ name: string; x: number; y: number } | null>(null);
+  /** 진행 중인 끌기를 걷어내는 함수. */
+  const stopDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDragRef.current?.(), [open]);
   // 본문 파싱은 목록이 바뀔 때만 — 렌더마다 1,000행을 다시 파싱하지 않게.
   // ponytail: 가상화 없음. 휴지통이 수천 건으로 늘면 useVirtualizedCards 패턴으로.
   const labels = useMemo(
@@ -167,6 +176,50 @@ export function TrashPanel() {
   const handleRestore = (id: string) => perform(
     () => restoreFromTrash(id), t("reviewGuidance.trash.restoreFailed", { name: label(id) }),
   );
+  /** 창 밖 캔버스에 놓으면 그 자리에 되살린다. 그 밖의 곳·Esc는 아무 일도 없다. */
+  const startDrag = (id: string, e: React.MouseEvent) => {
+    if (e.button !== 0 || busyRef.current || (e.target as Element).closest("button")) return;
+    e.preventDefault();
+    stopDragRef.current?.();
+    const from = { x: e.clientX, y: e.clientY };
+    let dragging = false;
+    const stop = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", stop);
+      stopDragRef.current = null;
+      setPreview(null);
+    };
+    const onMove = (ev: MouseEvent) => {
+      // 창 밖에서 버튼을 뗀 경우.
+      if (ev.buttons === 0) return stop();
+      dragging ||= Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > DRAG_THRESHOLD_PX;
+      if (dragging) setPreview({ name: label(id), x: ev.clientX, y: ev.clientY });
+    };
+    const onUp = (ev: MouseEvent) => {
+      if (ev.button !== 0) return;
+      stop();
+      const target = ev.target;
+      if (!dragging || !(target instanceof Element) || panelRef.current?.contains(target)) return;
+      const root = target.closest("[data-canvas-root]");
+      if (!root || (target !== root && !target.closest("[data-canvas-world]"))) return;
+      const at = clientToWorld(ev.clientX, ev.clientY, root.getBoundingClientRect(), useWorkspace.getState().viewport);
+      void perform(() => restoreFromTrash(id, at), t("reviewGuidance.trash.restoreFailed", { name: label(id) }));
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      // 창의 Esc 닫기까지 가지 않게.
+      ev.stopImmediatePropagation();
+      stop();
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", stop);
+    stopDragRef.current = stop;
+  };
   const handlePurge = async (id: string) => {
     if (busyRef.current || !window.confirm(t("reviewGuidance.trash.confirmPurge", { name: label(id) }))) return;
     await perform(() => useStorage.getState().purgeTrash([id]), t("reviewGuidance.trash.purgeFailed"));
@@ -209,7 +262,7 @@ export function TrashPanel() {
         >
           {t("workspace.trash.emptyAll")}
         </button>
-        <button type="button" aria-label={t("reviewGuidance.trash.close")} onClick={() => setTrashOpen(false)} className="rounded px-2 py-1 text-xs text-text-soft">{t("reviewGuidance.trash.close")}</button>
+        <button type="button" aria-label={t("reviewGuidance.trash.close")} title={t("reviewGuidance.trash.close")} onClick={() => setTrashOpen(false)} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-text-soft hover:bg-panel hover:text-text"><CloseIcon size={14} aria-hidden="true" /></button>
       </div>
 
       <p className="px-2 pb-2 text-xs text-text-soft">{t("reviewGuidance.trash.restoreHint")}</p>
@@ -226,7 +279,9 @@ export function TrashPanel() {
           entries.map((entry) => (
             <div
               key={entry.id}
-              className="flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-panel"
+              data-trash-row
+              onMouseDown={(e) => startDrag(entry.id, e)}
+              className="flex cursor-grab select-none items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-panel"
             >
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm text-text">
@@ -264,6 +319,17 @@ export function TrashPanel() {
           ))
         )}
       </div>
+      {/* 창에 translate 가 걸려 있어 fixed 좌표가 어긋난다 — body 에 그린다. */}
+      {preview && createPortal(
+        <div
+          data-testid="trash-drag-preview"
+          className="pointer-events-none fixed z-[var(--z-panel)] max-w-48 truncate rounded-md border border-border bg-bg px-2 py-1 text-sm text-text shadow-card-lift"
+          style={{ left: preview.x + 12, top: preview.y + 12 }}
+        >
+          {preview.name}
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
