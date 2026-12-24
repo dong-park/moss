@@ -126,6 +126,18 @@ export async function getBlob(ref: string): Promise<Blob | null> {
   }
 }
 
+/** 보관 중인 첨부의 이름과 크기. */
+export async function listBlobs(): Promise<{ name: string; size: number }[]> {
+  const dir = (await getDir()) as FileSystemDirectoryHandle & {
+    values(): AsyncIterable<FileSystemFileHandle>;
+  };
+  const out: { name: string; size: number }[] = [];
+  for await (const handle of dir.values()) {
+    if (handle.kind === "file") out.push({ name: handle.name, size: (await handle.getFile()).size });
+  }
+  return out;
+}
+
 export async function deleteBlob(ref: string): Promise<void> {
   const filename = parseRef(ref);
   const dir = await getDir();

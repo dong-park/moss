@@ -52,6 +52,11 @@ export function installFakeOPFS(): { removed: string[] } {
           },
         } as unknown as FileSystemFileHandle;
       },
+      values: async function* () {
+        for (const [filename, file] of files) {
+          yield { kind: "file", name: filename, getFile: async () => new Blob([file.content as BlobPart]) };
+        }
+      },
       removeEntry: async (filename: string) => {
         removed.push(`opfs:${filename}`);
         files.delete(filename);

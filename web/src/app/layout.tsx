@@ -11,6 +11,8 @@ import { OfflineStrip } from "@/components/notifications/OfflineStrip";
 import { StorageBootstrap } from "@/components/notifications/StorageBootstrap";
 import { ServiceWorkerRegister } from "@/components/notifications/ServiceWorkerRegister";
 import { DESKTOP_BOOTSTRAP_SCRIPT } from "@/components/workspace/desktopMode";
+import { MoveNotice } from "@/components/move/MoveNotice";
+import { MOVED_REDIRECT_SCRIPT } from "@/state/move/moved";
 import { SITE_URL } from "./site";
 import "./globals.css";
 
@@ -49,6 +51,7 @@ export default function RootLayout({
       className={`${GeistMono.variable} ${memoHand.variable} h-full antialiased`}
     >
       <head>
+        <script dangerouslySetInnerHTML={{ __html: MOVED_REDIRECT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: DESKTOP_BOOTSTRAP_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
@@ -58,6 +61,7 @@ export default function RootLayout({
             <ServiceWorkerRegister />
             <OfflineStrip />
             {children}
+            <MoveNotice />
             <ToastContainer />
           </Providers>
         </I18nProvider>

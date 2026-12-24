@@ -1,22 +1,24 @@
 // 이용약관 초안. 운영자가 읽고 승인한 뒤 공개한다.
 // 약관을 고칠 때 서버의 MOSS_TERMS_VERSION과 웹의 NEXT_PUBLIC_MOSS_TERMS_VERSION 버전 문자열도 함께 올린다.
 
+import { SITE_URL } from "@/app/site";
+
 export default function TermsPage() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-12 text-[15px] leading-7">
       <h1 className="text-2xl font-medium">이용약관</h1>
-      <p className="mt-2 text-sm text-neutral-500">시행일: 2026-11-08</p>
+      <p className="mt-2 text-sm text-neutral-500">시행일: 2026-12-24</p>
 
       <p className="mt-6">
-        이 약관은 moss 서비스를 쓰는 조건을 정합니다. moss는 박동환이 혼자
+        이 약관은 두다 메모 서비스를 쓰는 조건을 정합니다. 두다 메모는 박동환이 혼자
         운영하는 무료 개인 서비스입니다. 가입할 때 이 약관에 동의해야 서비스를 쓸 수
         있습니다.
       </p>
 
       <h2 className="mt-8 text-lg font-medium">제1조 서비스 내용</h2>
       <p className="mt-4">
-        moss는 메모, 보드, 사진 카드를 만들어 쓰는 웹 서비스입니다. 서비스 주소는{" "}
-        <code>https://moss.dongpark.dev</code>입니다. 로그인한 사용자는 AI 요약과 연결
+        두다 메모는 메모, 보드, 사진 카드를 만들어 쓰는 웹 서비스입니다. 서비스 주소는{" "}
+        <code>{SITE_URL}</code>입니다. 로그인한 사용자는 AI 요약과 연결
         기능을 쓸 수 있고, 외부 AI 클라이언트를 MCP로 연결할 수 있습니다.
       </p>
 
@@ -52,7 +54,7 @@ export default function TermsPage() {
 
       <h2 className="mt-8 text-lg font-medium">제5조 서비스 변경과 중단</h2>
       <p className="mt-4">
-        moss는 서버 한 대로 운영하는 개인 서비스입니다. 운영자는 서비스 내용을 바꾸거나
+        두다 메모는 서버 한 대로 운영하는 개인 서비스입니다. 운영자는 서비스 내용을 바꾸거나
         중단할 수 있습니다. 서비스를 완전히 종료할 때는 데이터를 내려받을 수 있도록 미리
         안내하려고 노력합니다. 다만 개인 운영 특성상 장애나 점검으로 서비스가 멈출 수
         있습니다.
@@ -60,7 +62,7 @@ export default function TermsPage() {
 
       <h2 className="mt-8 text-lg font-medium">제6조 책임 제한</h2>
       <p className="mt-4">
-        moss는 무료로 &ldquo;있는 그대로&rdquo; 제공합니다. 운영자는 데이터 손실, 서비스
+        두다 메모는 무료로 &ldquo;있는 그대로&rdquo; 제공합니다. 운영자는 데이터 손실, 서비스
         중단, 사용 중 생긴 손해에 법이 허용하는 한도에서 책임을 지지 않습니다. 중요한
         데이터는 사용자가 따로 보관하기를 권합니다.
       </p>
