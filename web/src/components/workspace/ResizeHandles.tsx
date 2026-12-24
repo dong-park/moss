@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useWorkspace, type Card } from "@/state/workspace";
 import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
-import { applyCardResize, finishCardResize, isAutoHeightCard, isFreeSizeCard, resizeFromHandle, type ResizeDirection } from "./cardSizing";
+import { applyCardResize, finishCardResize, isAutoHeightCard, isCornerResizeCard, isFreeSizeCard, resizeFromHandle, type ResizeDirection } from "./cardSizing";
 import { ownResizePointer } from "./resizeSession";
 import { EDGE_OUTSET, resizeHitStyle } from "./handleGeometry";
 
@@ -53,8 +53,8 @@ export function ResizeHandles({ card, measuredHeight, mobile = false }: {
   const visibleHandles = mobile
     ? HANDLES.filter((h) => h.dir === (widthOnly ? "e" : "se"))
     : widthOnly ? HANDLES.filter((h) => h.dir === "e" || h.dir === "w")
-      // spec 210: 스티커는 비율을 지키는 모서리 넷만.
-      : card.kind === "sticker" ? HANDLES.filter((h) => h.dir.length === 2) : HANDLES;
+      // spec 210: 스티커(와 크게 돌린 사진)는 비율을 지키는 모서리 넷만.
+      : isCornerResizeCard(card) ? HANDLES.filter((h) => h.dir.length === 2) : HANDLES;
   const finishRef = useRef<(() => void) | null>(null);
   const suppressMouseUntil = useRef(0);
   useEffect(() => () => { finishRef.current?.(); }, []);

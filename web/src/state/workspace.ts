@@ -4534,8 +4534,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({
       cards: s.cards.map((c) => {
         if (c.id !== id || c.kind === "frame") return c;
-        // spec 210: 스티커는 아무 각도나 된다. 다른 카드는 ±10°.
-        const next = c.kind === "sticker"
+        // spec 210: 스티커와 사진은 아무 각도나 된다. 다른 카드는 ±10°.
+        const next = c.kind === "sticker" || c.kind === "photo"
           ? normalizeStickerAngle(deg)
           : clamp(Math.round(deg * 100) / 100, -10, 10);
         if ((c.rotation ?? 0) === next) return c;
