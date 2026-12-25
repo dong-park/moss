@@ -8,10 +8,11 @@ vi.mock("next/navigation", () => ({ usePathname: () => nav.path }));
 
 const scripts = () => document.querySelectorAll('script[src*="googletagmanager"]');
 const sent = () => JSON.stringify((window.dataLayer ?? []).map((a) => Array.from(a as ArrayLike<unknown>)));
+// GA는 config에서 첫 화면을 스스로 센다. 그 뒤 화면은 page_view 이벤트로 센다.
 const pageViews = () =>
   (window.dataLayer ?? [])
     .map((a) => Array.from(a as ArrayLike<unknown>))
-    .filter((a) => a[0] === "event" && a[1] === "page_view");
+    .filter((a) => a[0] === "config" || (a[0] === "event" && a[1] === "page_view"));
 
 function open(path: string) {
   nav.path = path.split(/[?#]/)[0];

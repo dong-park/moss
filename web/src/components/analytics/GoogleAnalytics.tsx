@@ -71,8 +71,8 @@ export function GoogleAnalytics({
         ad_personalization: "denied",
       });
       gtag("js", new Date());
+      // 첫 화면은 GA가 스스로 센다. 이 속성은 send_page_view: false 를 무시해서, 직접 보내면 두 번 센다.
       gtag("config", measurementId, {
-        send_page_view: false,
         allow_google_signals: false,
         allow_ad_personalization_signals: false,
       });
@@ -80,8 +80,9 @@ export function GoogleAnalytics({
       script.async = true;
       script.src = `https://www.googletagmanager.com/gtag/js?id=${measurementId}`;
       document.head.appendChild(script);
+    } else {
+      gtag("event", "page_view");
     }
-    gtag("event", "page_view");
   }, [page, measurementId, siteUrl]);
 
   return null;
