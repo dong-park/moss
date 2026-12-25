@@ -31,6 +31,9 @@ services:
       MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
       MOSS_TERMS_VERSION: ${MOSS_TERMS_VERSION:?required}
       MOSS_ACCOUNT_CAP: ${MOSS_ACCOUNT_CAP:-100}
+      # 어드민 전용 비밀값과 보호할 계정 id. 비우면 어드민 API가 닫히고, 정지·탈퇴가 잠긴다.
+      MOSS_ADMIN_SECRET: ${MOSS_ADMIN_SECRET:-}
+      MOSS_PROTECTED_ACCOUNTS: ${MOSS_PROTECTED_ACCOUNTS:-}
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
     ports: ["127.0.0.1:8080:8080"]
     volumes: ["filedata:/data/files"]

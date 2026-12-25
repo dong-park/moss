@@ -67,6 +67,30 @@ class SyncCloseClient(
         }
     }
 
+    /**
+     * 어드민용. 실패를 삼키지 않는다. 설정이 없거나 응답이 2xx가 아니면 예외다. 끊은 연결 수를 돌려준다.
+     * [suspended]면 기기 사본을 지우는 4403 대신 정지 코드로 끊는다.
+     */
+    suspend fun closeStrict(boardId: String, userId: UUID? = null, suspended: Boolean = false): Int {
+        val query = userId?.let { "?userId=$it" + if (suspended) "&reason=suspended" else "" } ?: ""
+        val response = send("/internal/close/$boardId$query") { POST(HttpRequest.BodyPublishers.noBody()) }
+        check(response.statusCode() in 200..299) { "sync close returned ${response.statusCode()}" }
+        return response.headers().firstValue("x-closed-connections").orElse("0").toIntOrNull() ?: 0
+    }
+
+    /** sync 내부 GET. 상태 코드와 본문을 그대로 돌려준다. 닿지 못하면 예외다. */
+    suspend fun fetch(path: String): Pair<Int, String> = send(path) { GET() }.let { it.statusCode() to it.body() }
+
+    private suspend fun send(path: String, method: HttpRequest.Builder.() -> HttpRequest.Builder): HttpResponse<String> {
+        val base = checkNotNull(baseUrl?.takeIf { it.isNotBlank() }) { "SYNC_INTERNAL_URL is not set" }
+        val request = HttpRequest.newBuilder(URI.create(base.trimEnd('/') + path))
+            .timeout(Duration.ofSeconds(5))
+            .header(INTERNAL_SECRET_HEADER, internalSecret.orEmpty())
+            .method()
+            .build()
+        return withContext(Dispatchers.IO) { client.send(request, HttpResponse.BodyHandlers.ofString()) }
+    }
+
     companion object {
         /** Must match `INTERNAL_SECRET_HEADER` in the n5 sync server. */
         const val INTERNAL_SECRET_HEADER = "X-Moss-Internal"

@@ -46,9 +46,14 @@ data class AppConfig(
     val accountCap: Long = DEFAULT_ACCOUNT_CAP,
     // 운영자가 승인한 약관 버전. null이면 신규가입만 닫는다. 기존 로그인과 갱신은 계속된다.
     val termsVersion: String? = null,
+    // 어드민 서버만 아는 비밀값. null이면 /internal/admin 전체가 401이다.
+    val adminSecret: String? = null,
+    // 정지와 탈퇴를 막을 계정(배포 점검용). 비어 있으면 정지와 탈퇴 기능 전체를 잠근다.
+    val protectedAccounts: Set<UUID> = emptySet(),
 ) {
     companion object {
         const val MIN_JWT_SECRET_BYTES = 32
+        const val MIN_ADMIN_SECRET_BYTES = 32
         const val DEFAULT_ALLOWED_ORIGIN = "http://localhost:3000"
         const val DEFAULT_PUBLIC_BASE_URL = "http://localhost:8080"
         const val DEFAULT_ACCOUNT_CAP: Long = 100
@@ -69,6 +74,13 @@ data class AppConfig(
             val syncInternalSecret = env["SYNC_INTERNAL_SECRET"]
             require(syncInternalUrl.isNullOrBlank() || !syncInternalSecret.isNullOrBlank()) {
                 "SYNC_INTERNAL_SECRET is required when SYNC_INTERNAL_URL is set"
+            }
+            val adminSecret = env["MOSS_ADMIN_SECRET"]?.trim()?.takeIf { it.isNotEmpty() }
+            require(adminSecret == null || adminSecret.toByteArray(Charsets.UTF_8).size >= MIN_ADMIN_SECRET_BYTES) {
+                "MOSS_ADMIN_SECRET must be at least $MIN_ADMIN_SECRET_BYTES bytes"
+            }
+            require(adminSecret == null || adminSecret != syncInternalSecret) {
+                "MOSS_ADMIN_SECRET must differ from SYNC_INTERNAL_SECRET"
             }
             val publicBaseUrl = (env["PUBLIC_BASE_URL"]?.takeIf { it.isNotBlank() } ?: DEFAULT_PUBLIC_BASE_URL)
                 .trimEnd('/')
@@ -103,6 +115,12 @@ data class AppConfig(
                 } ?: 0,
                 accountCap = parseAccountCap(env["MOSS_ACCOUNT_CAP"]),
                 termsVersion = env["MOSS_TERMS_VERSION"]?.trim()?.takeIf { it.isNotEmpty() },
+                adminSecret = adminSecret,
+                protectedAccounts = env["MOSS_PROTECTED_ACCOUNTS"]?.split(',')?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.map { raw ->
+                        requireNotNull(runCatching { UUID.fromString(raw) }.getOrNull()) { "MOSS_PROTECTED_ACCOUNTS must be account ids" }
+                    }?.toSet().orEmpty(),
             )
         }
 
