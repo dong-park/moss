@@ -6,6 +6,7 @@ import {
   BOARD_FULL_CODE,
   BOARD_TOO_LARGE_CODE,
   REVOKED_CODE,
+  SUSPENDED_CODE,
   createSyncServer,
   documentLimits,
   type SyncServer,
@@ -299,6 +300,16 @@ describe("sync server", () => {
     });
     await waitFor(() => codeB === REVOKED_CODE, { label: `kicked client sees ${REVOKED_CODE}` });
     expect(codeA).toBeUndefined();
+  });
+
+  test("suspending a member closes with 4401, not the 4403 that deletes local copies", async () => {
+    let code: number | undefined;
+    const a = await connected(USER_A, BOARD, (c) => (code = c));
+    await waitFor(() => a.provider.isSynced, { label: "client synced" });
+    members.delete(`${BOARD}:${USER_A}`);
+    expect(await sync.kickMember(BOARD, USER_A, true)).toBe(1);
+    await waitFor(() => code !== undefined, { label: "client closed" });
+    expect(code).toBe(SUSPENDED_CODE);
   });
 
   test("an over-limit write closes that board's connections with 4413", async () => {

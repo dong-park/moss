@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { isBoardId, isUuid } from "./auth.ts";
+import { listRecentErrors } from "./recentErrors.ts";
 
 export const INTERNAL_SECRET_HEADER = "x-moss-internal";
 
@@ -27,7 +28,7 @@ export interface InternalServerDeps {
   /** Shared secret n4 must present in `X-Moss-Internal`. */
   secret: string;
   revokeBoard: (boardId: string) => Promise<number>;
-  kickMember: (boardId: string, userId: string) => Promise<number>;
+  kickMember: (boardId: string, userId: string, suspended?: boolean) => Promise<number>;
 }
 
 export interface InternalServer {
@@ -41,6 +42,8 @@ const CLOSE_PATH = /^\/internal\/close\/([^/]+)$/;
  * Internal control endpoint Ktor calls on revoke/kick:
  *   POST /internal/close/{boardId}            -> revoke the share (delete snapshot + drop all)
  *   POST /internal/close/{boardId}?userId={u} -> drop one member's connections
+ *     (&reason=suspended closes with 4401 so the client keeps its local copy)
+ *   GET /errors                               -> recent warnings and errors for the operator admin
  *
  * Bound to loopback by default and gated by the shared `X-Moss-Internal`
  * secret, so holding the port on a shared network is not enough to kick
@@ -60,7 +63,8 @@ export async function startInternalServer(deps: InternalServerDeps): Promise<Int
   ): Promise<void> {
     const url = new URL(request.url ?? "/", "http://internal");
     const deploymentProbe = request.method === "GET" && url.pathname === "/deployment";
-    if (request.method !== "POST" && !deploymentProbe) {
+    const errorsProbe = request.method === "GET" && url.pathname === "/errors";
+    if (request.method !== "POST" && !deploymentProbe && !errorsProbe) {
       response.writeHead(404);
       response.end();
       return;
@@ -74,6 +78,11 @@ export async function startInternalServer(deps: InternalServerDeps): Promise<Int
     ) {
       response.writeHead(401);
       response.end();
+      return;
+    }
+    if (errorsProbe) {
+      response.writeHead(200, { "Cache-Control": "no-store", "Content-Type": "application/json" });
+      response.end(JSON.stringify(listRecentErrors()));
       return;
     }
     if (deploymentProbe) {
@@ -119,7 +128,7 @@ export async function startInternalServer(deps: InternalServerDeps): Promise<Int
       const closed =
         userId === undefined
           ? await deps.revokeBoard(boardId)
-          : await deps.kickMember(boardId, userId);
+          : await deps.kickMember(boardId, userId, url.searchParams.get("reason") === "suspended");
       response.writeHead(204, { "x-closed-connections": String(closed) });
       response.end();
     } catch (error) {

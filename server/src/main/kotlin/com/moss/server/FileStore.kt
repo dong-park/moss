@@ -48,6 +48,9 @@ class FileStore(private val root: Path) {
         Files.deleteIfExists(uploadPath(boardId, fileId))
     }
 
+    /** 디스크에 이 보드의 폴더가 남아 있는가. 탈퇴 처리가 지운 뒤 확인한다. */
+    fun hasBoard(boardId: String): Boolean = Files.exists(root.resolve(boardId))
+
     /**
      * Removes the whole board directory. A missing directory is a no-op. A failed
      * delete is logged (not thrown) so a later revoke can retry the cleanup.

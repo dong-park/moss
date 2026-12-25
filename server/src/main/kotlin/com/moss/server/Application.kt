@@ -1,5 +1,6 @@
 package com.moss.server
 
+import com.moss.server.admin.adminRoutes
 import com.moss.server.auth.GoogleVerifier
 import com.moss.server.auth.PasswordHasher
 import com.moss.server.auth.TokenService
@@ -124,5 +125,6 @@ fun Application.mossModule(
         folderRoutes(server)
         mcpFileRoutes(server)
         oauthRoutes(server)
+        adminRoutes(server, dataSource)
     }
 }

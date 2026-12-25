@@ -18,6 +18,10 @@ class UnauthorizedException(message: String = "인증이 필요해요") :
 class ForbiddenException(message: String = "권한이 없어요") :
     ApiFailure(HttpStatusCode.Forbidden, "forbidden", message)
 
+/** 운영자가 정지한 계정. 이미 받은 토큰은 401, 새 로그인은 403이다. 403을 권한 없음으로 읽는 화면이 있어 나눈다. */
+class SuspendedException(status: HttpStatusCode = HttpStatusCode.Forbidden) :
+    ApiFailure(status, "account_suspended", "이용이 정지된 계정이에요. 운영자에게 문의해 주세요")
+
 class NotFoundException(message: String = "찾을 수 없어요") :
     ApiFailure(HttpStatusCode.NotFound, "not_found", message)
 

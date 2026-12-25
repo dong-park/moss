@@ -13,15 +13,13 @@ import java.security.MessageDigest
 import javax.sql.DataSource
 
 @Serializable
-private data class DeploymentResponse(val status: String, val sha: String? = null)
+data class DeploymentResponse(val status: String, val sha: String? = null)
 
 /** A separate readiness contract; /health remains the legacy liveness response. */
 fun Route.deploymentRoutes(
     dataSource: DataSource,
     internalSecret: String?,
-    buildSha: () -> String? = {
-        DeploymentResponse::class.java.getResourceAsStream("/build-sha")?.bufferedReader()?.use { it.readText() }
-    },
+    buildSha: () -> String? = ::packagedBuildSha,
     releaseSha: () -> String? = { System.getenv("RELEASE_SHA") },
 ) {
     get("/internal/deployment") {
@@ -33,31 +31,42 @@ fun Route.deploymentRoutes(
             call.respond(HttpStatusCode.Unauthorized)
             return@get
         }
-        val sha = releaseSha()?.takeIf { it.isNotEmpty() }
-        val built = buildSha()?.takeIf { it.isNotEmpty() }
-        // Manual/local builds without any revision are explicitly unversioned, never a release identity.
-        val unversioned = sha == null && built == null
-        val validSha = unversioned || (sha != null && sha.length == 40 && sha.matches(Regex("[0-9a-fA-F]{40}")) && sha == built)
-        val ready = validSha && withContext(Dispatchers.IO) {
-            try {
-                val flyway = Flyway.configure().dataSource(dataSource).load()
-                if (!flyway.validateWithResult().validationSuccessful || flyway.info().pending().isNotEmpty()) {
-                    false
-                } else {
-                    dataSource.connection.use { connection ->
-                        connection.createStatement().use { statement ->
-                            statement.queryTimeout = 2
-                            // Also require the migration-owned table, not just a reachable database.
-                            statement.executeQuery("SELECT 1 FROM documents LIMIT 1").use { }
-                        }
-                    }
-                    true
-                }
-            } catch (_: Exception) {
-                false
-            }
-        }
-        if (ready) call.respond(HttpStatusCode.OK, if (unversioned) DeploymentResponse("unversioned") else DeploymentResponse("ready", sha))
-        else call.respond(HttpStatusCode.ServiceUnavailable, DeploymentResponse("unavailable"))
+        val state = deploymentState(dataSource, buildSha, releaseSha)
+        call.respond(if (state.status == "unavailable") HttpStatusCode.ServiceUnavailable else HttpStatusCode.OK, state)
     }
 }
+
+suspend fun deploymentState(
+    dataSource: DataSource,
+    buildSha: () -> String? = ::packagedBuildSha,
+    releaseSha: () -> String? = { System.getenv("RELEASE_SHA") },
+): DeploymentResponse {
+    val sha = releaseSha()?.takeIf { it.isNotEmpty() }
+    val built = buildSha()?.takeIf { it.isNotEmpty() }
+    // Manual/local builds without any revision are explicitly unversioned, never a release identity.
+    val unversioned = sha == null && built == null
+    val validSha = unversioned || (sha != null && sha.length == 40 && sha.matches(Regex("[0-9a-fA-F]{40}")) && sha == built)
+    val ready = validSha && withContext(Dispatchers.IO) {
+        try {
+            val flyway = Flyway.configure().dataSource(dataSource).load()
+            if (!flyway.validateWithResult().validationSuccessful || flyway.info().pending().isNotEmpty()) {
+                false
+            } else {
+                dataSource.connection.use { connection ->
+                    connection.createStatement().use { statement ->
+                        statement.queryTimeout = 2
+                        // Also require the migration-owned table, not just a reachable database.
+                        statement.executeQuery("SELECT 1 FROM documents LIMIT 1").use { }
+                    }
+                }
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+    return if (!ready) DeploymentResponse("unavailable") else if (unversioned) DeploymentResponse("unversioned") else DeploymentResponse("ready", sha)
+}
+
+private fun packagedBuildSha(): String? =
+    DeploymentResponse::class.java.getResourceAsStream("/build-sha")?.bufferedReader()?.use { it.readText() }
