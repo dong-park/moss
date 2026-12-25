@@ -15,6 +15,7 @@ export type MembershipChecker = (boardId: string, userId: string) => Promise<boo
 export function createPostgresMembership(db: Queryable): MembershipChecker {
   return async (boardId, userId) => {
     if (!isBoardId(boardId) || !isUuid(userId)) return false;
+    // 정지된 계정은 정지 전에 받은 보드 토큰(1시간)으로도 다시 붙지 못한다 (V14).
     // server roleOf와 같은 규칙 (spec/finder-folders.md 권한 판정): 그 보드의 멤버 행 → 없으면
     // folder_id부터 폴더 부모 줄을 올라가며 만나는 폴더 멤버 행. 보드까지 포함해 깊이 32에서 끊는다.
     // 보드 한 단계 + 폴더 31개(캔버스의 폴더와 조상 30개)라서 사이클이 생겨도 멈춘다.
@@ -25,9 +26,12 @@ export function createPostgresMembership(db: Queryable): MembershipChecker {
          SELECT f.parent_id, c.depth + 1 FROM folders f
            JOIN chain c ON f.id = c.id WHERE f.parent_id IS NOT NULL AND c.depth < $3
        )
-       SELECT 1 FROM members WHERE board_id = $1 AND user_id = $2
-       UNION ALL
-       SELECT 1 FROM folder_members fm JOIN chain c ON fm.folder_id = c.id WHERE fm.user_id = $2
+       SELECT 1 FROM (
+         SELECT 1 FROM members WHERE board_id = $1 AND user_id = $2
+         UNION ALL
+         SELECT 1 FROM folder_members fm JOIN chain c ON fm.folder_id = c.id WHERE fm.user_id = $2
+       ) allowed
+       WHERE NOT EXISTS (SELECT 1 FROM user_suspensions WHERE user_id = $2)
        LIMIT 1`,
       [boardId, userId, MAX_SHARE_DEPTH - 1],
     );

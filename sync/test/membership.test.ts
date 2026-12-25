@@ -14,6 +14,7 @@ const CANVAS_MEMBER = "44444444-4444-4444-8444-444444444444";
 
 /** Same columns as Flyway V1, V4 and V13 (finder-folders N3): members on boards or on folders, folders nest by parent_id. */
 const SCHEMA = `
+  create table user_suspensions (user_id uuid primary key, suspended_at bigint not null);
   create table folders (id text primary key, name text not null, parent_id text references folders (id) on delete cascade);
   create table folder_members (folder_id text not null references folders (id) on delete cascade, user_id uuid not null, role text not null, primary key (folder_id, user_id));
   create table boards (id text primary key, name text not null, folder_id text references folders (id) on delete cascade);
@@ -70,6 +71,17 @@ describe("createPostgresMembership follows the folder line (embedded Postgres)",
     expect(await isMember("b-solo", FOLDER_MEMBER)).toBe(false);
     expect(await isMember("b-root", OWNER)).toBe(true);
     expect(await isMember("b-missing", OWNER)).toBe(false);
+  });
+
+  test("a suspended account is refused on boards and folders until it is restored", async () => {
+    const isMember = createPostgresMembership(client);
+    await client.query(`insert into user_suspensions values ('${FOLDER_MEMBER}', 1), ('${CANVAS_MEMBER}', 1)`);
+    expect(await isMember("b-grand", FOLDER_MEMBER)).toBe(false);
+    expect(await isMember("b-solo", CANVAS_MEMBER)).toBe(false);
+    expect(await isMember("b-wedding", OWNER)).toBe(true);
+    await client.query("delete from user_suspensions");
+    expect(await isMember("b-grand", FOLDER_MEMBER)).toBe(true);
+    expect(await isMember("b-solo", CANVAS_MEMBER)).toBe(true);
   });
 
   test("the folder line stops at depth 32 like server roleOf, so a cycle cannot loop", async () => {

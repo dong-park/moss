@@ -3,11 +3,13 @@ package com.moss.server
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.Table
+import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import javax.sql.DataSource
 import java.util.UUID
@@ -56,6 +58,13 @@ object RevokedRefreshTokens : Table("revoked_refresh_tokens") {
 object RefreshInvalidations : Table("refresh_invalidations") {
     val userId = uuid("user_id")
     val invalidBefore = long("invalid_before")
+    override val primaryKey = PrimaryKey(userId)
+}
+
+/** 운영자가 정지한 계정 (V14). 줄이 있으면 정지 상태다. */
+object UserSuspensions : Table("user_suspensions") {
+    val userId = uuid("user_id")
+    val suspendedAt = long("suspended_at")
     override val primaryKey = PrimaryKey(userId)
 }
 
@@ -165,5 +174,13 @@ object DatabaseFactory {
 }
 
 suspend fun <T> dbQuery(block: () -> T): T = withContext(Dispatchers.IO) { transaction { block() } }
+
+/** 정지된 계정인가. 다른 조회와 같은 트랜잭션 안에서 부른다. */
+fun isSuspendedInTx(userId: UUID): Boolean =
+    !UserSuspensions.selectAll().where { UserSuspensions.userId eq userId }.empty()
+
+suspend fun requireNotSuspended(userId: UUID, status: HttpStatusCode = HttpStatusCode.Forbidden) {
+    if (dbQuery { isSuspendedInTx(userId) }) throw SuspendedException(status)
+}
 
 fun newId(): UUID = UUID.randomUUID()

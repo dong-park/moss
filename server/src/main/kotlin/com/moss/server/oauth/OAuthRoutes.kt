@@ -9,6 +9,8 @@ import com.moss.server.auth.normalizeEmail
 import com.moss.server.auth.validateEmail
 import com.moss.server.auth.validateLoginPassword
 import com.moss.server.parseUuid
+import com.moss.server.SuspendedException
+import com.moss.server.requireNotSuspended
 import com.moss.server.requireUserId
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -307,6 +309,11 @@ fun Route.oauthRoutes(
             null
         }
         if (userId == null) return@post call.respondAuthz(authz, params, email, failed, HttpStatusCode.Unauthorized)
+        try {
+            requireNotSuspended(userId)
+        } catch (e: SuspendedException) {
+            return@post call.respondAuthz(authz, params, email, e.message, HttpStatusCode.Forbidden)
+        }
         val code = store.issueCode(
             CodeRecord(userId, authz.client.clientId, authz.client.name, authz.redirectUri, authz.challenge, authz.resource),
         )

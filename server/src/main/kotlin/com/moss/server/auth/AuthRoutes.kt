@@ -14,6 +14,7 @@ import com.moss.server.RefreshRequest
 import com.moss.server.UnauthorizedException
 import com.moss.server.boards.SignupConsent
 import com.moss.server.boards.UserRow
+import com.moss.server.requireNotSuspended
 import com.moss.server.toDto
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
@@ -191,6 +192,7 @@ private fun consentOf(accepted: Boolean?, version: String?): SignupConsent? =
     if (accepted == true && !version.isNullOrBlank()) SignupConsent(version.trim()) else null
 
 private suspend fun ApplicationCall.respondAuth(server: MossServer, user: UserRow) {
+    requireNotSuspended(user.id)
     respond(
         HttpStatusCode.OK,
         AuthResponse(

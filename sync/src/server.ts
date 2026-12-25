@@ -21,6 +21,8 @@ export const MAX_PAYLOAD_HEADROOM_BYTES = 64 * 1024;
  * provider would reconstruct the close code as 1000 (n7 → n9 handoff).
  */
 export const REVOKED_CODE = 4403;
+/** 정지된 계정의 연결을 끊는 코드. 4403과 달리 웹이 기기 사본을 지우지 않는다. */
+export const SUSPENDED_CODE = 4401;
 
 /**
  * Both the WebSocket frame cap and the persisted-document limit derive from the
@@ -58,7 +60,7 @@ export interface SyncServer {
    */
   revokeBoard(boardId: string): Promise<number>;
   /** Drop one member's connections only (AC-14); the snapshot stays. */
-  kickMember(boardId: string, userId: string): Promise<number>;
+  kickMember(boardId: string, userId: string, suspended?: boolean): Promise<number>;
   destroy(): Promise<void>;
 }
 
@@ -227,7 +229,7 @@ export function createSyncServer(deps: SyncServerDeps): SyncServer {
     return closed;
   }
 
-  function closeConnections(boardId: string, userId?: string): number {
+  function closeConnections(boardId: string, userId?: string, suspended = false): number {
     const document = server.hocuspocus.documents.get(boardId);
     if (document === undefined) return 0;
 
@@ -237,7 +239,7 @@ export function createSyncServer(deps: SyncServerDeps): SyncServer {
       if (userId === undefined || context.userId === userId) {
         // Raw socket close so the 4403 code reaches the client (the Hocuspocus
         // connection.close path collapses it to 1000).
-        connection.webSocket.close(REVOKED_CODE, "revoked");
+        connection.webSocket.close(suspended ? SUSPENDED_CODE : REVOKED_CODE, suspended ? "suspended" : "revoked");
         closed += 1;
       }
     }
@@ -266,10 +268,10 @@ export function createSyncServer(deps: SyncServerDeps): SyncServer {
       }
       return closed;
     },
-    kickMember: async (boardId, userId) => {
+    kickMember: async (boardId, userId, suspended) => {
       const normalized = userId.trim();
       if (normalized === "") return 0;
-      return closeConnections(boardId, normalized);
+      return closeConnections(boardId, normalized, suspended);
     },
     destroy: () => {
       if (destroyed !== undefined) return destroyed;

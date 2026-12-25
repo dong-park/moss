@@ -5,6 +5,7 @@ import {
   startInternalServer,
   type InternalServer,
 } from "../src/internalServer.ts";
+import { recordConsole } from "../src/recentErrors.ts";
 import { TEST_INTERNAL_SECRET } from "./helpers.ts";
 
 const BOARD = "b-abc123";
@@ -14,7 +15,7 @@ describe("internal close endpoint", () => {
   let server: InternalServer;
   let base: string;
   let revoked: string[];
-  let kicked: Array<{ boardId: string; userId: string }>;
+  let kicked: Array<{ boardId: string; userId: string; suspended?: boolean }>;
   let closed = 0;
   let sha: string | undefined;
   let built: string | undefined;
@@ -42,8 +43,8 @@ describe("internal close endpoint", () => {
         revoked.push(boardId);
         return closed;
       },
-      kickMember: async (boardId, userId) => {
-        kicked.push({ boardId, userId });
+      kickMember: async (boardId, userId, suspended) => {
+        kicked.push(suspended ? { boardId, userId, suspended } : { boardId, userId });
         return closed;
       },
     });
@@ -117,6 +118,20 @@ describe("internal close endpoint", () => {
     const response = await post(`/internal/close/${BOARD}?userId=${USER}`);
     expect(response.status).toBe(204);
     expect(kicked).toEqual([{ boardId: BOARD, userId: USER }]);
+  });
+
+  test("reason=suspended reaches the kick", async () => {
+    expect((await post(`/internal/close/${BOARD}?userId=${USER}&reason=suspended`)).status).toBe(204);
+    expect(kicked).toEqual([{ boardId: BOARD, userId: USER, suspended: true }]);
+  });
+
+  test("GET /errors needs the secret and never carries error messages or board ids", async () => {
+    expect((await fetch(`${base}/errors`)).status).toBe(401);
+    recordConsole("WARN", ["snapshot store failed for board b-secret:", new TypeError("minji@example.com wrote hello")], 7);
+    const response = await fetch(`${base}/errors`, { headers: { [INTERNAL_SECRET_HEADER]: TEST_INTERNAL_SECRET } });
+    expect(response.status).toBe(200);
+    const [latest] = (await response.json()) as unknown[];
+    expect(latest).toEqual({ at: 7, level: "WARN", source: "sync", what: "snapshot store failed for board … · TypeError" });
   });
 
   test("rejects a request without the internal secret", async () => {

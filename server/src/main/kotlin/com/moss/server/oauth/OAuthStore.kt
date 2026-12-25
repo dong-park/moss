@@ -4,6 +4,7 @@ import com.moss.server.AppConfig
 import com.moss.server.RefreshInvalidations
 import com.moss.server.Users
 import com.moss.server.dbQuery
+import com.moss.server.isSuspendedInTx
 import com.moss.server.newId
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.less
@@ -179,6 +180,7 @@ class OAuthStore(private val config: AppConfig) {
             .where { RefreshInvalidations.userId eq rec.userId }
             .singleOrNull()?.get(RefreshInvalidations.invalidBefore)
         if (invalidBefore != null && rec.issuedAt < invalidBefore) return@dbQuery null
+        if (isSuspendedInTx(rec.userId)) return@dbQuery null
         purgeExpired()
         val grantId = newId()
         OAuthGrants.insert {
@@ -222,6 +224,8 @@ class OAuthStore(private val config: AppConfig) {
         if (row[OAuthGrants.revokedAt] != null || row[OAuthTokens.expiresAt] < now) {
             return@dbQuery RefreshResult.Invalid
         }
+        // 정지는 연결을 지우지 않는다. 토큰을 쓰기 전에 막아 해제하면 같은 토큰으로 이어진다.
+        if (isSuspendedInTx(row[OAuthGrants.userId])) return@dbQuery RefreshResult.Invalid
         if (clientId != row[OAuthGrants.clientId]) {
             revokeInTx(grantId)
             return@dbQuery RefreshResult.WrongClient
@@ -245,6 +249,7 @@ class OAuthStore(private val config: AppConfig) {
             .where { (OAuthTokens.tokenHash eq hash) and (OAuthTokens.kind eq KIND_ACCESS) }
             .singleOrNull() ?: return@dbQuery null
         if (row[OAuthGrants.revokedAt] != null || row[OAuthTokens.expiresAt] < now) return@dbQuery null
+        if (isSuspendedInTx(row[OAuthGrants.userId])) return@dbQuery null
         val grantId = row[OAuthGrants.id]
         val last = row[OAuthGrants.lastUsedAt]
         if (last == null || now - last > LAST_USED_GRANULARITY_MILLIS) {
@@ -273,6 +278,7 @@ class OAuthStore(private val config: AppConfig) {
         OAuthGrants.selectAll()
             .where { (OAuthGrants.id eq grantId) and (OAuthGrants.userId eq userId) and OAuthGrants.revokedAt.isNull() }
             .singleOrNull()
+            ?.takeUnless { isSuspendedInTx(userId) }
             ?.let {
                 GrantRow(
                     it[OAuthGrants.id], it[OAuthGrants.clientId], it[OAuthGrants.clientName],

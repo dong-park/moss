@@ -11,9 +11,11 @@ import { writeTools } from "./mcpWriteTools.ts";
 import { createPostgresBoardExists, createPostgresMembership } from "./membership.ts";
 import { createSyncServer } from "./server.ts";
 import { checkDatabase } from "./readiness.ts";
+import { installRecentErrors } from "./recentErrors.ts";
 import { installShutdownHandlers } from "./shutdown.ts";
 
 async function main(): Promise<void> {
+  installRecentErrors();
   const config = loadConfig();
   const pool = new Pool({ ...toPgConnection(config), max: 5 });
   let accepting = true;
