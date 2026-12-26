@@ -12,6 +12,11 @@ import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import javax.sql.DataSource
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.sql.Connection
 import java.util.UUID
 
 object Users : Table("users") {
@@ -147,12 +152,101 @@ class DatabaseHandle(
 }
 
 object DatabaseFactory {
+    private val DEFAULT_LOCATIONS = arrayOf("classpath:db/migration")
 
     fun connect(config: AppConfig): DatabaseHandle {
         val handle = if (config.databaseUrl == null) startEmbedded() else connectExternal(config)
         Database.connect(handle.dataSource)
-        Flyway.configure().dataSource(handle.dataSource).load().migrate()
+        migrate(handle.dataSource)
         return handle
+    }
+
+    fun migrate(dataSource: DataSource, locations: Array<String> = DEFAULT_LOCATIONS) {
+        val limited = allPendingOnline(dataSource, locations)
+        val config = Flyway.configure().dataSource(
+            if (limited) LimitedDataSource(dataSource) else dataSource,
+        ).locations(*locations)
+        config.load().migrate()
+    }
+
+    private fun allPendingOnline(dataSource: DataSource, locations: Array<String>): Boolean {
+        val info = Flyway.configure().dataSource(dataSource).locations(*locations).load().info()
+        val pending = info.pending()
+        if (pending.isEmpty()) return false
+        var allOnline = true
+        for (migration in pending) {
+            val version = migration.version
+            if (version == null || version.major.toInt() < 15) {
+                allOnline = false
+                continue
+            }
+            val script = readScript(locations, migration.script)
+                ?: throw IllegalStateException("migration ${migration.script} is missing")
+            val first = script.removePrefix("\uFEFF").lineSequence().firstOrNull()?.trim()
+            when (first) {
+                "-- moss:online" -> Unit
+                "-- moss:offline" -> allOnline = false
+                else -> throw IllegalStateException("migration ${migration.script} has no moss marker on line 1")
+            }
+        }
+        return allOnline
+    }
+
+    private fun readScript(locations: Array<String>, script: String): String? {
+        for (location in locations) {
+            if (location.startsWith("classpath:")) {
+                val path = location.removePrefix("classpath:").trimStart('/') + "/" + script
+                val stream = DatabaseFactory::class.java.classLoader.getResourceAsStream(path) ?: continue
+                return stream.use { it.readBytes().toString(Charsets.UTF_8) }
+            }
+            if (location.startsWith("filesystem:")) {
+                val file = Paths.get(location.removePrefix("filesystem:")).resolve(script)
+                if (Files.isRegularFile(file)) return Files.readString(file)
+            }
+        }
+        return null
+    }
+
+    private class LimitedDataSource(private val delegate: DataSource) : DataSource by delegate {
+        override fun getConnection(): Connection = limit(delegate.connection)
+
+        override fun getConnection(username: String?, password: String?): Connection =
+            limit(delegate.getConnection(username, password))
+
+        private fun limit(connection: Connection): Connection {
+            connection.createStatement().use { statement ->
+                statement.execute("SET lock_timeout = '2s'")
+                statement.execute("SET statement_timeout = '60s'")
+            }
+            return Proxy.newProxyInstance(
+                Connection::class.java.classLoader,
+                arrayOf(Connection::class.java),
+            ) { _, method, arguments ->
+                if (method.name == "close" && (arguments == null || arguments.isEmpty())) {
+                    try {
+                        reset(connection)
+                    } finally {
+                        connection.close()
+                    }
+                    null
+                } else {
+                    try {
+                        method.invoke(connection, *(arguments ?: emptyArray()))
+                    } catch (error: InvocationTargetException) {
+                        throw error.targetException
+                    }
+                }
+            } as Connection
+        }
+
+        private fun reset(connection: Connection) {
+            if (connection.isClosed) return
+            if (!connection.autoCommit) runCatching { connection.rollback() }
+            connection.createStatement().use { statement ->
+                statement.execute("RESET lock_timeout")
+                statement.execute("RESET statement_timeout")
+            }
+        }
     }
 
     private fun startEmbedded(): DatabaseHandle {
