@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Slot proxy config and switch. No dependencies."""
+import errno
+import json
+import os
+import posixpath
+from pathlib import Path
+
+try:
+    from release import Rejected
+except ImportError:
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location(
+        'release', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'release.py'))
+    _release = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_release)
+    Rejected = _release.Rejected
+
+SLOTS = ('a', 'b')
+SLOTTED = ('web', 'server', 'sync')
+ACTIVE_NAME = 'active.json'
+CONFIG_NAME = 'nginx.conf'
+SIDE_NAME = CONFIG_NAME + '.new'
+ACTIVE_SIDE_NAME = ACTIVE_NAME + '.new'
+# run() takes paths inside the proxy container; the same folder is mounted read-only there.
+CONTAINER_DIR = '/etc/nginx/moss'
+# (service, listen port, upstream port). 1235 stays out of the host and serves the internal control URL.
+ROUTES = (
+    ('web', 3001, 3000),
+    ('server', 8080, 8080),
+    ('sync', 1234, 1234),
+    ('sync', 1235, 1235),
+)
+
+_HEAD = '''worker_processes auto;
+error_log /var/log/nginx/error.log notice;
+pid /var/run/nginx.pid;
+
+events {
+    worker_connections 4096;
+}
+
+http {
+    access_log /var/log/nginx/access.log;
+    resolver 127.0.0.11 valid=1s ipv6=off;
+    map $http_upgrade $moss_connection {
+        default upgrade;
+        ''      '';
+    }
+'''
+
+_SERVER = '''    server {
+        listen %(port)d;
+        server_name _;
+        set $moss_target %(host)s;
+        client_max_body_size 0;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $moss_connection;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+        proxy_next_upstream off;
+        location / {
+            proxy_pass http://$moss_target;
+        }
+    }
+'''
+
+
+def other(slot):
+    if slot not in SLOTS:
+        raise Rejected('unknown slot')
+    return 'b' if slot == 'a' else 'a'
+
+
+def read_active(directory):
+    try:
+        raw = (Path(directory) / ACTIVE_NAME).read_text(encoding='utf-8')
+    except OSError:
+        raise Rejected('active.json is missing')
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise Rejected('active.json is not json')
+    return _active(value)
+
+
+def render(active):
+    active = _active(active)
+    parts = [_HEAD]
+    for service, port, upstream in ROUTES:
+        host = '%s-%s:%d' % (service, active[service], upstream)
+        parts.append(_SERVER % {'port': port, 'host': host})
+    parts.append('}\n')
+    return ''.join(parts)
+
+
+# run(args)는 프록시 컨테이너 안에서 args 를 실행한다. 0 이 아니거나 예외면 실패로 본다.
+def switch(directory, changes, run):
+    directory = Path(directory)
+    active = read_active(directory)
+    target = _apply(active, changes)
+    if _live(directory) != render(active):
+        # 지난 switch 가 중간에 죽었다. active.json 을 기준으로 설정을 먼저 맞춘다.
+        _commit(directory, active, run)
+    _commit(directory, target, run)
+    return target
+
+
+def _active(value):
+    if not isinstance(value, dict) or set(value) != set(SLOTTED):
+        raise Rejected('active slots must name web, server and sync')
+    result = {}
+    for service in SLOTTED:
+        slot = value[service]
+        if not isinstance(slot, str) or slot not in SLOTS:
+            raise Rejected('unknown slot')
+        result[service] = slot
+    return result
+
+
+def _apply(active, changes):
+    if not isinstance(changes, dict):
+        raise Rejected('changes must be a mapping')
+    target = dict(active)
+    for service, slot in changes.items():
+        if service not in SLOTTED:
+            raise Rejected('unknown service')
+        if not isinstance(slot, str) or slot not in SLOTS:
+            raise Rejected('unknown slot')
+        target[service] = slot
+    return target
+
+
+def _live(directory):
+    try:
+        return (Path(directory) / CONFIG_NAME).read_text(encoding='utf-8')
+    except OSError:
+        return None
+
+
+def _commit(directory, active, run):
+    text = render(active)
+    side = directory / SIDE_NAME
+    _write(side, text)
+    if not _passes(run, ['nginx', '-t', '-c', posixpath.join(CONTAINER_DIR, SIDE_NAME)]):
+        try:
+            side.unlink()
+        except OSError:
+            pass
+        raise Rejected('nginx rejected the config')
+    os.replace(str(side), str(directory / CONFIG_NAME))
+    _sync(directory)
+    _write_active(directory, active)
+    if not _passes(run, ['nginx', '-s', 'reload', '-c', posixpath.join(CONTAINER_DIR, CONFIG_NAME)]):
+        raise Rejected('nginx reload failed')
+
+
+def _write_active(directory, active):
+    text = json.dumps(active, sort_keys=True, separators=(',', ':')) + '\n'
+    side = directory / ACTIVE_SIDE_NAME
+    _write(side, text)
+    os.replace(str(side), str(directory / ACTIVE_NAME))
+    _sync(directory)
+
+
+def _write(path, text):
+    with open(path, 'wb') as handle:
+        handle.write(text.encode('utf-8'))
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _sync(directory):
+    flags = os.O_RDONLY
+    if hasattr(os, 'O_DIRECTORY'):
+        flags |= os.O_DIRECTORY
+    try:
+        fd = os.open(str(directory), flags)
+    except OSError:
+        return
+    try:
+        try:
+            os.fsync(fd)
+        except OSError as error:
+            if error.errno not in (errno.EINVAL, errno.EBADF, errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+    finally:
+        os.close(fd)
+
+
+def _passes(run, args):
+    try:
+        result = run(args)
+    except Exception:
+        return False
+    if hasattr(result, 'returncode'):
+        result = result.returncode
+    elif isinstance(result, tuple) and result:
+        result = result[0]
+    if result is None or result is True:
+        return True
+    if result is False:
+        return False
+    if isinstance(result, int):
+        return result == 0
+    return True
