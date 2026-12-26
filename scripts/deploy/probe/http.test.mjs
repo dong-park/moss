@@ -118,7 +118,7 @@ test('cli prints one json line and exits 1 above the http threshold', async t =>
 });
 
 test('a response cut off mid-body counts as a failure', async () => {
-  const server = http.createServer((request, response) => {
+  const server = createServer((request, response) => {
     response.writeHead(200, { 'content-length': '100' });
     response.write('half');
     setTimeout(() => response.destroy(), 20);
