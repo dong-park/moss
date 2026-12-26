@@ -12,14 +12,20 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent as deploy_agent
 import proxy
 import release
 import slots
 from release import Rejected, require
+
+class Crash(BaseException):
+    pass
+
 
 ROOT = Path(__file__).resolve().parents[3]
 REQUIRED = os.environ.get('MOSS_DEPLOY_DOCKER_TESTS') == 'required'
@@ -298,6 +304,9 @@ class HarnessRuntime(slots.SlotRuntime):
         self.smoke_fail_once = set()
         self.smoke_calls = []
         self.backups = []
+        self.fail_remove_services = set()
+        self.fail_proxy_reload = False
+        self.fail_proxy_after_smoke = False
         self.web_port = config.pop('_web_port')
         self.server_port = config.pop('_server_port')
         self.sync_port = config.pop('_sync_port')
@@ -359,10 +368,32 @@ class HarnessRuntime(slots.SlotRuntime):
     def backup(self, attempt, online=False):
         self.backups.append((attempt, online))
 
+    def remove_container(self, cid):
+        if self.fail_remove_services:
+            try:
+                service = docker('inspect', '--format',
+                                 '{{index .Config.Labels "com.docker.compose.service"}}', cid).strip()
+            except Exception:
+                service = ''
+            if service in self.fail_remove_services:
+                raise RuntimeError('injected remove failure')
+        return super().remove_container(cid)
+
+    def proxy_run(self):
+        real = super().proxy_run()
+
+        def run(args):
+            if self.fail_proxy_reload and (args[0] == 'sh' or 'reload' in args):
+                return 1
+            return real(args)
+        return run
+
     def smoke(self, version):
         self.smoke_calls.append(version['sha'])
         if version['sha'] in self.smoke_fail_once:
             self.smoke_fail_once.discard(version['sha'])
+            if self.fail_proxy_after_smoke:
+                self.fail_proxy_reload = True
             raise RuntimeError('smoke failed')
         web = json.loads(urllib.request.urlopen(
             'http://127.0.0.1:%d/' % self.web_port, timeout=5).read().decode())
@@ -545,9 +576,9 @@ class SlotDockerTest(unittest.TestCase):
                         '-v', 'ON_ERROR_STOP=1', '-U', 'mossuser', '-d', 'moss'],
                        input=sql.encode(), check=True, timeout=60)
 
-    def save_state(self, current):
+    def save_state(self, current, paused=False):
         self.store.save({'current': current, 'previous': None, 'attempts': {}, 'reports': [],
-                         'active': None, 'paused': False,
+                         'active': None, 'paused': paused,
                          'current_migrations_sha256': release.digest(HEAD),
                          'current_evidence': {'kept': True}})
 
@@ -722,7 +753,7 @@ class SlotDockerTest(unittest.TestCase):
         rt.config['topology'] = self.config['topology']
         rt.legacy_mode = False
         self.wait_legacy(current)
-        self.save_state(current)
+        self.save_state(current, paused=True)
 
     def wait_legacy(self, current, timeout=20):
         deadline = time.time() + timeout
@@ -749,6 +780,9 @@ class SlotDockerTest(unittest.TestCase):
     def test_adopt_slots_success(self):
         rt = self.runtime('none')
         self.start_legacy(rt, self.old)
+        state = self.store.read()
+        state['previous'] = {'keep': True}
+        self.store.save(state)
         self.write_config_file()
         before = self.running_ids(['web', 'server', 'sync'])
         self.assertTrue(all(before.values()))
@@ -760,7 +794,10 @@ class SlotDockerTest(unittest.TestCase):
         config = json.loads(self.config_path.read_text())
         self.assertEqual(config['layout'], 'slots')
         self.assertEqual(config['topology'], rt.topology())
-        self.assertIsNone(self.store.read()['active'])
+        final = self.store.read()
+        self.assertIsNone(final['active'])
+        self.assertIsNone(final['previous'])
+        self.assertTrue(final['paused'])
         body = json.loads(urllib.request.urlopen(
             'http://127.0.0.1:%d/' % self.web_port, timeout=5).read().decode())
         self.assertEqual(body.get('sha'), self.old['sha'])
@@ -783,6 +820,113 @@ class SlotDockerTest(unittest.TestCase):
         self.assertTrue(self.running_ids(['web'])['web'])
         self.assertTrue(self.running_ids(['server'])['server'])
         self.assertEqual(self.store.read()['active'], None)
+
+    def test_smoke_rollback_remove_web_b_failure_keeps_service(self):
+        rt = self.runtime('online')
+        self.start_slot_stack(rt, self.old)
+        rt.smoke_fail_once.add(self.new['sha'])
+        rt.fail_remove_services = {'web-b'}
+        probe = self.apply_with_probe(rt, 7, self.new)
+        attempt = self.attempt(7)
+        self.assertEqual((attempt['outcome'], attempt['rollback']), ('failure', 'succeeded'))
+        self.assertEqual(probe.failures, 0, probe.errors)
+        self.assertEqual(rt.active_slots(), {'web': 'a', 'server': 'a', 'sync': 'a'})
+        self.assertEqual(rt.observe_state(self.old)['state'], 'serving')
+        existing = docker('ps', '-aq', '--filter', 'label=com.docker.compose.project=' + self.project,
+                          '--filter', 'label=com.docker.compose.service=web-b').split()
+        self.assertTrue(existing)
+
+    def test_proxy_rollback_reload_failure_keeps_every_container(self):
+        rt = self.runtime('online')
+        self.start_slot_stack(rt, self.old)
+        rt.smoke_fail_once.add(self.new['sha'])
+        rt.fail_proxy_after_smoke = True
+        with mock.patch.object(proxy, 'RELOAD_TIMEOUT', 0.5):
+            probe = self.apply_with_probe(rt, 8, self.new)
+        attempt = self.attempt(8)
+        self.assertEqual(attempt['outcome'], 'error')
+        self.assertTrue(self.store.read()['paused'])
+        self.assertEqual(probe.failures, 0, probe.errors)
+        self.assertTrue(all(self.running_ids(['web-a', 'server-a', 'web-b', 'server-b', 'sync-b']).values()))
+        self.assertEqual(self.running_ids(['sync-a'])['sync-a'], [])
+
+    def test_nginx_conf_replace_crash_recover_and_proxy_restart(self):
+        rt = self.runtime('online')
+        self.start_slot_stack(rt, self.old)
+        (rt.slots_dir / proxy.CONFIG_NAME).write_text(
+            proxy.render({'web': 'b', 'server': 'b', 'sync': 'b'}))
+        state = self.store.read()
+        state['active'] = {'id': 42, 'phase': 'candidates', 'kind': 'full', 'manifest': self.new,
+                           'requested': self.new['sha'], 'phases': {},
+                           'evidence_migrations': {'baseline': release.digest(HEAD),
+                                                   'candidate': release.digest(HEAD)},
+                           'slots': {'web': 'a', 'server': 'a', 'sync': 'a'}}
+        self.store.save(state)
+        probe = Probe(['http://127.0.0.1:%d/' % self.web_port,
+                       'http://127.0.0.1:%d/health' % self.server_port])
+        probe.start()
+        try:
+            slots.recover_slots(self.store, rt)
+            time.sleep(0.3)
+        finally:
+            probe.stop_event.set()
+            probe.join(timeout=5)
+        self.assertEqual(probe.failures, 0, probe.errors)
+        self.assertEqual(self.attempt(42)['outcome'], 'failure')
+        self.assertEqual(rt.active_slots(), {'web': 'a', 'server': 'a', 'sync': 'a'})
+        self.assertEqual((rt.slots_dir / proxy.CONFIG_NAME).read_text(),
+                         proxy.render({'web': 'a', 'server': 'a', 'sync': 'a'}))
+        docker('restart', rt.proxy_container_id())
+        deadline = time.time() + 20
+        served = False
+        while time.time() < deadline:
+            try:
+                body = json.loads(urllib.request.urlopen(
+                    'http://127.0.0.1:%d/' % self.web_port, timeout=2).read().decode())
+                health = json.loads(urllib.request.urlopen(
+                    'http://127.0.0.1:%d/health' % self.server_port, timeout=2).read().decode())
+                if body.get('sha') == self.old['sha'] and health.get('sha') == self.old['sha']:
+                    served = True
+                    break
+            except Exception:
+                pass
+            time.sleep(0.2)
+        self.assertTrue(served)
+        after = Probe(['http://127.0.0.1:%d/' % self.web_port,
+                       'http://127.0.0.1:%d/health' % self.server_port])
+        after.start()
+        time.sleep(0.8)
+        after.stop_event.set()
+        after.join(timeout=5)
+        self.assertEqual(after.failures, 0, after.errors)
+
+    def test_adopt_slots_resumes_after_crash_before_config(self):
+        rt = self.runtime('none')
+        self.start_legacy(rt, self.old)
+        self.write_config_file()
+        with mock.patch.object(slots, '_update_config', side_effect=Crash('power loss')):
+            with self.assertRaises(Crash):
+                slots.adopt(self.store, rt, str(self.config_path))
+        self.assertNotIn('layout', json.loads(self.config_path.read_text()))
+        deploy_agent.recover(self.store, object())
+        state = self.store.read()
+        self.assertIsNone(state['active'])
+        self.assertTrue(state['paused'])
+        attempt = state['attempts'][str(max(int(k) for k in state['attempts']))]
+        self.assertEqual(attempt['failure']['code'], 'interrupted')
+        body = json.loads(urllib.request.urlopen(
+            'http://127.0.0.1:%d/' % self.web_port, timeout=5).read().decode())
+        self.assertEqual(body.get('sha'), self.old['sha'])
+        identity = slots.adopt(self.store, rt, str(self.config_path))
+        self.assertTrue(identity)
+        self.assertEqual(json.loads(self.config_path.read_text())['layout'], 'slots')
+        final = self.store.read()
+        self.assertIsNone(final['active'])
+        self.assertIsNone(final['previous'])
+        self.assertTrue(final['paused'])
+        body = json.loads(urllib.request.urlopen(
+            'http://127.0.0.1:%d/' % self.web_port, timeout=5).read().decode())
+        self.assertEqual(body.get('sha'), self.old['sha'])
 
     def test_adopt_slots_failure_restores_legacy(self):
         rt = self.runtime('none')

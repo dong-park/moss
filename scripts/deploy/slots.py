@@ -238,6 +238,68 @@ class SlotRuntime(Runtime):
         except Exception:
             return False
 
+    def stop_sync_verified(self, cid, release=None):
+        try:
+            probe = self.deployment_probe(cid)
+            standby = (probe is not None and probe['status'] == 503
+                       and probe['body'].get('status') == 'standby')
+            was_running = self.container_running(cid)
+            started = int(time.time())
+            command(['docker', 'stop', '--time', '90', cid], env=self.env, timeout=150)
+            state = self.container_state(cid)
+            if state.get('Running'):
+                return False, 'sync is still running'
+            if was_running and not standby and (state.get('ExitCode') != 0 or state.get('OOMKilled')):
+                return False, 'sync failed graceful stop'
+            if was_running:
+                raw = command(['docker', 'logs', '--since', str(started), cid], env=self.env)
+                markers = []
+                for line in raw.splitlines():
+                    try:
+                        markers.append(json.loads(line))
+                    except (ValueError, UnicodeError):
+                        pass
+                complete = [mark for mark in markers if isinstance(mark, dict)
+                            and mark.get('event') == 'moss_sync_shutdown_complete']
+                if release and not release.get('bootstrap'):
+                    complete = [mark for mark in complete
+                                if mark.get('sha') == service_shas(release)['sync']]
+                if not complete:
+                    return False, 'sync durable drain marker absent'
+            return True, None
+        except Exception:
+            return False, 'sync drain unverified'
+
+    def slot_image_matches(self, service, slot, release):
+        try:
+            info = self.inspect('%s-%s' % (service, slot))
+            return info['image'] == self.image_id(release['images'][service])
+        except Exception:
+            return False
+
+    def slot_healthy(self, service, slot):
+        try:
+            cid = self.slot_container(service, slot)
+            state = self.container_state(cid)
+            if not state.get('Running'):
+                return False
+            health = (state.get('Health') or {}).get('Status')
+            return health is None or health == 'healthy'
+        except Exception:
+            return False
+
+    def sync_slot_ready(self, slot):
+        try:
+            cid = self.slot_container('sync', slot)
+            probe = self.deployment_probe(cid)
+            return (probe is not None and probe['status'] == 200
+                    and probe['body'].get('status') == 'ready')
+        except Exception:
+            return False
+
+    def repair_proxy(self):
+        return proxy.repair(self.slots_dir, self.proxy_run())
+
     def proxy_run(self):
         cid = self.container('proxy')
 
@@ -285,19 +347,33 @@ def _remove_slots(runtime, slots, services):
             _remove_slot(runtime, service, slots[service])
 
 
-def _restore_old(runtime, current, old_slots, new_slots, services, restart_old_sync=True):
+def _restore_old(runtime, current, old_slots, new_slots, services, new_release):
+    result = {'sync_verified': True, 'sync_failure': None, 'cleanup_failures': []}
     live = runtime.active_slots()
-    changes = {s: old_slots[s] for s in services if live.get(s) != old_slots[s]}
+    changes = {s: old_slots[s] for s in ('server', 'web')
+               if s in services and live.get(s) != old_slots[s]}
     if changes:
         runtime.switch_proxy(changes)
-    # The candidate sync must stop before the old sync is allowed to lead again.
-    _remove_slot(runtime, 'sync', new_slots['sync'])
-    for service in ('web', 'server'):
-        if service in services:
-            _remove_slot(runtime, service, new_slots[service])
     if 'sync' in services:
+        new_cid = runtime.slot_container('sync', new_slots['sync'])
+        verified, reason = runtime.stop_sync_verified(new_cid, new_release)
+        result['sync_verified'] = verified
+        result['sync_failure'] = reason
         old_cid = runtime.slot_container('sync', old_slots['sync'])
         runtime.start_existing_sync(old_cid, current)
+        live = runtime.active_slots()
+        if live.get('sync') != old_slots['sync']:
+            runtime.switch_proxy({'sync': old_slots['sync']})
+    for service in ('sync', 'web', 'server'):
+        if service not in services:
+            continue
+        if service == 'sync' and not result['sync_verified']:
+            continue
+        try:
+            _remove_slot(runtime, service, new_slots[service])
+        except Exception as error:
+            result['cleanup_failures'].append((service, diagnose(error)))
+    return result
 
 
 def _apply_failure_cleanup(runtime, manifest, new_slots, services):
@@ -354,6 +430,12 @@ def apply_slots(store, runtime, ident, manifest):
                      proof=proof if outcome == 'error' else None)
 
     try:
+        runtime.repair_proxy()
+    except Exception as error:
+        failure = dict(diagnose(error), phase='prepare')
+        end('error', {'state': 'unverified', 'release': None})
+        return
+    try:
         if web_only:
             runtime.prepare_web(manifest, current)
         else:
@@ -381,9 +463,33 @@ def apply_slots(store, runtime, ident, manifest):
 
     new_slots = {s: proxy.other(old_slots[s]) for s in proxy.SLOTTED}
     services = ('web', 'server', 'sync')
+    migrations = evidence.get('migrations') or {}
+    history_digests = {}
+    for key in ('baseline', 'candidate'):
+        if isinstance(migrations.get(key), list):
+            history_digests[key] = digest(migrations[key])
+
+    def rollback_after_failure():
+        nonlocal failure, proof
+        journal('rollback')
+        try:
+            result = _restore_old(runtime, current, old_slots, new_slots, services, manifest)
+            runtime.smoke(current)
+            require(runtime.migration_compatible(manifest), 'post-rollback migration history not rehearsed')
+            observed = getattr(runtime, 'observed_migrations', None)
+        except Exception as rollback_error:
+            failure['rollback'] = dict(diagnose(rollback_error), phase='rollback')
+            end('error', {'state': 'unverified', 'release': None}, 'failed')
+            return
+        if not result['sync_verified']:
+            failure['sync_rollback'] = result['sync_failure']
+            end('error', _observe(runtime, current), 'succeeded', commit=_record_commit(observed))
+            return
+        proof = None
+        end('failure', _observe(runtime, current), 'succeeded', commit=_record_commit(observed))
 
     try:
-        journal('backup')
+        journal('backup', {'evidence_migrations': history_digests} if history_digests else None)
         runtime.backup(ident, online=True)
     except Exception as error:
         failure = dict(diagnose(error), phase='backup')
@@ -415,6 +521,12 @@ def apply_slots(store, runtime, ident, manifest):
             except Exception:
                 same = False
             if not same:
+                try:
+                    for cid in runtime.slot_containers('server', new_slots['server']):
+                        if runtime.container_running(cid):
+                            runtime.stop_container(cid, 90)
+                except Exception:
+                    pass
                 end('error', _observe(runtime, current))
                 return
             observed = _apply_failure_cleanup(runtime, manifest, new_slots, services)
@@ -433,18 +545,10 @@ def apply_slots(store, runtime, ident, manifest):
         runtime.switch_proxy({'web': new_slots['web']})
     except Exception as error:
         failure = dict(diagnose(error), phase='switch')
-        journal('rollback')
-        try:
-            _restore_old(runtime, current, old_slots, new_slots, services)
-            runtime.smoke(current)
-            require(runtime.migration_compatible(manifest), 'post-rollback migration history not rehearsed')
-            observed = getattr(runtime, 'observed_migrations', None)
-        except Exception as rollback_error:
-            failure['rollback'] = dict(diagnose(rollback_error), phase='rollback')
-            end('error', {'state': 'unverified', 'release': None}, 'failed')
+        if isinstance(error, proxy.ProxyUnverified):
+            end('error', {'state': 'unverified', 'release': None})
             return
-        proof = None
-        end('failure', _observe(runtime, current), 'succeeded', commit=_record_commit(observed))
+        rollback_after_failure()
         return
 
     try:
@@ -456,18 +560,10 @@ def apply_slots(store, runtime, ident, manifest):
         runtime.switch_proxy({'sync': new_slots['sync']})
     except Exception as error:
         failure = dict(diagnose(error), phase='sync')
-        journal('rollback')
-        try:
-            _restore_old(runtime, current, old_slots, new_slots, services)
-            runtime.smoke(current)
-            require(runtime.migration_compatible(manifest), 'post-rollback migration history not rehearsed')
-            observed = getattr(runtime, 'observed_migrations', None)
-        except Exception as rollback_error:
-            failure['rollback'] = dict(diagnose(rollback_error), phase='rollback')
-            end('error', {'state': 'unverified', 'release': None}, 'failed')
+        if isinstance(error, proxy.ProxyUnverified):
+            end('error', {'state': 'unverified', 'release': None})
             return
-        proof = None
-        end('failure', _observe(runtime, current), 'succeeded', commit=_record_commit(observed))
+        rollback_after_failure()
         return
 
     try:
@@ -475,18 +571,10 @@ def apply_slots(store, runtime, ident, manifest):
         runtime.smoke(manifest)
     except Exception as error:
         failure = dict(diagnose(error), phase='smoke')
-        journal('rollback')
-        try:
-            _restore_old(runtime, current, old_slots, new_slots, services)
-            runtime.smoke(current)
-            require(runtime.migration_compatible(manifest), 'post-rollback migration history not rehearsed')
-            observed = getattr(runtime, 'observed_migrations', None)
-        except Exception as rollback_error:
-            failure['rollback'] = dict(diagnose(rollback_error), phase='rollback')
-            end('error', {'state': 'unverified', 'release': None}, 'failed')
+        if isinstance(error, proxy.ProxyUnverified):
+            end('error', {'state': 'unverified', 'release': None})
             return
-        proof = None
-        end('failure', _observe(runtime, current), 'succeeded', commit=_record_commit(observed))
+        rollback_after_failure()
         return
 
     journal('retire')
@@ -527,17 +615,23 @@ def _apply_web_slots(store, runtime, ident, manifest, current, old_slots, journa
         runtime.switch_proxy({'web': new_slot})
     except Exception as error:
         failure = dict(diagnose(error), phase='switch')
+        if isinstance(error, proxy.ProxyUnverified):
+            end('error', {'state': 'unverified', 'release': None}, fail=failure)
+            return
         journal('rollback')
         try:
             live = runtime.active_slots()
             if live.get('web') != old_slots['web']:
                 runtime.switch_proxy({'web': old_slots['web']})
             runtime.smoke(current)
-            _remove_slot(runtime, 'web', new_slot)
         except Exception as rollback_error:
             failure['rollback'] = dict(diagnose(rollback_error), phase='rollback')
             end('error', {'state': 'unverified', 'release': None}, 'failed', fail=failure)
             return
+        try:
+            _remove_slot(runtime, 'web', new_slot)
+        except Exception:
+            pass
         end('failure', _observe(runtime, current), 'succeeded', fail=failure)
         return
     try:
@@ -545,15 +639,21 @@ def _apply_web_slots(store, runtime, ident, manifest, current, old_slots, journa
         runtime.smoke(manifest)
     except Exception as error:
         failure = dict(diagnose(error), phase='smoke')
+        if isinstance(error, proxy.ProxyUnverified):
+            end('error', {'state': 'unverified', 'release': None}, fail=failure)
+            return
         journal('rollback')
         try:
             runtime.switch_proxy({'web': old_slots['web']})
             runtime.smoke(current)
-            _remove_slot(runtime, 'web', new_slot)
         except Exception as rollback_error:
             failure['rollback'] = dict(diagnose(rollback_error), phase='rollback')
             end('error', {'state': 'unverified', 'release': None}, 'failed', fail=failure)
             return
+        try:
+            _remove_slot(runtime, 'web', new_slot)
+        except Exception:
+            pass
         end('failure', _observe(runtime, current), 'succeeded', fail=failure)
         return
     journal('retire')
@@ -589,7 +689,7 @@ def _apply_offline_slots(store, runtime, ident, manifest, current, old_slots, jo
         if step == 'stop':
             finish('error', agent.stopped(runtime))
             return
-        if not runtime.halt():
+        if not agent.halt(runtime):
             failure['recovery'] = 'writer stop unverified'
             finish('error', {'state': 'unverified', 'release': None})
             return
@@ -623,7 +723,7 @@ def _apply_offline_slots(store, runtime, ident, manifest, current, old_slots, jo
         if step == 'server':
             finish('error', agent.stopped(runtime))
             return
-        if not runtime.halt():
+        if not agent.halt(runtime):
             failure['recovery'] = 'writer stop unverified'
             finish('error', {'state': 'unverified', 'release': None})
             return
@@ -654,6 +754,46 @@ def _apply_offline_slots(store, runtime, ident, manifest, current, old_slots, jo
                    'current_migrations_sha256': digest(observed) if observed else None})
 
 
+def _history_status(runtime, state, active):
+    try:
+        actual_digest = digest(runtime.metadata())
+    except Exception:
+        return 'unknown', None
+    recorded = active.get('evidence_migrations') or {}
+    old = state.get('current_migrations_sha256') or recorded.get('baseline')
+    if old and actual_digest == old:
+        return 'old', actual_digest
+    if recorded.get('candidate') and actual_digest == recorded.get('candidate'):
+        return 'candidate', actual_digest
+    return 'unknown', actual_digest
+
+
+def _fix_proxy_pointers(runtime):
+    try:
+        active = runtime.active_slots()
+    except Exception:
+        return False
+    changes = {}
+    for service in SERVICES:
+        pointed = active.get(service)
+        if pointed not in proxy.SLOTS:
+            continue
+        alternate = proxy.other(pointed)
+        if service == 'sync':
+            if not runtime.sync_slot_ready(pointed) and runtime.sync_slot_ready(alternate):
+                changes[service] = alternate
+        else:
+            if not runtime.slot_healthy(service, pointed) and runtime.slot_healthy(service, alternate):
+                changes[service] = alternate
+    if not changes:
+        return False
+    try:
+        runtime.switch_proxy(changes)
+        return True
+    except Exception:
+        return False
+
+
 def recover_slots(store, runtime):
     import agent
     state = store.read()
@@ -676,6 +816,15 @@ def recover_slots(store, runtime):
         state['paused'] = True
         store.save(state)
         return
+    try:
+        runtime.repair_proxy()
+    except Exception as error:
+        failure['recovery'] = 'proxy repair unverified'
+        failure['proxy'] = dict(diagnose(error), phase='repair')
+        agent.finish(store, active['id'], 'error', running={'state': 'unverified', 'release': None},
+                     requested=requested, failure=failure,
+                     rollback='failed' if phase == 'rollback' else 'not_attempted')
+        return
     if active.get('offline'):
         if phase == 'prepare':
             agent.finish(store, active['id'], 'failure', running=agent.serving(current),
@@ -686,33 +835,62 @@ def recover_slots(store, runtime):
         return
     old_slots = active.get('slots') or {}
     services = ('web',) if kind == 'web' else ('web', 'server', 'sync')
-    before_switch = phase in ('prepare', 'backup', 'candidates', 'switch')
-    switched = False
+    switched = phase in ('sync', 'smoke', 'retire', 'rollback')
     if phase == 'switch':
         try:
             switched = runtime.active_slots() != old_slots
         except Exception:
             switched = True
-    if before_switch and not switched:
+    proof = active.get('proven_history')
+    history_phase = kind == 'full' and phase in ('candidates', 'switch', 'sync', 'smoke', 'retire', 'rollback')
+    history_status, actual_digest = ('skip', None)
+    if history_phase:
+        history_status, actual_digest = _history_status(runtime, state, active)
+    if not switched and phase in ('prepare', 'backup', 'candidates', 'switch'):
         try:
             live = runtime.active_slots()
-            if old_slots and live == old_slots:
-                new_slots = {s: proxy.other(old_slots[s]) for s in services}
-                _remove_slots(runtime, new_slots, services)
-            else:
+        except Exception:
+            live = None
+        if not old_slots or live != old_slots:
+            agent.finish(store, active['id'], 'error', running={'state': 'unverified', 'release': None},
+                         requested=requested, failure=failure)
+            return
+        if phase in ('prepare', 'backup'):
+            try:
+                _remove_slots(runtime, {s: proxy.other(old_slots[s]) for s in services}, services)
+            except Exception:
                 agent.finish(store, active['id'], 'error', running={'state': 'unverified', 'release': None},
                              requested=requested, failure=failure)
                 return
+            agent.finish(store, active['id'], 'failure', running=agent.serving(current),
+                         requested=requested, failure=failure)
+            return
+        if history_status == 'unknown':
+            failure['migration_history'] = 'unknown'
+            agent.finish(store, active['id'], 'error', running={'state': 'unverified', 'release': None},
+                         requested=requested, failure=failure,
+                         rollback='failed' if phase == 'rollback' else 'not_attempted')
+            return
+        try:
+            _remove_slots(runtime, {s: proxy.other(old_slots[s]) for s in services}, services)
         except Exception:
             agent.finish(store, active['id'], 'error', running={'state': 'unverified', 'release': None},
                          requested=requested, failure=failure)
             return
+        commit = {'current_migrations_sha256': actual_digest} if history_status == 'candidate' else None
         agent.finish(store, active['id'], 'failure', running=agent.serving(current),
-                     requested=requested, failure=failure)
+                     requested=requested, failure=failure, commit=commit)
         return
+    if switched and history_phase and history_status == 'unknown':
+        failure['migration_history'] = 'unknown'
+    _fix_proxy_pointers(runtime)
+    commit = None
+    if switched and history_phase and history_status == 'candidate':
+        commit = {'current_migrations_sha256': actual_digest}
     agent.finish(store, active['id'], 'error', running={'state': 'unverified', 'release': None},
                  requested=requested, failure=failure,
-                 rollback='failed' if phase == 'rollback' else 'not_attempted')
+                 rollback='failed' if phase == 'rollback' else 'not_attempted',
+                 proof=proof if proof else None, commit=commit)
 
 
 def rollback_slots(store, runtime, github):
@@ -724,6 +902,7 @@ def rollback_slots(store, runtime, github):
     if is_web(current):
         return _rollback_web_slots(store, runtime, github, current, previous)
     runtime.prepare_rollback(current, previous, evidence=state.get('current_evidence'))
+    require(runtime.sync_holds_lock(), 'running sync does not hold the leader advisory lock')
     deployment = github.repo('/deployments', {'ref': current['sha'], 'task': 'rollback',
         'environment': 'production', 'auto_merge': False, 'required_contexts': [],
         'production_environment': True, 'payload': dict(previous, rollback_proof=current),
@@ -775,12 +954,14 @@ def rollback_slots(store, runtime, github):
         failure = dict(diagnose(error), phase=phase)
         journal('rollback')
         try:
-            _restore_old(runtime, current, old_slots, new_slots, services)
+            result = _restore_old(runtime, current, old_slots, new_slots, services, previous)
             runtime.smoke(current)
         except Exception as rollback_error:
             failure['rollback'] = dict(diagnose(rollback_error), phase='rollback')
             end('error', {'state': 'unverified', 'release': None}, 'failed')
             raise
+        if not result['sync_verified']:
+            failure['sync_rollback'] = result['sync_failure']
         end('error', _observe(runtime, current), 'failed')
         raise
     journal('retire')
@@ -869,6 +1050,72 @@ def _rollback_web_slots(store, runtime, github, current, previous):
     return ident
 
 
+def restore_current(store, runtime, github=None):
+    import agent
+    state = store.read()
+    require(state.get('paused') and not state.get('active'),
+            'restore-current requires paused automation and no replacement')
+    current = validate(state['current'])
+    runtime.repair_proxy()
+    if runtime.observe_state(current)['state'] == 'serving':
+        runtime.smoke(current)
+        return runtime.active_slots()
+    active = runtime.active_slots()
+    target = {}
+    for service in SERVICES:
+        pointed = active[service]
+        alternate = proxy.other(pointed)
+        if runtime.slot_image_matches(service, pointed, current):
+            target[service] = pointed
+        elif runtime.slot_image_matches(service, alternate, current):
+            target[service] = alternate
+        else:
+            target[service] = alternate
+    for service, timeout in (('server', SERVER_START_SECONDS), ('web', CLIENT_START_SECONDS)):
+        slot = target[service]
+        if not (runtime.slot_image_matches(service, slot, current)
+                and runtime.slot_healthy(service, slot)):
+            runtime.start_slot(service, slot, current, timeout)
+        require(runtime.slot_image_matches(service, slot, current), 'current image not running')
+    live = runtime.active_slots()
+    if live.get('server') != target['server']:
+        runtime.switch_proxy({'server': target['server']})
+    live = runtime.active_slots()
+    if live.get('web') != target['web']:
+        runtime.switch_proxy({'web': target['web']})
+    sync_target = target['sync']
+    unverified_syncs = set()
+    for slot in proxy.SLOTS:
+        if slot == sync_target:
+            continue
+        for cid in runtime.slot_containers('sync', slot):
+            if runtime.container_running(cid):
+                release_hint = current if runtime.slot_image_matches('sync', slot, current) else None
+                verified, _reason = runtime.stop_sync_verified(cid, release_hint)
+                if not verified:
+                    unverified_syncs.add(slot)
+    if not runtime.sync_slot_ready(sync_target):
+        if not (runtime.slot_image_matches('sync', sync_target, current)
+                and runtime.slot_healthy('sync', sync_target)):
+            runtime.start_slot('sync', sync_target, current, CLIENT_START_SECONDS)
+        runtime.wait_sync_state(runtime.slot_container('sync', sync_target), current, 'ready')
+    live = runtime.active_slots()
+    if live.get('sync') != sync_target:
+        runtime.switch_proxy({'sync': sync_target})
+    for service in SERVICES:
+        for slot in proxy.SLOTS:
+            if slot == target[service]:
+                continue
+            if service == 'sync' and slot in unverified_syncs:
+                continue
+            try:
+                _remove_slot(runtime, service, slot)
+            except Exception:
+                pass
+    runtime.smoke(current)
+    return runtime.active_slots()
+
+
 def _update_config(config_path, topology):
     path = Path(config_path)
     config = json.loads(path.read_text())
@@ -894,14 +1141,65 @@ def _update_config(config_path, topology):
             os.unlink(name)
 
 
+def _legacy_container_ids(runtime, service):
+    raw = command(['docker', 'ps', '-aq', '--filter',
+                   'label=com.docker.compose.project=' + runtime.config['project'],
+                   '--filter', 'label=com.docker.compose.service=' + service], env=runtime.env).decode().split()
+    return raw
+
+
+def _remove_legacy_containers(runtime):
+    for service in SERVICES:
+        try:
+            ids = _legacy_container_ids(runtime, service)
+        except Exception:
+            ids = []
+        for cid in ids:
+            try:
+                if runtime.container_running(cid):
+                    runtime.stop_container(cid, 90)
+                runtime.remove_container(cid)
+            except Exception:
+                pass
+
+
 def adopt(store, runtime, config_path):
     import agent
     state = store.read()
-    require(not state.get('active'), 'replacement active')
+    require(state.get('paused') and not state.get('active'),
+            'adopt-slots requires paused automation and no active replacement')
     current = validate(state['current'])
-    require(not runtime.slots_dir.joinpath(proxy.ACTIVE_NAME).exists()
-            and not runtime.slots_dir.joinpath(proxy.CONFIG_NAME).exists(),
-            'proxy state already exists')
+    proxy_dir = runtime.slots_dir
+    active_file = proxy_dir / proxy.ACTIVE_NAME
+    config_file = proxy_dir / proxy.CONFIG_NAME
+    proxy_present = active_file.exists() or config_file.exists()
+    if proxy_present:
+        require(active_file.exists() and config_file.exists(), 'incomplete proxy state')
+        active = proxy.read_active(proxy_dir)
+        require(active == {'web': 'a', 'server': 'a', 'sync': 'a'},
+                'proxy state is not the adopted layout')
+        runtime.legacy_mode = False
+        runtime.current = current
+        runtime.compose('up', '-d', '--no-build', '--no-deps', '--pull', 'never', 'proxy',
+                        release=current)
+        runtime.repair_proxy()
+        for service, timeout in (('server', SERVER_START_SECONDS), ('web', CLIENT_START_SECONDS),
+                                 ('sync', CLIENT_START_SECONDS)):
+            require(runtime.slot_image_matches(service, 'a', current), 'adopted slot image mismatch')
+            if not runtime.slot_healthy(service, 'a'):
+                runtime.start_slot(service, 'a', current, timeout)
+        runtime.wait_sync_state(runtime.slot_container('sync', 'a'), current, 'ready')
+        require(runtime.observe_state(current)['state'] == 'serving', 'adopted slots are not serving')
+        runtime.smoke(current)
+        _remove_legacy_containers(runtime)
+        topology = runtime.topology()
+        _update_config(config_path, topology)
+        state = store.read()
+        state['active'] = None
+        state['previous'] = None
+        state['paused'] = True
+        store.save(state)
+        return int(time.time())
     runtime.legacy_mode = True
     runtime.current = current
     try:
@@ -999,5 +1297,7 @@ def adopt(store, runtime, config_path):
     _update_config(config_path, topology)
     state = store.read()
     state['active'] = None
+    state['previous'] = None
+    state['paused'] = True
     store.save(state)
     return identity

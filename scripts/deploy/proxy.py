@@ -18,6 +18,10 @@ except ImportError:
     _spec.loader.exec_module(_release)
     Rejected = _release.Rejected
 
+class ProxyUnverified(Rejected):
+    """The rollback reload could not be confirmed by the live fingerprint."""
+
+
 SLOTS = ('a', 'b')
 SLOTTED = ('web', 'server', 'sync')
 ACTIVE_NAME = 'active.json'
@@ -195,26 +199,49 @@ def _commit(directory, active, run, previous):
         raise Rejected('nginx did not load the new config')
 
 
-def _wait_loaded(active, run):
+def _probe_fingerprint(active, run):
     command = 'wget -q -O - http://127.0.0.1:%d%s | grep -q %s' % (
         FINGERPRINT_PORT, HEALTH_PATH, _fingerprint(active))
+    return _passes(run, ['sh', '-c', command])
+
+
+def _wait_loaded(active, run):
     deadline = time.monotonic() + RELOAD_TIMEOUT
     while True:
-        if _passes(run, ['sh', '-c', command]):
+        if _probe_fingerprint(active, run):
             return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.05)
 
 
-# 되돌리기 reload 결과는 무시한다. 그 reload 도 실패하면 파일만 옛 상태로 남는다.
+def repair(directory, run):
+    """Make both files and the live fingerprint match active.json, or raise ProxyUnverified."""
+    directory = Path(directory)
+    active = read_active(directory)
+    expected = render(active)
+    if _live(directory) != expected:
+        _commit(directory, active, run, active)
+    else:
+        _write_active(directory, active)
+        if not _probe_fingerprint(active, run):
+            _passes(run, ['nginx', '-s', 'reload', '-c', posixpath.join(CONTAINER_DIR, CONFIG_NAME)])
+            if not _wait_loaded(active, run):
+                raise ProxyUnverified('nginx repair not verified')
+    if not _wait_loaded(active, run):
+        raise ProxyUnverified('nginx repair not verified')
+    return active
+
+
 def _rollback(directory, previous, run):
     side = directory / SIDE_NAME
     _write(side, render(previous))
     os.replace(str(side), str(directory / CONFIG_NAME))
     _sync(directory)
     _write_active(directory, previous)
-    _passes(run, ['nginx', '-s', 'reload', '-c', posixpath.join(CONTAINER_DIR, CONFIG_NAME)])
+    reloaded = _passes(run, ['nginx', '-s', 'reload', '-c', posixpath.join(CONTAINER_DIR, CONFIG_NAME)])
+    if not reloaded or not _wait_loaded(previous, run):
+        raise ProxyUnverified('nginx rollback not verified')
 
 
 def _drop(path):

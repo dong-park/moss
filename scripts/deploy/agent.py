@@ -123,6 +123,14 @@ def recover(store,runtime):
         import slots
         return slots.recover_slots(store,runtime)
     state=store.read(); active=state.get('active')
+    if active and active.get('kind')=='adopt':
+        # The layout is still legacy: never stop either side; record interruption and pause.
+        state['attempts'][str(active['id'])]={'outcome':'error','sha':None,
+            'requested':active.get('requested'),'running':{'state':'unverified','release':None},
+            'rollback':'not_attempted','baseline':release_label(state['current']),'time':int(time.time()),
+            'phases':active.get('phases',{}),'failure':{'phase':active.get('phase'),'code':'interrupted'}}
+        state['active']=None; state['paused']=True
+        store.save(state); return
     if active:
         # A crash can occur between a Docker side effect and its journal write. Never infer DB safety.
         requested=active.get('requested',(active.get('manifest') or {}).get('sha'))

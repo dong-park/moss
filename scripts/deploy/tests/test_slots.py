@@ -45,6 +45,12 @@ class FakeSlotRuntime:
         self.apply_migrations = False
         self.sync_exit = 0
         self.marker_ok = True
+        self.repair_error = None
+        self.drain_fail = {}
+        self.box_options = {}
+        self.fail_server_after_start = False
+        self.fail_server_rows = None
+        self.metadata_error = None
         self.current = None
         self.evidence = None
         self.observed_migrations = None
@@ -61,8 +67,10 @@ class FakeSlotRuntime:
                 self.images[version['images'][service]] = 'id:' + version['images'][service]
         for service in release.SERVICES:
             key = item(service, 'a')
-            self.containers[key] = {'running': True, 'image': old['images'][service],
-                                    'slot': 'a', 'service': service, 'exit': 0, 'marker': True}
+            box = {'running': True, 'image': old['images'][service],
+                   'slot': 'a', 'service': service, 'exit': 0, 'marker': True}
+            box.update(self.box_options.get(key, {}))
+            self.containers[key] = box
         self.leader = 'a'
         self.proxy = {'web': 'a', 'server': 'a', 'sync': 'a'}
 
@@ -92,6 +100,8 @@ class FakeSlotRuntime:
 
     def metadata(self):
         self.fire('metadata')
+        if self.metadata_error is not None:
+            raise self.metadata_error
         return copy.deepcopy(self.db_history)
 
     def migration_compatible(self, m):
@@ -115,6 +125,35 @@ class FakeSlotRuntime:
                 return {'state': 'unverified', 'release': None}
         return agent.serving(version)
 
+    def repair_proxy(self):
+        self.fire('repair_proxy')
+        if self.repair_error is not None:
+            raise self.repair_error
+        return dict(self.proxy)
+
+    def slot_image_matches(self, service, slot, version):
+        box = self.containers.get(item(service, slot))
+        return bool(box and box['image'] == version['images'][service])
+
+    def slot_healthy(self, service, slot):
+        box = self.containers.get(item(service, slot))
+        return bool(box and box['running'] and box.get('healthy', True))
+
+    def sync_slot_ready(self, slot):
+        box = self.containers.get(item('sync', slot))
+        return bool(box and box['running'] and self.leader == slot)
+
+    def prepare_rollback(self, current, previous, evidence=None):
+        self.fire('prepare_rollback')
+
+    def observe(self, version):
+        self.fire('observe')
+        if self.observe_state(version)['state'] != 'serving':
+            raise Rejected('running service differs from recorded current')
+        self.metadata()
+        self.smoke(version)
+        return {'migrations_sha256': release.digest(self.db_history)}
+
     def clean_inactive(self, services):
         self.fire('clean_inactive')
         for service in services:
@@ -126,10 +165,16 @@ class FakeSlotRuntime:
     def start_slot(self, service, slot, version, timeout):
         self.fire('start_slot', service, slot)
         key = item(service, slot)
-        self.containers[key] = {'running': True, 'image': version['images'][service],
-                                'slot': slot, 'service': service, 'exit': 0, 'marker': True}
+        box = {'running': True, 'image': version['images'][service],
+               'slot': slot, 'service': service, 'exit': 0, 'marker': True}
+        box.update(self.box_options.get(key, {}))
+        self.containers[key] = box
         if service == 'server' and self.apply_migrations:
             self.db_history = copy.deepcopy(self.candidate_rows)
+        if service == 'server' and self.fail_server_after_start:
+            if self.fail_server_rows is not None:
+                self.db_history = copy.deepcopy(self.fail_server_rows)
+            raise RuntimeError('candidate server failed')
         if service == 'sync' and self.leader is None:
             self.leader = slot
 
@@ -161,8 +206,12 @@ class FakeSlotRuntime:
         if not box['running']:
             return
         box['running'] = False
-        box['exit'] = self.sync_exit if box['service'] == 'sync' else 143
-        box['marker'] = self.marker_ok
+        if box['service'] == 'sync':
+            box['exit'] = box.get('exit_on_stop', 1 if box.get('savefail') else 0)
+            box['marker'] = box.get('marker_ok', not box.get('savefail'))
+        else:
+            box['exit'] = 143
+            box['marker'] = self.marker_ok
         if box['service'] == 'sync' and self.leader == box['slot']:
             self.leader = None
             self.promote()
@@ -180,6 +229,24 @@ class FakeSlotRuntime:
         actual = 'ready' if self.leader == box['slot'] else 'standby'
         if not box['running'] or actual != want:
             raise Rejected('sync did not become ' + want)
+        return True
+
+    def stop_sync_verified(self, cid, release=None):
+        self.fire('stop_sync_verified', cid)
+        box = self.container_obj(cid)
+        standby = self.leader != box['slot']
+        force = self.drain_fail.get(box['slot']) or self.drain_fail.get(cid)
+        self.stop_container(cid, 90)
+        if force:
+            return False, force
+        if not standby:
+            if box['exit'] != 0:
+                return False, 'sync failed graceful stop'
+            if box.get('marker') is not True:
+                return False, 'sync durable drain marker absent'
+        elif box.get('marker') is not True:
+            return False, 'sync durable drain marker absent'
+        return True, None
 
     def stop_old_sync(self, cid, version):
         self.fire('stop_old_sync')
@@ -519,7 +586,7 @@ class TableTest(Base):
 
     def test_sync_save_failure_restarts_old_sync_and_cleans_candidates(self):
         self.rt.mode = 'online'
-        self.rt.sync_exit = 1
+        self.rt.containers['sync-a']['savefail'] = True
         self.apply()
         attempt = self.attempt()
         self.assertEqual(attempt['outcome'], 'failure')

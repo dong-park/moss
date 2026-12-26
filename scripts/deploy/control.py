@@ -82,7 +82,7 @@ def rollback(store,runtime,github):
 def parse(argv=None):
     parser=argparse.ArgumentParser()
     parser.add_argument('--config',default='/etc/moss-deploy/config.json')
-    parser.add_argument('command',choices=['retry','rollback-previous','adopt-slots'])
+    parser.add_argument('command',choices=['retry','rollback-previous','adopt-slots','restore-current'])
     parser.add_argument('deployment_id',type=int,nargs='?')
     return parser.parse_args(argv)
 
@@ -102,6 +102,13 @@ def main(args=None):
             runtime=SlotRuntime(config,github)
         else:
             runtime=Runtime(config,github)
+        if args.command=='restore-current':
+            require(args.deployment_id is None,'restore-current takes no target')
+            require(slots_layout,'restore-current requires slots layout')
+            from slots import restore_current
+            restore_current(store,runtime,github)
+            print('Restored current release; automation remains paused')
+            return
         if args.command=='retry':
             require(args.deployment_id is not None,'retry requires an existing deployment ID')
             print(retry(store,github,args.deployment_id))
