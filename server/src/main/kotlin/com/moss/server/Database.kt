@@ -166,6 +166,7 @@ object DatabaseFactory {
         val config = Flyway.configure().dataSource(
             if (limited) LimitedDataSource(dataSource) else dataSource,
         ).locations(*locations)
+        if (limited) config.group(true)
         config.load().migrate()
     }
 

@@ -47,7 +47,7 @@ class MigrationTest(unittest.TestCase):
 
     def test_online_shapes(self):
         self.online(15, """
-            create table if not exists new_table (
+            create table new_table (
                 id uuid primary key,
                 owner uuid not null references users (id) on delete cascade,
                 state text not null default 'x' check (state in ('x')),
@@ -69,6 +69,95 @@ class MigrationTest(unittest.TestCase):
         """, 'two')
         self.assertEqual(migrations.classify(self.dir, 14), {'mode': 'online', 'versions': [15, 16]})
 
+    def test_standard_string_backslash_does_not_hide_following_drop(self):
+        self.online(15, "create table x (note text default '\\'); drop table boards; --');\n")
+        with self.assertRaises(Rejected):
+            migrations.classify(self.dir, 14)
+
+    def test_escape_string_backslash_hides_semicolon_and_drop(self):
+        self.online(15, "create table x (note text default E'\\'; drop table boards; --');\n")
+        self.assertEqual(migrations.classify(self.dir, 14), {'mode': 'online', 'versions': [15]})
+
+    def test_unicode_bit_hex_and_line_continued_strings(self):
+        self.online(15, r"""
+            create table u (note text default U&'\0027; drop table boards; --');
+            create table b (bits bit(4) default B'0101');
+            create table h (bits bit(4) default X'F');
+            create table c (note text default 'a'
+                '; drop table boards; --');
+        """)
+        self.assertEqual(migrations.classify(self.dir, 14), {'mode': 'online', 'versions': [15]})
+
+    def test_offline_after_unicode_bit_and_line_continued_strings(self):
+        for label, sql in {
+            'unicode': "create table u (note text default U&'a'); drop table boards;",
+            'bit': "create table b (bits bit(4) default B'0101'); drop table boards;",
+            'hex': "create table h (bits bit(4) default X'F'); drop table boards;",
+            'continued': "create table c (note text default 'a'\n'b'); drop table boards;",
+        }.items():
+            with self.subTest(label=label):
+                path = self.dir / 'V15__strings.sql'
+                path.write_text('-- moss:online\n' + sql + '\n', encoding='utf-8')
+                with self.assertRaises(Rejected):
+                    migrations.classify(self.dir, 14)
+                path.unlink()
+
+    def test_unterminated_string_is_offline(self):
+        self.online(15, "create table x (note text default 'unterminated\n); drop table boards;\n")
+        with self.assertRaises(Rejected):
+            migrations.classify(self.dir, 14)
+
+    def test_unique_index_on_existing_table_is_offline(self):
+        self.online(15, "create unique index boards_name_uidx on boards (name);\n")
+        with self.assertRaises(Rejected):
+            migrations.classify(self.dir, 14)
+
+    def test_non_constant_defaults_and_unknown_types_on_add_column_are_offline(self):
+        for label, sql in {
+            'now': 'alter table boards add column x timestamptz default now();',
+            'random': 'alter table boards add column x uuid default gen_random_uuid();',
+            'nextval': "alter table boards add column x bigint default nextval('seq');",
+            'serial': 'alter table boards add column x serial;',
+            'bigserial': 'alter table boards add column x bigserial;',
+            'smallserial': 'alter table boards add column x smallserial;',
+            'domain': 'alter table boards add column x my_domain;',
+            'unknown': 'alter table boards add column x citext;',
+        }.items():
+            with self.subTest(label=label):
+                path = self.dir / 'V15__types.sql'
+                path.write_text('-- moss:online\n' + sql + '\n', encoding='utf-8')
+                with self.assertRaises(Rejected):
+                    migrations.classify(self.dir, 14)
+                path.unlink()
+
+    def test_add_column_allowed_types_are_online(self):
+        self.online(15, """
+            alter table boards add column a uuid;
+            alter table boards add column b varchar(20);
+            alter table boards add column c timestamp with time zone;
+            alter table boards add column d jsonb;
+            alter table boards add column e double precision;
+            alter table boards add column f integer[];
+            alter table boards add column g character varying(10);
+        """)
+        self.assertEqual(migrations.classify(self.dir, 14), {'mode': 'online', 'versions': [15]})
+
+    def test_create_table_if_not_exists_is_not_treated_as_new(self):
+        self.online(15, """
+            create table if not exists maybe_exists (id int);
+            alter table maybe_exists add constraint maybe_exists_check check (id > 0);
+        """)
+        with self.assertRaises(Rejected):
+            migrations.classify(self.dir, 14)
+
+    def test_create_unique_index_on_if_not_exists_table_is_offline(self):
+        self.online(15, """
+            create table if not exists maybe_exists (id int, name text);
+            create unique index maybe_exists_name_idx on maybe_exists (name);
+        """)
+        with self.assertRaises(Rejected):
+            migrations.classify(self.dir, 14)
+
     def test_online_with_comments_and_strings_containing_traps(self):
         self.online(15, """
             -- drop table users;
@@ -82,10 +171,14 @@ class MigrationTest(unittest.TestCase):
         """)
         self.assertEqual(migrations.classify(self.dir, 14), {'mode': 'online', 'versions': [15]})
 
-    def test_offline_marker_with_only_online_content_is_rejected(self):
+    def test_offline_marker_with_online_content_is_accepted_as_offline(self):
         self.offline(15, "create table a (id int);\n")
-        with self.assertRaises(Rejected):
-            migrations.classify(self.dir, 14)
+        self.assertEqual(migrations.classify(self.dir, 14), {'mode': 'offline', 'versions': [15]})
+
+    def test_offline_marker_keeps_batch_offline_even_with_online_content(self):
+        self.online(15, "create table a (id int);\n")
+        self.offline(16, "create table b (id int);\n", 'b')
+        self.assertEqual(migrations.classify(self.dir, 14), {'mode': 'offline', 'versions': [15, 16]})
 
     def test_offline_marker_with_mixed_content_is_offline(self):
         self.offline(15, """

@@ -79,6 +79,76 @@ class DatabaseMigrationTest {
     }
 
     @Test
+    fun onlineMigrationsInOneGroupRollBackEarlierPendingMigrationWhenLaterFailsOnLock() {
+        val postgres = EmbeddedPostgres.builder().start()
+        val directory = Files.createTempDirectory("moss-migration-group")
+        try {
+            val dataSource = postgres.postgresDatabase
+            DatabaseFactory.migrate(dataSource)
+            Files.writeString(
+                directory.resolve("V15__create_probe.sql"),
+                "-- moss:online\ncreate table v15_probe (id int);\n",
+            )
+            Files.writeString(
+                directory.resolve("V16__add_col.sql"),
+                "-- moss:online\nalter table boards add column v16_col text;\n",
+            )
+            val locations = arrayOf("classpath:db/migration", "filesystem:$directory")
+            val locker = dataSource.connection
+            try {
+                locker.autoCommit = false
+                locker.createStatement().use { it.execute("LOCK TABLE boards IN ACCESS EXCLUSIVE MODE") }
+                assertFailsWith<Exception> { DatabaseFactory.migrate(dataSource, locations) }
+                assertEquals(
+                    0,
+                    count(
+                        dataSource,
+                        "select count(*) from information_schema.tables " +
+                            "where table_schema = 'public' and table_name = 'v15_probe'",
+                    ),
+                )
+                assertEquals(
+                    0,
+                    count(
+                        dataSource,
+                        "select count(*) from flyway_schema_history where version in ('15', '16')",
+                    ),
+                )
+            } finally {
+                runCatching { locker.rollback() }
+                locker.close()
+            }
+            DatabaseFactory.migrate(dataSource, locations)
+            assertEquals(
+                1,
+                count(
+                    dataSource,
+                    "select count(*) from information_schema.tables " +
+                        "where table_schema = 'public' and table_name = 'v15_probe'",
+                ),
+            )
+            assertEquals(
+                1,
+                count(
+                    dataSource,
+                    "select count(*) from information_schema.columns " +
+                        "where table_name = 'boards' and column_name = 'v16_col'",
+                ),
+            )
+            assertEquals(
+                2,
+                count(
+                    dataSource,
+                    "select count(*) from flyway_schema_history where version in ('15', '16')",
+                ),
+            )
+        } finally {
+            directory.toFile().deleteRecursively()
+            postgres.close()
+        }
+    }
+
+    @Test
     fun onlineMigrationDoesNotLeaveTimeoutsOnPooledConnections() {
         val postgres = EmbeddedPostgres.builder().start()
         val directory = Files.createTempDirectory("moss-migration-pool")

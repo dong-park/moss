@@ -31,6 +31,64 @@ class _BadSql(Exception):
     pass
 
 
+def _read_string(text, i, mode):
+    i += 1
+    value = []
+    n = len(text)
+    if mode in ('bit', 'hex'):
+        allowed = '01' if mode == 'bit' else '0123456789abcdefABCDEF'
+        while i < n:
+            ch = text[i]
+            if ch == "'":
+                if i + 1 < n and text[i + 1] == "'":
+                    raise _BadSql('invalid quoted bit string')
+                return ''.join(value), i + 1
+            if ch.isspace():
+                value.append(ch)
+                i += 1
+                continue
+            if ch in allowed:
+                value.append(ch)
+                i += 1
+                continue
+            raise _BadSql('invalid bit string')
+        raise _BadSql('unterminated string')
+    while i < n:
+        ch = text[i]
+        if ch == "'":
+            if i + 1 < n and text[i + 1] == "'":
+                value.append("'")
+                i += 2
+                continue
+            return ''.join(value), i + 1
+        if ch == '\\' and mode in ('escape', 'unicode'):
+            if i + 1 >= n:
+                raise _BadSql('dangling escape')
+            if mode == 'escape':
+                value.append(text[i + 1])
+                i += 2
+                continue
+            nxt = text[i + 1]
+            if nxt == '\\':
+                value.append('\\')
+                i += 2
+                continue
+            if nxt == '+':
+                digits = text[i + 2:i + 8]
+                if len(digits) != 6 or any(d not in '0123456789abcdefABCDEF' for d in digits):
+                    raise _BadSql('bad unicode escape')
+                i += 8
+            else:
+                digits = text[i + 1:i + 5]
+                if len(digits) != 4 or any(d not in '0123456789abcdefABCDEF' for d in digits):
+                    raise _BadSql('bad unicode escape')
+                i += 5
+            continue
+        value.append(ch)
+        i += 1
+    raise _BadSql('unterminated string')
+
+
 def _scan(text):
     tokens = []
     statements = []
@@ -66,31 +124,23 @@ def _scan(text):
                 tokens = []
             i += 1
             continue
-        if c == "'" or (c in 'eE' and i + 1 < n and text[i + 1] == "'"):
-            if c != "'":
-                i += 1
-            i += 1
-            value = []
-            closed = False
-            while i < n:
-                ch = text[i]
-                if ch == '\\' and i + 1 < n:
-                    value.append(text[i + 1])
-                    i += 2
-                    continue
-                if ch == "'":
-                    if i + 1 < n and text[i + 1] == "'":
-                        value.append("'")
-                        i += 2
-                        continue
-                    i += 1
-                    closed = True
-                    break
-                value.append(ch)
-                i += 1
-            if not closed:
-                raise _BadSql('unterminated string')
-            tokens.append(('string', ''.join(value)))
+        if c == "'":
+            value, i = _read_string(text, i, 'plain')
+            tokens.append(('string', value))
+            continue
+        quote_at = None
+        mode = 'plain'
+        if c in 'eE' and i + 1 < n and text[i + 1] == "'":
+            quote_at, mode = i + 1, 'escape'
+        elif c in 'bB' and i + 1 < n and text[i + 1] == "'":
+            quote_at, mode = i + 1, 'bit'
+        elif c in 'xX' and i + 1 < n and text[i + 1] == "'":
+            quote_at, mode = i + 1, 'hex'
+        elif c in 'uU' and i + 2 < n and text[i + 1] == '&' and text[i + 2] == "'":
+            quote_at, mode = i + 2, 'unicode'
+        if quote_at is not None:
+            value, i = _read_string(text, quote_at, mode)
+            tokens.append(('string', value))
             continue
         if c == '"':
             i += 1
@@ -207,6 +257,68 @@ def _constant_default(tokens):
     return False
 
 
+_ALLOWED_TYPES = {
+    'SMALLINT', 'INT2', 'INTEGER', 'INT', 'INT4', 'BIGINT', 'INT8',
+    'TEXT', 'VARCHAR', 'CHARACTER', 'CHAR', 'BOOLEAN', 'BOOL', 'UUID', 'BYTEA',
+    'DATE', 'TIME', 'TIMESTAMP', 'TIMETZ', 'TIMESTAMPTZ', 'NUMERIC', 'DECIMAL',
+    'REAL', 'FLOAT', 'FLOAT4', 'FLOAT8', 'JSON', 'JSONB',
+}
+_PAREN_TYPES = {
+    'VARCHAR', 'CHARACTER', 'CHAR', 'CHARACTER VARYING', 'NUMERIC', 'DECIMAL',
+    'TIME', 'TIMESTAMP', 'TIMETZ', 'TIMESTAMPTZ', 'FLOAT',
+}
+
+
+def _skip_type_modifier(tokens, i):
+    depth = 0
+    j = i
+    while j < len(tokens):
+        kind, _ = tokens[j]
+        if _punct(tokens[j], '('):
+            depth += 1
+        elif _punct(tokens[j], ')'):
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        elif depth == 1:
+            if kind != 'number' and not _punct(tokens[j], ','):
+                return None
+        j += 1
+    return None
+
+
+def _type_allowed(tokens):
+    if not tokens or tokens[0][0] != 'word':
+        return False
+    word = tokens[0][1]
+    i = 1
+    if word in ('CHARACTER', 'CHAR') and i < len(tokens) and _word(tokens[i], 'VARYING'):
+        word = 'CHARACTER VARYING'
+        i += 1
+    elif word == 'DOUBLE':
+        if i >= len(tokens) or not _word(tokens[i], 'PRECISION'):
+            return False
+        word = 'DOUBLE PRECISION'
+        i += 1
+    if word not in _ALLOWED_TYPES and word not in ('CHARACTER VARYING', 'DOUBLE PRECISION'):
+        return False
+    if i < len(tokens) and _punct(tokens[i], '('):
+        if word not in _PAREN_TYPES:
+            return False
+        next_i = _skip_type_modifier(tokens, i)
+        if next_i is None:
+            return False
+        i = next_i
+    if word in ('TIME', 'TIMESTAMP'):
+        if (i + 2 < len(tokens) and tokens[i][0] == 'word'
+                and tokens[i][1] in ('WITH', 'WITHOUT')
+                and _word(tokens[i + 1], 'TIME') and _word(tokens[i + 2], 'ZONE')):
+            i += 3
+    while i + 1 < len(tokens) and _punct(tokens[i], '[') and _punct(tokens[i + 1], ']'):
+        i += 2
+    return i == len(tokens)
+
+
 def _column_def_online(tokens):
     if not tokens:
         return False
@@ -270,9 +382,11 @@ def _column_def_online(tokens):
         if first_constraint is None:
             type_tokens.append(tokens[i])
         i += 1
-    if forbidden or not type_tokens:
+    if forbidden or not _type_allowed(type_tokens):
         return False
-    if has_not_null and not _constant_default(default_expr):
+    if default_expr is not None and not _constant_default(default_expr):
+        return False
+    if has_not_null and default_expr is None:
         return False
     return True
 
@@ -305,7 +419,9 @@ def _statement_online(tokens, created):
     if _word(head, 'CREATE'):
         if len(tokens) >= 2 and _word(tokens[1], 'TABLE'):
             i = 2
+            conditional = False
             if i + 2 < len(tokens) and _word(tokens[i], 'IF') and _word(tokens[i + 1], 'NOT') and _word(tokens[i + 2], 'EXISTS'):
+                conditional = True
                 i += 3
             name, i = _read_name(tokens, i)
             if name is None or i >= len(tokens) or not _punct(tokens[i], '('):
@@ -324,10 +440,13 @@ def _statement_online(tokens, created):
                         return False
             if close is None or close != len(tokens) - 1:
                 return False
-            created.add(name)
+            if not conditional:
+                created.add(name)
             return True
         i = 1
+        unique = False
         if i < len(tokens) and _word(tokens[i], 'UNIQUE'):
+            unique = True
             i += 1
         if i >= len(tokens) or not _word(tokens[i], 'INDEX'):
             return False
@@ -344,6 +463,8 @@ def _statement_online(tokens, created):
             i += 1
         table, i = _read_name(tokens, i)
         if table is None or i >= len(tokens):
+            return False
+        if unique and table not in created:
             return False
         return True
     if _word(head, 'ALTER'):
@@ -409,8 +530,7 @@ def classify(directory, after):
         if version >= MARKER_VERSION:
             if marker == 'online' and not online:
                 raise Rejected('migration is marked online but contains offline statements')
-            if marker == 'offline' and online:
-                raise Rejected('migration is marked offline but contains only online statements')
+            online = online and marker == 'online'
         classified.append((version, online))
     pending = [(version, online) for version, online in classified if version > after]
     if not pending:
