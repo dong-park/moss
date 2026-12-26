@@ -674,12 +674,7 @@
       "importing": "가져오는 중…",
       "done": "닫기"
     },
-    "mode": {
-      "label": "방식",
-      "merge": "병합 (겹치는 id는 건너뛰기)",
-      "overwrite": "덮어쓰기 (기존 데이터 삭제)"
-    },
-    "overwriteWarning": "기존 카드·보드·연결이 모두 지워져요. 계속할까요?",
+    "mergeNote": "지금 있는 메모는 그대로 두고, 없는 것만 더해요.",
     "error": {
       "invalidFile": "zip 파일이 아니거나 비어 있어요.",
       "noManifest": "manifest.json이 없어요.",

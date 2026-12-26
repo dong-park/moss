@@ -19,7 +19,8 @@ function formatSkipped(report: ImportReport): string {
 }
 
 /**
- * .moss 번들 가져오기 — 덮어쓰기/병합 확인 + ImportReport 요약.
+ * .moss 번들 가져오기 — 병합만 한다. ImportReport 요약을 보여 준다.
+ * 덮어쓰기는 모든 보드를 비우고 그 삭제가 서버와 다른 기기로 퍼진다. 막을 방법이 생길 때까지 고를 수 없다.
  */
 export function ImportDialog() {
   const t = useT();
@@ -31,17 +32,13 @@ export function ImportDialog() {
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [mode, setMode] = useState<"merge" | "overwrite">("merge");
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
-  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
 
   const reset = () => {
     setFile(null);
     setError(null);
     setReport(null);
-    setConfirmOverwrite(false);
-    setMode("merge");
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -77,13 +74,9 @@ export function ImportDialog() {
 
   const runImport = async () => {
     if (!file) return;
-    if (mode === "overwrite" && !confirmOverwrite) {
-      setConfirmOverwrite(true);
-      return;
-    }
     setError(null);
     try {
-      const result = await importBundle(file, mode);
+      const result = await importBundle(file, "merge");
       setReport(result);
       await loadFromStorage();
     } catch (err) {
@@ -120,36 +113,7 @@ export function ImportDialog() {
                 onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
               />
 
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium text-text">
-                  {t("import.mode.label")}
-                </legend>
-                <label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="import-mode"
-                    checked={mode === "merge"}
-                    onChange={() => {
-                      setMode("merge");
-                      setConfirmOverwrite(false);
-                    }}
-                  />
-                  {t("import.mode.merge")}
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="import-mode"
-                    checked={mode === "overwrite"}
-                    onChange={() => setMode("overwrite")}
-                  />
-                  {t("import.mode.overwrite")}
-                </label>
-              </fieldset>
-
-              {confirmOverwrite && mode === "overwrite" && (
-                <p className="text-sm text-amber-700">{t("import.overwriteWarning")}</p>
-              )}
+              <p className="text-sm text-text-muted">{t("import.mergeNote")}</p>
 
               {error && (
                 <p className="text-sm text-red-600" role="alert">
