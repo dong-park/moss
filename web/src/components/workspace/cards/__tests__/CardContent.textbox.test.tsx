@@ -22,6 +22,7 @@ function seed(card: Partial<Card> = {}): Card {
 
 afterEach(() => {
   useWorkspace.setState({ cards: [], selectedIds: [], editingId: null });
+  localStorage.clear();
 });
 
 describe("FEAT-text-tool · TextboxCardContent", () => {
@@ -49,6 +50,30 @@ describe("FEAT-text-tool · TextboxCardContent", () => {
     });
     expect(screen.getByText("구역 제목")).toBeTruthy();
     expect(screen.queryByLabelText("텍스트 입력")).toBeNull();
+  });
+
+  it("배경 없음·가운데 — 종이와 그림자가 없고, 편집 중에도 가운데다", () => {
+    const look = { autoWidth: false, textPaper: "none", textAlign: "center" } as const;
+    seed(look);
+    const { container, unmount } = renderCard("textbox", { content: "연차", editing: false, card: { id: "tb", ...look } });
+    const root = container.querySelector<HTMLElement>("[data-textbox-root]")!;
+    expect(root.style.background).toBe("");
+    expect(root.style.boxShadow).toBe("");
+    expect(screen.getByText("연차").style.textAlign).toBe("center");
+    unmount();
+    renderCard("textbox", { content: "연차", editing: true, card: { id: "tb", ...look } });
+    expect(screen.getByLabelText("텍스트 입력").style.textAlign).toBe("center");
+  });
+
+  it("막대에서 배경과 정렬을 고른다. 옛 텍스트는 흰 종이·왼쪽이 켜져 있다", () => {
+    const card = seed();
+    useWorkspace.setState({ selectedIds: ["tb"] });
+    renderCard("textbox", { content: "본문", editing: false, card });
+    const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
+    expect([pressed("흰 종이"), pressed("왼쪽 정렬"), pressed("배경 없음")]).toEqual(["true", "true", "false"]);
+    fireEvent.click(screen.getByRole("button", { name: "배경 없음" }));
+    fireEvent.click(screen.getByRole("button", { name: "가운데 정렬" }));
+    expect(useWorkspace.getState().cards[0]).toMatchObject({ textPaper: "none", textAlign: "center" });
   });
 
   it("Esc — 내용이 있으면 onCommitEdit", () => {

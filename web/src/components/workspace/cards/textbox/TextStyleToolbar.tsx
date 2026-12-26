@@ -10,15 +10,38 @@ import {
   useWorkspace,
   type Card,
 } from "@/state/workspace";
-import type { TextSize } from "@/state/db/schema";
+import type { TextAlign, TextPaper, TextSize } from "@/state/db/schema";
+import { TEXT_ALIGNS, textLook } from "@/state/textLook";
 import { useT } from "@/i18n/Provider";
 import { isCommitEnter } from "../../ime";
 import { TEXT_COLOR_PRESETS, TEXT_DEFAULT_COLOR } from "./style";
 
 const SIZES: TextSize[] = ["s", "m", "l", "xl"];
+const PAPERS: TextPaper[] = ["none", "white"];
+const ALIGN_LINES: Record<TextAlign, [number, number][]> = {
+  left: [[2, 14], [2, 9], [2, 12]],
+  center: [[2, 14], [4.5, 11.5], [3, 13]],
+  right: [[2, 14], [7, 14], [4, 14]],
+};
+
+function AlignIcon({ align }: { align: TextAlign }) {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+      {ALIGN_LINES[align].map(([x1, x2], i) => (
+        <line key={i} x1={x1} x2={x2} y1={4 + i * 4} y2={4 + i * 4} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      ))}
+    </svg>
+  );
+}
+
+const lookButton = (active: boolean) =>
+  [
+    "flex h-6 min-w-7 cursor-pointer items-center justify-center rounded-md px-1.5 text-[12px] font-semibold transition-colors",
+    active ? "bg-panel text-text" : "text-text-soft hover:bg-panel hover:text-text",
+  ].join(" ");
 
 /**
- * FEAT-text-tool §6: 선택된 textbox 위에 뜨는 크기·색 툴바.
+ * FEAT-text-tool §6: 선택된 textbox 위에 뜨는 크기·정렬·배경·색 툴바.
  *
  * 카드 안쪽(Content 루트)에 absolute로 얹는다 — DraggableCard가 textbox만
  * overflow:visible이라 카드 위로 삐져나와도 잘리지 않는다.
@@ -27,6 +50,8 @@ const SIZES: TextSize[] = ["s", "m", "l", "xl"];
 export function TextStyleToolbar({ card }: { card: Card }) {
   const t = useT();
   const setTextStyle = useWorkspace((s) => s.setTextStyle);
+  const setTextLook = useWorkspace((s) => s.setTextLook);
+  const look = textLook(card);
   const fontPx = textboxFontPx(card);
   // 단계 표시는 지금 px가 그 단계 값과 같을 때만 켠다 — 12px처럼 사이 값이면 다 꺼진다.
   const activeSize = card.textSizePx === undefined
@@ -108,6 +133,35 @@ export function TextStyleToolbar({ card }: { card: Card }) {
         />
         px
       </label>
+
+      <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+
+      {TEXT_ALIGNS.map((align) => (
+        <button
+          key={align}
+          type="button"
+          aria-label={t(`workspace.textbox.align.${align}`)}
+          aria-pressed={look.textAlign === align}
+          onClick={() => setTextLook(card.id, { textAlign: align })}
+          className={lookButton(look.textAlign === align)}
+        >
+          <AlignIcon align={align} />
+        </button>
+      ))}
+
+      <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+
+      {PAPERS.map((paper) => (
+        <button
+          key={paper}
+          type="button"
+          aria-pressed={look.textPaper === paper}
+          onClick={() => setTextLook(card.id, { textPaper: paper })}
+          className={lookButton(look.textPaper === paper)}
+        >
+          {t(`workspace.textbox.paper.${paper}`)}
+        </button>
+      ))}
 
       <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
 

@@ -6,6 +6,7 @@ import {
   textboxFontPx,
   useWorkspace,
 } from "@/state/workspace";
+import { textLook } from "@/state/textLook";
 import { useT } from "@/i18n/Provider";
 import { useAutoFocusOnEdit } from "../_shared/useAutoFocusOnEdit";
 import type { CardContentProps } from "../_shared/types";
@@ -16,7 +17,7 @@ import { TEXT_DEFAULT_COLOR, TEXTBOX_AUTO_MAX_WIDTH } from "./style";
 /* ─────────────────────────────────────────────────────────────
  * FEAT-text-tool — 캔버스 위 평문 텍스트(textbox).
  *
- * 종이·제목·그림자 없음. 편집 시 <textarea>(자동 높이), 비편집 시
+ * 흰 종이가 기본이고, textPaper가 "none"이면 글자만 그린다. 편집 시 <textarea>(자동 높이), 비편집 시
  * white-space: pre-wrap 텍스트. 자동 폭이면 숨은 span으로 내용 폭을 재서
  * store의 width 캐시를 갱신한다(§5). 고정 폭이면 지정 폭에서 줄바꿈한다.
  *
@@ -37,6 +38,8 @@ export function TextboxCardContent({
     (s) => s.selectedIds.length === 1 && s.selectedIds[0] === card.id,
   );
 
+  const { textAlign, textPaper } = textLook(card);
+  const plain = textPaper === "none";
   const sizePx = textboxFontPx(card);
   // 새 텍스트 칸의 최소 높이(220×130). 옛 텍스트는 없다 — 내용 높이 그대로.
   const minHeight = card.minHeight;
@@ -99,6 +102,7 @@ export function TextboxCardContent({
     fontWeight: 600,
     letterSpacing: "-0.01em",
     color,
+    textAlign,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     fontFamily: "var(--font-sans)",
@@ -112,10 +116,10 @@ export function TextboxCardContent({
         ...(minHeight !== undefined && !fixedHeight ? { minHeight } : {}),
         padding: `12px ${TEXTBOX_PADDING_X}px`,
         borderRadius: 6,
-        background: "var(--color-card-base)",
-        boxShadow: "var(--shadow-card)",
+        ...(plain ? {} : { background: "var(--color-card-base)", boxShadow: "var(--shadow-card)" }),
       }}
       data-textbox-root
+      data-text-paper={textPaper}
     >
       {/* 자동 폭 측정용 — 화면 밖, 같은 폰트·줄바꿈 없음. */}
       {autoWidth && (

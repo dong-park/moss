@@ -24,6 +24,7 @@ import { CORNER_OUTSET } from "./handleGeometry";
 import { storePhoto } from "./canvasCapture";
 import {
   cardTilt,
+  isPlainText,
   formatDeg,
   isMemoColor,
   MEMO_COLORS,
@@ -1197,7 +1198,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
                 : baseTransform,
         // FEAT-frame-feel T1/D5: 메모판은 기울기·확대 대신 그림자로만 무게를 보여 준다.
         // spec 210: 스티커는 상자가 비쳐 보이면 안 된다 — 그림자는 그림(drop-shadow)이 낸다.
-        boxShadow: lifted && card.kind !== "sticker"
+        // 배경 없는 텍스트도 같다 — 글자 뒤에 상자 그림자가 생기지 않게 한다.
+        boxShadow: lifted && card.kind !== "sticker" && !isPlainText(card)
           ? card.kind === "frame"
             ? "var(--shadow-frame-lift)"
             : "var(--shadow-card-lift)"

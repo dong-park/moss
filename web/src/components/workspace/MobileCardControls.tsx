@@ -3,7 +3,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { FolderPicker, useFinderData } from "@/components/finder/MobileFinder";
-import { useWorkspace } from "@/state/workspace";
+import { useWorkspace, type Card } from "@/state/workspace";
+import { TEXT_ALIGNS, textLook } from "@/state/textLook";
 import { notifyCanvasMoveFailed } from "@/state/canvasEdit";
 import { useT } from "@/i18n/Provider";
 import { layout } from "@/design/tokens";
@@ -65,6 +66,16 @@ export function MobileCardControls({ compact, actions }: { compact: boolean; act
               {url !== null && (
                 <MenuItem onSelect={() => useMobileCanvas.getState().editLink(card.id)}>{t("workspace.mobile.editLink")}</MenuItem>
               )}
+              {card.kind === "textbox" && <>
+                {TEXT_ALIGNS.filter((align) => align !== textLook(card).textAlign).map((align) => (
+                  <MenuItem key={align} onSelect={() => useWorkspace.getState().setTextLook(card.id, { textAlign: align })}>
+                    {t(`workspace.textbox.align.${align}`)}
+                  </MenuItem>
+                ))}
+                <MenuItem onSelect={() => useWorkspace.getState().setTextLook(card.id, { textPaper: otherPaper(card) })}>
+                  {t(`workspace.textbox.paper.${otherPaper(card)}`)}
+                </MenuItem>
+              </>}
               {isConnectableCard(card) && (
                 <MenuItem onSelect={() => useMobileCanvas.getState().connect(card.id)}>{t("workspace.mobile.connect")}</MenuItem>
               )}
@@ -90,6 +101,8 @@ export function MobileCardControls({ compact, actions }: { compact: boolean; act
     {pickingCanvas && <CanvasPicker cardId={card.id} onDone={() => setPickingCanvas(false)} />}
   </>;
 }
+
+const otherPaper = (card: Card) => (textLook(card).textPaper === "none" ? "white" : "none");
 
 function MenuItem({ children, ...props }: DropdownMenu.DropdownMenuItemProps) {
   return (
