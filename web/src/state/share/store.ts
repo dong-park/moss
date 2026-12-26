@@ -29,6 +29,7 @@ import {
   type PersistedShared,
 } from "./persist";
 import type { BoardMember, BoardSummary, MemberRole, ShareStatus } from "./types";
+import { trackUsage } from "@/state/usage";
 
 /** 이름 없는 보드 기본값 — 서버 UNNAMED_BOARD와 같다 (AC-4). */
 export const UNNAMED_BOARD = "이름 없는 보드";
@@ -411,6 +412,7 @@ export const useShare = create<ShareState>((set) => ({
           },
         };
       });
+      trackUsage("share_start", { target: "board" });
       // n10w P1-4/A: 공유 성공 뒤 기존 로컬 첨부를 백필한다(실패해도 공유는 유지).
       deps.onBoardShared?.(boardId);
     } finally {

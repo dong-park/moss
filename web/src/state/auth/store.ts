@@ -12,6 +12,7 @@ import { AuthRequestError, realAuthApi, type AuthApi } from "./api";
 import { loadSession, saveSession, clearSession } from "./tokenStore";
 import { isExpired } from "./jwt";
 import type { AuthSession, AuthUser, BoardSummary, InvitePreview } from "./types";
+import { trackUsage } from "@/state/usage";
 
 /** 만료 직전 선제 갱신 여유. */
 const ACCESS_SKEW_MS = 30_000;
@@ -212,6 +213,8 @@ export const useAuth = create<AuthState>((set, get) => ({
     invalidateRefresh();
     const session = await (termsVersion ? deps.api.googleLogin(idToken, termsVersion) : deps.api.googleLogin(idToken));
     await persist(session);
+    // 약관 버전은 서버가 새 계정이라고 답한 뒤의 가입 요청에만 붙는다.
+    if (termsVersion) trackUsage("sign_up", { method: "google" });
     return session.user;
   },
 
@@ -219,6 +222,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     invalidateRefresh();
     const session = await deps.api.signup(email, password, name, termsVersion);
     await persist(session);
+    trackUsage("sign_up", { method: "email" });
     return session.user;
   },
 

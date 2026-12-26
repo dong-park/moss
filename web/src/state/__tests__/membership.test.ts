@@ -16,6 +16,7 @@ import {
   openSharedBoard,
   purgeLocalBoardCopy,
   resetMembershipDeps,
+  folderInviteToken,
   shareFolder,
   syncMovedBoard,
   syncMovedFolder,
@@ -794,6 +795,17 @@ describe("finder-folders N5 · 폴더 공유 시작과 안팎 옮기기", () => 
     const now = Date.now();
     await getDB().folders.put({ id, name: `폴더 ${id}`, parentFolderId, createdAt: now, updatedAt: now, ...over });
   }
+
+  it("폴더 공유는 처음 열 때만 통계에 센다", async () => {
+    await seedFolder("top", null);
+    configureMembership({ api: fakeShareApi(), folderApi: fakeFolderApi() });
+    const gtag = vi.fn();
+    vi.stubGlobal("gtag", gtag);
+    await folderInviteToken("top");
+    await folderInviteToken("top");
+    vi.unstubAllGlobals();
+    expect(gtag.mock.calls).toEqual([["event", "share_start", { target: "folder" }]]);
+  });
 
   it("폴더를 공유하면 꼭대기를 열고 안의 폴더는 부모 id 와, 캔버스는 폴더 id 와 함께 올린다", async () => {
     await useStorage.getState().init();

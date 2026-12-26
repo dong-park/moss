@@ -1361,8 +1361,11 @@ score(a, b) = cos(emb_a, emb_b) × temporal_decay × user_signal
 
 ### 31-1. 클라이언트
 
-- **Google Analytics 4** — 방문 수와 유입 경로만 본다. 보드 주소·이름과 초대 토큰은 보내지 않는다.
-- 이벤트: 화면 조회. 캡처, 보드 열기, 연결 수락·거절, AI 쿼터 도달, 내보내기는 아직 보내지 않는다.
+- **Google Analytics 4** — 방문 수, 유입 경로, 핵심 행동 네 가지를 본다. 보드 주소·이름과 초대 토큰은 보내지 않는다.
+- 이벤트: 화면 조회, `memo_create`(종류), `memo_reopen`(만든 지 며칠), `sign_up`(방법), `share_start`(보드·폴더). 코드는 `web/src/state/usage.ts`다.
+- `memo_create`는 내용이 생긴 메모만 센다. 스티커, 복제, 가져오기는 세지 않는다. `memo_reopen`은 만든 지 하루가 지난 메모를 같은 날 한 번만 센다.
+- 보드 열기, 연결 수락·거절, AI 쿼터 도달, 내보내기는 아직 보내지 않는다. 데스크톱 앱에서는 아무것도 보내지 않는다.
+- 운영자 기기는 `/about?stats=off`를 한 번 열어 통계에서 뺀다.
 - **본문은 절대 이벤트에 포함하지 않는다.** (타입·개수·지속 시간만)
 
 ### 31-2. 백엔드 프록시
@@ -1390,7 +1393,7 @@ score(a, b) = cos(emb_a, emb_b) × temporal_decay × user_signal
 | 인증 | **Ktor 자체 인증** | Google OAuth, JWT 직접 서명 (FEAT-collab-auth D5·D7) |
 | 결제 | **Stripe** | — |
 | AI | **Anthropic SDK** + **OpenAI SDK** | 이중 공급자 |
-| 분석 | **Google Analytics 4** | 방문 수·유입 경로 |
+| 분석 | **Google Analytics 4** | 방문 수·유입 경로·핵심 행동 |
 | 에러 추적 | **Sentry** | — |
 | 테스트 | **Vitest** + **Playwright** | — |
 
