@@ -78,6 +78,15 @@ migration이 none·online이면:
 offline이면 지금 순서대로 모두 멈추고 백업한 뒤 바꾼다. web만 바뀐 배포는 web 자리만 바꾼다.
 중간에 죽으면 journal과 `active.json`으로 어느 자리가 켜져 있는지 판단한다. 모르면 자동으로 고치지 않고 멈춘다.
 
+### 지금 방식과 함께 두기
+
+- 운영 설정 `config.json`의 `layout`이 `slots`일 때만 6절대로 한다. 없으면 지금 코드가 그대로 돈다. 지금 코드의 동작과 테스트는 바꾸지 않는다.
+- 새 코드는 `scripts/deploy/slots.py`에 둔다. `agent.py`와 `control.py`는 layout을 보고 갈라 주기만 한다.
+- `control.py adopt-slots`가 지금 배치를 자리 배치로 옮긴다. 한 번만 쓰고 잠깐 멈춘다. 모두 멈춤 → 백업 → 프록시와 `a` 자리로 켬 → smoke. 실패하면 옛 배치로 되돌린다. 돌던 sync 이미지가 잠금을 쓰지 않으면 옮기지 않는다.
+- DB 변경의 online·offline은 리허설 증거의 `migration_mode`로 안다. 리허설이 baseline의 마지막 버전으로 `migrations.py`를 돌려 넣는다. 없으면 offline이다.
+- 교대하기 전에 돌고 있는 sync가 advisory lock을 쥐고 있는지 `pg_locks`에서 확인한다. 아니면 교대하지 않고 offline 순서로 간다.
+- 자리 배치에서는 실패해도 돌고 있는 옛 자리를 멈추지 않는다. 멈춰야 하는 것은 offline 순서뿐이다.
+
 ## 7. 클라이언트
 
 재접속은 1초에서 시작해 최대 3초다. 무작위 지연을 섞는다. 인증 거절(4403 등)은 지금처럼 다시 붙지 않는다.
