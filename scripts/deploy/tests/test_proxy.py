@@ -266,6 +266,12 @@ def docker_available():
     return result.returncode == 0 and bool(result.stdout.strip())
 
 
+def write_initial_state(directory, active):
+    (directory / proxy.ACTIVE_NAME).write_text(
+        json.dumps(active, sort_keys=True, separators=(',', ':')) + '\n')
+    (directory / proxy.CONFIG_NAME).write_text(proxy.render(active))
+
+
 def proxy_image():
     match = re.search(r'^\s+image: (nginx:\S+@sha256:[0-9a-f]{64})\s*$',
                       SLOTS_COMPOSE.read_text(), re.M)
@@ -380,47 +386,106 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn('x-real-ip', lowered)
         self.assertNotIn('real_ip', lowered)
 
+    def test_logs_hide_request_paths(self):
+        config = proxy.render({'web': 'a', 'server': 'a', 'sync': 'a'})
+        self.assertIn('access_log off;', config)
+        self.assertIn('error_log /var/log/nginx/error.log crit;', config)
+        self.assertNotIn('notice', config)
+        self.assertNotIn('access_log /var/log/nginx/access.log', config)
+
+    def test_fingerprint_endpoint_is_loopback_only(self):
+        active = {'web': 'b', 'server': 'a', 'sync': 'a'}
+        config = proxy.render(active)
+        fingerprint = proxy._fingerprint(active)
+        self.assertRegex(fingerprint, r'^[0-9a-f]{32,}$')
+        self.assertIn('listen 127.0.0.1:%d;' % proxy.FINGERPRINT_PORT, config)
+        self.assertIn('location = %s {' % proxy.HEALTH_PATH, config)
+        self.assertIn('return 200 "%s";' % fingerprint, config)
+        self.assertNotEqual(fingerprint, proxy._fingerprint({'web': 'a', 'server': 'a', 'sync': 'a'}))
+        self.assertNotIn('listen %d;' % proxy.FINGERPRINT_PORT, config)
+
     def test_rejects_bad_active(self):
         for bad in (None, [], {}, {'web': 'a'}, {'web': 'a', 'server': 'a', 'sync': 'c'}):
             with self.assertRaises(Rejected):
                 proxy.render(bad)
 
 
+def config_fingerprint(text):
+    match = re.search(r'return 200 "([0-9a-f]+)";', text)
+    if match is None:
+        raise AssertionError('fingerprint missing from rendered config')
+    return match.group(1)
+
+
+class FakeNginx:
+    """Simulates nginx: -t checks, reload loads the live file, probe answers the loaded fingerprint."""
+
+    def __init__(self, directory, active):
+        self.directory = directory
+        self.loaded = proxy._fingerprint(active)
+        self.calls = []
+        self.fail_test = False
+        self.fail_reload = False
+        self.stale_reload = False
+        self.probe_delay = 0
+        self.probe_calls = 0
+
+    def run(self, args):
+        self.calls.append(list(args))
+        if args[0] == 'sh':
+            self.probe_calls += 1
+            if self.probe_calls < self.probe_delay:
+                return 1
+            expected = args[2].rstrip().split()[-1]
+            return 0 if self.loaded == expected else 1
+        if '-t' in args:
+            return 1 if self.fail_test else 0
+        if 'reload' in args:
+            if self.fail_reload:
+                return 1
+            if not self.stale_reload:
+                self.loaded = config_fingerprint((self.directory / proxy.CONFIG_NAME).read_text())
+            return 0
+        raise AssertionError('unexpected command %r' % (args,))
+
+    def probes(self):
+        return [call for call in self.calls if call[0] == 'sh']
+
+    def reloads(self):
+        return [call for call in self.calls if 'reload' in call]
+
+
 class SwitchTest(unittest.TestCase):
+    OLD = {'web': 'a', 'server': 'a', 'sync': 'a'}
+
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix='zd-n5-switch-'))
         self.addCleanup(shutil.rmtree, str(self.dir), True)
-        self.dir.joinpath(proxy.ACTIVE_NAME).write_text('{"web":"a","server":"a","sync":"a"}\n')
-        self.dir.joinpath(proxy.CONFIG_NAME).write_text(
-            proxy.render({'web': 'a', 'server': 'a', 'sync': 'a'}))
-
-    def recorder(self, fail_on=None, result=0):
-        calls = []
-
-        def run(args):
-            calls.append(list(args))
-            if fail_on is not None and fail_on in args:
-                if isinstance(result, Exception):
-                    raise result
-                return result
-            return 0
-        return calls, run
+        proxy.initialize(self.dir, self.OLD)
+        self.nginx = FakeNginx(self.dir, self.OLD)
 
     def test_success_installs_and_reloads(self):
-        calls, run = self.recorder()
-        target = proxy.switch(self.dir, {'web': 'b'}, run)
-        self.assertEqual(target, {'web': 'b', 'server': 'a', 'sync': 'a'})
-        self.assertEqual(proxy.read_active(self.dir), target)
-        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(),
-                         proxy.render(target))
+        target = proxy.switch(self.dir, {'web': 'b'}, self.nginx.run)
+        new = {'web': 'b', 'server': 'a', 'sync': 'a'}
+        self.assertEqual(target, new)
+        self.assertEqual(proxy.read_active(self.dir), new)
+        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), proxy.render(new))
         self.assertFalse(self.dir.joinpath(proxy.SIDE_NAME).exists())
-        self.assertEqual(calls, [
+        self.assertEqual(self.nginx.calls, [
             ['nginx', '-t', '-c', '/etc/nginx/moss/nginx.conf.new'],
             ['nginx', '-s', 'reload', '-c', '/etc/nginx/moss/nginx.conf'],
+            ['sh', '-c', 'wget -q -O - http://127.0.0.1:%d%s | grep -q %s' % (
+                proxy.FINGERPRINT_PORT, proxy.HEALTH_PATH, proxy._fingerprint(new))],
         ])
+        self.assertEqual(self.nginx.loaded, proxy._fingerprint(new))
+
+    def test_waits_for_new_fingerprint_before_returning(self):
+        self.nginx.probe_delay = 3
+        target = proxy.switch(self.dir, {'web': 'b'}, self.nginx.run)
+        self.assertEqual(self.nginx.probe_calls, 3)
+        self.assertEqual(self.nginx.loaded, proxy._fingerprint(target))
 
     def test_fsyncs_side_file_and_directory(self):
-        calls, run = self.recorder()
         real = os.fsync
         seen = []
 
@@ -428,80 +493,168 @@ class SwitchTest(unittest.TestCase):
             seen.append(fd)
             return real(fd)
         with mock.patch.object(proxy.os, 'fsync', side_effect=spy):
-            proxy.switch(self.dir, {'server': 'b'}, run)
+            proxy.switch(self.dir, {'server': 'b'}, self.nginx.run)
         self.assertGreaterEqual(len(seen), 4)
 
     def test_rejected_config_leaves_old_state(self):
         old_config = self.dir.joinpath(proxy.CONFIG_NAME).read_text()
-        calls, run = self.recorder(fail_on='-t', result=1)
+        self.nginx.fail_test = True
         with self.assertRaises(Rejected):
-            proxy.switch(self.dir, {'web': 'b'}, run)
-        self.assertEqual(proxy.read_active(self.dir), {'web': 'a', 'server': 'a', 'sync': 'a'})
+            proxy.switch(self.dir, {'web': 'b'}, self.nginx.run)
+        self.assertEqual(proxy.read_active(self.dir), self.OLD)
         self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), old_config)
         self.assertFalse(self.dir.joinpath(proxy.SIDE_NAME).exists())
-        self.assertEqual(calls, [['nginx', '-t', '-c', '/etc/nginx/moss/nginx.conf.new']])
+        self.assertEqual(self.nginx.calls, [['nginx', '-t', '-c', '/etc/nginx/moss/nginx.conf.new']])
 
     def test_rejected_when_run_raises(self):
-        calls, run = self.recorder(fail_on='-t', result=RuntimeError('docker exec failed'))
+        def run(args):
+            raise RuntimeError('docker exec failed')
         with self.assertRaises(Rejected):
             proxy.switch(self.dir, {'web': 'b'}, run)
-        self.assertEqual(proxy.read_active(self.dir), {'web': 'a', 'server': 'a', 'sync': 'a'})
+        self.assertEqual(proxy.read_active(self.dir), self.OLD)
+        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), proxy.render(self.OLD))
 
     def test_rejected_changes_touch_nothing(self):
-        calls, run = self.recorder()
         for bad in ('web-b', {'web': 'c'}, {'sync': 'c'}, {'db': 'a'}, {'web': None}, [('web', 'b')]):
             with self.subTest(changes=bad):
                 with self.assertRaises(Rejected):
-                    proxy.switch(self.dir, bad, run)
-        self.assertEqual(calls, [])
-        self.assertEqual(proxy.read_active(self.dir), {'web': 'a', 'server': 'a', 'sync': 'a'})
+                    proxy.switch(self.dir, bad, self.nginx.run)
+        self.assertEqual(self.nginx.calls, [])
+        self.assertEqual(proxy.read_active(self.dir), self.OLD)
 
-    def test_reload_failure_keeps_files_consistent(self):
-        calls, run = self.recorder(fail_on='reload', result=1)
+    def test_failed_reload_restores_old_config_and_active(self):
+        self.nginx.fail_reload = True
         with self.assertRaises(Rejected):
-            proxy.switch(self.dir, {'web': 'b'}, run)
-        self.assertEqual(proxy.read_active(self.dir), {'web': 'b', 'server': 'a', 'sync': 'a'})
-        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(),
-                         proxy.render({'web': 'b', 'server': 'a', 'sync': 'a'}))
+            proxy.switch(self.dir, {'web': 'b'}, self.nginx.run)
+        self.assertEqual(proxy.read_active(self.dir), self.OLD)
+        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), proxy.render(self.OLD))
+        self.assertFalse(self.dir.joinpath(proxy.SIDE_NAME).exists())
+        self.assertEqual(self.nginx.probe_calls, 0)
+        self.assertEqual(len(self.nginx.reloads()), 2)
+
+    def test_rollback_failure_leaves_old_files_that_next_call_repairs(self):
+        self.nginx.fail_reload = True
+        with self.assertRaises(Rejected):
+            proxy.switch(self.dir, {'web': 'b'}, self.nginx.run)
+        # reload 두 번이 모두 실패해도 파일은 옛 상태로 돌아가고 nginx 는 옛 설정으로 돈다.
+        self.assertEqual(proxy.read_active(self.dir), self.OLD)
+        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), proxy.render(self.OLD))
+        fixed = FakeNginx(self.dir, self.OLD)
+        target = proxy.switch(self.dir, {'web': 'b'}, fixed.run)
+        self.assertEqual(target, {'web': 'b', 'server': 'a', 'sync': 'a'})
+        self.assertEqual(fixed.loaded, proxy._fingerprint(target))
+
+    def test_fails_and_restores_when_fingerprint_never_matches(self):
+        self.nginx.stale_reload = True
+        with mock.patch.object(proxy, 'RELOAD_TIMEOUT', 0.2):
+            with self.assertRaises(Rejected):
+                proxy.switch(self.dir, {'web': 'b'}, self.nginx.run)
+        self.assertGreater(self.nginx.probe_calls, 1)
+        self.assertEqual(proxy.read_active(self.dir), self.OLD)
+        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), proxy.render(self.OLD))
+        self.assertEqual(len(self.nginx.reloads()), 2)
 
     def test_repairs_config_that_lost_the_active_json_race(self):
         # died after renaming the config and before writing active.json
         self.dir.joinpath(proxy.CONFIG_NAME).write_text(
             proxy.render({'web': 'b', 'server': 'a', 'sync': 'a'}))
-        calls, run = self.recorder()
-        target = proxy.switch(self.dir, {'server': 'b'}, run)
+        target = proxy.switch(self.dir, {'server': 'b'}, self.nginx.run)
         self.assertEqual(target, {'web': 'a', 'server': 'b', 'sync': 'a'})
         self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), proxy.render(target))
         self.assertEqual(proxy.read_active(self.dir), target)
-        self.assertEqual(calls[0], ['nginx', '-t', '-c', '/etc/nginx/moss/nginx.conf.new'])
-        self.assertEqual(calls[1][:2], ['nginx', '-s'])
-        self.assertEqual(calls[-1][:2], ['nginx', '-s'])
+        self.assertEqual(self.nginx.calls[0], ['nginx', '-t', '-c', '/etc/nginx/moss/nginx.conf.new'])
+        self.assertEqual(len(self.nginx.reloads()), 2)
+        self.assertEqual(len(self.nginx.probes()), 2)
+        self.assertEqual(self.nginx.loaded, proxy._fingerprint(target))
 
     def test_same_target_still_reloads(self):
-        calls, run = self.recorder()
-        proxy.switch(self.dir, {}, run)
-        self.assertEqual(calls[0], ['nginx', '-t', '-c', '/etc/nginx/moss/nginx.conf.new'])
-        self.assertEqual(calls[1], ['nginx', '-s', 'reload', '-c', '/etc/nginx/moss/nginx.conf'])
+        proxy.switch(self.dir, {}, self.nginx.run)
+        self.assertEqual(self.nginx.calls[0], ['nginx', '-t', '-c', '/etc/nginx/moss/nginx.conf.new'])
+        self.assertEqual(self.nginx.calls[1], ['nginx', '-s', 'reload', '-c', '/etc/nginx/moss/nginx.conf'])
+        self.assertEqual(len(self.nginx.probes()), 1)
 
     def test_accepts_completed_process_and_tuple_results(self):
         class Done:
             def __init__(self, code):
                 self.returncode = code
-        calls, _ = self.recorder()
-        proxy.switch(self.dir, {'web': 'b'}, lambda args: Done(0))
-        proxy.switch(self.dir, {'web': 'a'}, lambda args: (0, 'ok'))
-        proxy.switch(self.dir, {'web': 'b'}, lambda args: None)
+
+        def wrapped(kind):
+            def run(args):
+                code = self.nginx.run(args)
+                if kind == 'done':
+                    return Done(code)
+                if kind == 'tuple':
+                    return (code, 'ok')
+                if kind == 'none':
+                    return None if code == 0 else 1
+                return code
+            return run
+        proxy.switch(self.dir, {'web': 'b'}, wrapped('done'))
+        proxy.switch(self.dir, {'web': 'a'}, wrapped('tuple'))
+        proxy.switch(self.dir, {'web': 'b'}, wrapped('none'))
         self.assertEqual(proxy.read_active(self.dir)['web'], 'b')
+        self.assertEqual(self.nginx.loaded,
+                         proxy._fingerprint({'web': 'b', 'server': 'a', 'sync': 'a'}))
         for failure in (Done(1), (2, 'bad'), False, 3):
             with self.subTest(failure=failure):
                 with self.assertRaises(Rejected):
                     proxy.switch(self.dir, {'web': 'a'}, lambda args, f=failure: f)
+        self.assertEqual(proxy.read_active(self.dir)['web'], 'b')
 
 
-class CheckedInProxyTest(unittest.TestCase):
-    def test_checked_in_config_matches_active(self):
-        active = proxy.read_active(CHECKED_IN)
-        self.assertEqual((CHECKED_IN / proxy.CONFIG_NAME).read_text(), proxy.render(active))
+class InitializeTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix='zd-n5-init-'))
+        self.addCleanup(shutil.rmtree, str(self.root), True)
+        self.dir = self.root / 'state'
+
+    def test_creates_state_once(self):
+        active = {'web': 'b', 'server': 'a', 'sync': 'a'}
+        proxy.initialize(self.dir, active)
+        self.assertEqual(proxy.read_active(self.dir), active)
+        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), proxy.render(active))
+
+    def test_refuses_existing_state(self):
+        active = {'web': 'a', 'server': 'a', 'sync': 'a'}
+        proxy.initialize(self.dir, active)
+        config = self.dir.joinpath(proxy.CONFIG_NAME).read_text()
+        with self.assertRaises(Rejected):
+            proxy.initialize(self.dir, {'web': 'b', 'server': 'a', 'sync': 'a'})
+        self.assertEqual(proxy.read_active(self.dir), active)
+        self.assertEqual(self.dir.joinpath(proxy.CONFIG_NAME).read_text(), config)
+
+    def test_refuses_when_either_file_exists(self):
+        for name in (proxy.ACTIVE_NAME, proxy.CONFIG_NAME):
+            with self.subTest(name=name):
+                directory = self.root / ('one-' + name)
+                directory.mkdir()
+                (directory / name).write_text('{}')
+                with self.assertRaises(Rejected):
+                    proxy.initialize(directory, {'web': 'a', 'server': 'a', 'sync': 'a'})
+                self.assertEqual(sorted(entry.name for entry in directory.iterdir()), [name])
+
+    def test_rejects_bad_active(self):
+        with self.assertRaises(Rejected):
+            proxy.initialize(self.dir, {'web': 'c', 'server': 'a', 'sync': 'a'})
+        self.assertFalse(self.dir.joinpath(proxy.ACTIVE_NAME).exists())
+
+    def test_repository_holds_no_proxy_state(self):
+        for name in (proxy.ACTIVE_NAME, proxy.CONFIG_NAME):
+            self.assertFalse((CHECKED_IN / name).exists())
+
+
+SLOT_VARS = {
+    '%s_%s_IMAGE' % (service, slot)
+    for service in ('WEB', 'SERVER', 'SYNC') for slot in ('A', 'B')
+} | {
+    '%s_%s_RELEASE_SHA' % (service, slot)
+    for service in ('WEB', 'SERVER', 'SYNC') for slot in ('A', 'B')
+}
+RUNTIME_ONLY_VARS = {
+    'SERVER_IMAGE', 'SERVER_RELEASE_SHA', 'SYNC_IMAGE', 'SYNC_RELEASE_SHA',
+    'WEB_IMAGE', 'WEB_RELEASE_SHA',
+}
+PROXY_STATE_DIR = '/srv/moss/proxy'
 
 
 def compose_env(*texts):
@@ -509,6 +662,7 @@ def compose_env(*texts):
     for text in texts:
         names.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*)', text))
     soup = {name: 'value-' + name for name in names}
+    soup['MOSS_PROXY_DIR'] = PROXY_STATE_DIR
     for service in ('WEB', 'SERVER', 'SYNC'):
         for slot in ('A', 'B'):
             soup['%s_%s_IMAGE' % (service, slot)] = soup.get('%s_IMAGE' % service, 'value')
@@ -518,21 +672,46 @@ def compose_env(*texts):
 
 @unittest.skipIf(shutil.which('docker') is None, 'docker CLI unavailable')
 class ComposeTest(unittest.TestCase):
-    def config(self, path, env):
-        result = subprocess.run(
+    def run_config(self, env, path=SLOTS_COMPOSE):
+        return subprocess.run(
             ['docker', 'compose', '-f', str(path), 'config', '--format', 'json'],
             capture_output=True, text=True, timeout=120,
             env={'PATH': os.environ['PATH'], 'HOME': os.environ.get('HOME', '/root'), **env})
+
+    def config(self, path, env):
+        result = self.run_config(env, path)
         if result.returncode != 0:
             raise AssertionError(result.stderr)
         return json.loads(result.stdout)
 
-    def test_slots_config_passes_without_env(self):
-        result = subprocess.run(
-            ['docker', 'compose', '-f', str(SLOTS_COMPOSE), 'config'],
-            capture_output=True, text=True, timeout=120,
-            env={'PATH': os.environ['PATH'], 'HOME': os.environ.get('HOME', '/root')})
+    def test_slots_config_passes_with_slot_vars_empty(self):
+        texts = (SLOTS_COMPOSE.read_text(), RUNTIME_COMPOSE.read_text())
+        env = compose_env(*texts)
+        for name in SLOT_VARS | RUNTIME_ONLY_VARS:
+            env.pop(name, None)
+        result = self.run_config(env)
         self.assertEqual(result.returncode, 0, result.stderr)
+        for name in sorted(SLOT_VARS):
+            with self.subTest(name=name):
+                env = compose_env(*texts)
+                for other in SLOT_VARS | RUNTIME_ONLY_VARS:
+                    env.pop(other, None)
+                env[name] = ''
+                result = self.run_config(env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_each_required_variable_blocks_config(self):
+        required = set(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*):\?', RUNTIME_COMPOSE.read_text()))
+        required -= RUNTIME_ONLY_VARS
+        required.add('MOSS_PROXY_DIR')
+        self.assertIn('JWT_SECRET', required)
+        env = compose_env(SLOTS_COMPOSE.read_text(), RUNTIME_COMPOSE.read_text())
+        for name in sorted(required):
+            with self.subTest(missing=name):
+                missing = dict(env)
+                missing.pop(name, None)
+                result = self.run_config(missing)
+                self.assertNotEqual(result.returncode, 0, name + ' must be required')
 
     def test_slots_env_matches_runtime(self):
         soup = compose_env(SLOTS_COMPOSE.read_text(), RUNTIME_COMPOSE.read_text())
@@ -574,21 +753,24 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(bind['type'], 'bind')
         self.assertEqual(bind['target'], '/etc/nginx/moss')
         self.assertTrue(bind['read_only'])
-        self.assertEqual(Path(bind['source']), CHECKED_IN)
+        self.assertEqual(Path(bind['source']), Path(PROXY_STATE_DIR))
         self.assertEqual(slots['proxy']['command'][-1], '/etc/nginx/moss/nginx.conf')
         text = SLOTS_COMPOSE.read_text()
         self.assertIn('&', text)
         self.assertIn('<<: *', text)
-        self.assertNotIn(':?', text)
-        self.assertNotIn('1235', [port for port in [p['published'] for p in proxy_config['ports']]])
+        self.assertIn('${MOSS_PROXY_DIR:?required}', text)
+        self.assertNotIn('deploy/proxy', text)
+        self.assertNotIn(str(CHECKED_IN), text)
+        self.assertNotIn('8099', [port for port in [p['published'] for p in proxy_config['ports']]])
 
     def test_external_resources_kept(self):
-        slots = self.config(SLOTS_COMPOSE, compose_env(SLOTS_COMPOSE.read_text()))['volumes']
+        env = compose_env(SLOTS_COMPOSE.read_text(), RUNTIME_COMPOSE.read_text())
+        slots = self.config(SLOTS_COMPOSE, env)['volumes']
         self.assertEqual(slots['pgdata']['name'], 'moss_pgdata')
         self.assertTrue(slots['pgdata']['external'])
         self.assertEqual(slots['filedata']['name'], 'moss_filedata')
         self.assertTrue(slots['filedata']['external'])
-        config = self.config(SLOTS_COMPOSE, compose_env(SLOTS_COMPOSE.read_text()))
+        config = self.config(SLOTS_COMPOSE, env)
         self.assertEqual(config['networks']['default']['name'], 'moss_default')
         self.assertTrue(config['networks']['default']['external'])
 
@@ -619,16 +801,14 @@ class Stack:
         self.out = self.root / 'out'
         self.out.mkdir()
         self.active = {'web': 'a', 'server': 'a', 'sync': 'a'}
-        self.write_state(self.active)
+        write_initial_state(self.state, self.active)
         self.remove_leftovers()
         docker('network', 'create', '--driver', 'bridge', '--subnet', self.SUBNET, self.NETWORK)
         for name in self.SPECS:
             self.run_slot(name)
 
     def write_state(self, active):
-        (self.state / proxy.ACTIVE_NAME).write_text(
-            json.dumps(active, sort_keys=True, separators=(',', ':')) + '\n')
-        (self.state / proxy.CONFIG_NAME).write_text(proxy.render(active))
+        write_initial_state(self.state, active)
 
     def remove_leftovers(self):
         for name in self.NAMES:
@@ -965,6 +1145,23 @@ class DockerProxyTest(unittest.TestCase):
                          {'web': 'a', 'server': 'a', 'sync': 'a'})
         self.assertEqual(self.wait_whoami(39101, 'web-a')['slot'], 'web-a')
 
+        # reload failure rolls the files back to the old slot
+        real_run = self.stack.proxy_run
+
+        def fail_reload(args):
+            if 'reload' in args:
+                class Done:
+                    returncode = 1
+                    stdout = ''
+                    stderr = ''
+                return Done()
+            return real_run(args)
+        with self.assertRaises(Rejected):
+            proxy.switch(self.stack.state, {'web': 'b'}, fail_reload)
+        self.assertEqual((self.stack.state / proxy.CONFIG_NAME).read_text(), old_config)
+        self.assertEqual(proxy.read_active(self.stack.state), self.stack.active)
+        self.assertEqual(self.wait_whoami(39101, 'web-a')['slot'], 'web-a')
+
         # crash after renaming the config, before active.json was replaced
         (self.stack.state / proxy.CONFIG_NAME).write_text(
             proxy.render({'web': 'b', 'server': 'a', 'sync': 'a'}))
@@ -980,6 +1177,28 @@ class DockerProxyTest(unittest.TestCase):
         self.assertEqual(self.wait_whoami(39101, 'web-a')['slot'], 'web-a')
         self.stack.switch({})
         self.assertEqual(self.wait_whoami(39101, 'web-b')['slot'], 'web-b')
+
+    def test_logs_hide_request_paths(self):
+        token = 'secret-invite-token-9f3a'
+        status, _ = http(39102, 'GET', '/j/' + token)
+        self.assertEqual(status, 404)
+        self.stack.stop('server-a')
+        status, _ = http(39102, 'GET', '/j/second-' + token)
+        self.assertEqual(status, 502)
+        logs = docker('logs', 'zd-n5-proxy')
+        combined = logs.stdout + logs.stderr
+        self.assertNotIn(token, combined)
+        self.assertNotIn('/j/', combined)
+
+    def test_switch_returns_after_new_config_is_serving(self):
+        for index in range(6):
+            service = 'web' if index % 2 == 0 else 'server'
+            target = proxy.other(self.stack.active[service])
+            self.stack.ensure_running('%s-%s' % (service, target))
+            self.stack.switch({service: target})
+            status, body = http_json(self.stack.ROUTE[service], '/whoami')
+            self.assertEqual(status, 200)
+            self.assertEqual(body.get('slot'), '%s-%s' % (service, target))
 
     def test_100_switches_with_stops(self):
         errors = []

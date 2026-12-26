@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Slot proxy config and switch. No dependencies."""
 import errno
+import hashlib
 import json
 import os
 import posixpath
+import time
 from pathlib import Path
 
 try:
@@ -22,6 +24,9 @@ ACTIVE_NAME = 'active.json'
 CONFIG_NAME = 'nginx.conf'
 SIDE_NAME = CONFIG_NAME + '.new'
 ACTIVE_SIDE_NAME = ACTIVE_NAME + '.new'
+FINGERPRINT_PORT = 8099
+HEALTH_PATH = '/health'
+RELOAD_TIMEOUT = 10.0
 # run() takes paths inside the proxy container; the same folder is mounted read-only there.
 CONTAINER_DIR = '/etc/nginx/moss'
 # (service, listen port, upstream port). 1235 stays out of the host and serves the internal control URL.
@@ -33,7 +38,7 @@ ROUTES = (
 )
 
 _HEAD = '''worker_processes auto;
-error_log /var/log/nginx/error.log notice;
+error_log /var/log/nginx/error.log crit;
 pid /var/run/nginx.pid;
 
 events {
@@ -41,11 +46,21 @@ events {
 }
 
 http {
-    access_log /var/log/nginx/access.log;
+    access_log off;
     resolver 127.0.0.11 valid=1s ipv6=off;
     map $http_upgrade $moss_connection {
         default upgrade;
         ''      '';
+    }
+'''
+
+_HEALTH = '''    server {
+        listen 127.0.0.1:%(port)d;
+        server_name _;
+        location = %(path)s {
+            default_type text/plain;
+            return 200 "%(fingerprint)s";
+        }
     }
 '''
 
@@ -92,11 +107,30 @@ def read_active(directory):
 def render(active):
     active = _active(active)
     parts = [_HEAD]
+    parts.append(_HEALTH % {'port': FINGERPRINT_PORT, 'path': HEALTH_PATH,
+                            'fingerprint': _fingerprint(active)})
     for service, port, upstream in ROUTES:
         host = '%s-%s:%d' % (service, active[service], upstream)
         parts.append(_SERVER % {'port': port, 'host': host})
     parts.append('}\n')
     return ''.join(parts)
+
+
+def initialize(directory, active):
+    directory = Path(directory)
+    active = _active(active)
+    if (directory / ACTIVE_NAME).exists() or (directory / CONFIG_NAME).exists():
+        raise Rejected('proxy state already exists')
+    directory.mkdir(parents=True, exist_ok=True)
+    _write(directory / CONFIG_NAME, render(active))
+    _write_active(directory, active)
+    _sync(directory)
+    return active
+
+
+def _fingerprint(active):
+    canonical = json.dumps(_active(active), sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
 # run(args)는 프록시 컨테이너 안에서 args 를 실행한다. 0 이 아니거나 예외면 실패로 본다.
@@ -106,8 +140,8 @@ def switch(directory, changes, run):
     target = _apply(active, changes)
     if _live(directory) != render(active):
         # 지난 switch 가 중간에 죽었다. active.json 을 기준으로 설정을 먼저 맞춘다.
-        _commit(directory, active, run)
-    _commit(directory, target, run)
+        _commit(directory, active, run, active)
+    _commit(directory, target, run, active)
     return target
 
 
@@ -143,21 +177,51 @@ def _live(directory):
         return None
 
 
-def _commit(directory, active, run):
+def _commit(directory, active, run, previous):
     text = render(active)
     side = directory / SIDE_NAME
     _write(side, text)
     if not _passes(run, ['nginx', '-t', '-c', posixpath.join(CONTAINER_DIR, SIDE_NAME)]):
-        try:
-            side.unlink()
-        except OSError:
-            pass
+        _drop(side)
         raise Rejected('nginx rejected the config')
     os.replace(str(side), str(directory / CONFIG_NAME))
     _sync(directory)
     _write_active(directory, active)
     if not _passes(run, ['nginx', '-s', 'reload', '-c', posixpath.join(CONTAINER_DIR, CONFIG_NAME)]):
+        _rollback(directory, previous, run)
         raise Rejected('nginx reload failed')
+    if not _wait_loaded(active, run):
+        _rollback(directory, previous, run)
+        raise Rejected('nginx did not load the new config')
+
+
+def _wait_loaded(active, run):
+    command = 'wget -q -O - http://127.0.0.1:%d%s | grep -q %s' % (
+        FINGERPRINT_PORT, HEALTH_PATH, _fingerprint(active))
+    deadline = time.monotonic() + RELOAD_TIMEOUT
+    while True:
+        if _passes(run, ['sh', '-c', command]):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+# 되돌리기 reload 결과는 무시한다. 그 reload 도 실패하면 파일만 옛 상태로 남는다.
+def _rollback(directory, previous, run):
+    side = directory / SIDE_NAME
+    _write(side, render(previous))
+    os.replace(str(side), str(directory / CONFIG_NAME))
+    _sync(directory)
+    _write_active(directory, previous)
+    _passes(run, ['nginx', '-s', 'reload', '-c', posixpath.join(CONTAINER_DIR, CONFIG_NAME)])
+
+
+def _drop(path):
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 def _write_active(directory, active):

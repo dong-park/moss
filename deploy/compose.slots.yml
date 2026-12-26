@@ -8,17 +8,17 @@ x-server-env: &server_env
   RELEASE_SHA: ${SERVER_RELEASE_SHA:-}
   PORT: "8080"
   DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-moss}
-  DATABASE_USER: ${POSTGRES_USER:-}
-  DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-}
-  JWT_SECRET: ${JWT_SECRET:-}
-  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+  DATABASE_USER: ${POSTGRES_USER:?required}
+  DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?required}
+  JWT_SECRET: ${JWT_SECRET:?required}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?required}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?required}
   FILES_DIR: /data/files
   SYNC_INTERNAL_URL: http://sync:1235
-  SYNC_INTERNAL_SECRET: ${SYNC_INTERNAL_SECRET:-}
-  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+  SYNC_INTERNAL_SECRET: ${SYNC_INTERNAL_SECRET:?required}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?required}
   MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
-  MOSS_TERMS_VERSION: ${MOSS_TERMS_VERSION:-}
+  MOSS_TERMS_VERSION: ${MOSS_TERMS_VERSION:?required}
   MOSS_ACCOUNT_CAP: ${MOSS_ACCOUNT_CAP:-100}
   # 어드민 전용 비밀값과 보호할 계정 id. 비우면 어드민 API가 닫히고, 정지·탈퇴가 잠긴다.
   MOSS_ADMIN_SECRET: ${MOSS_ADMIN_SECRET:-}
@@ -30,14 +30,14 @@ x-sync-env: &sync_env
   PORT: "1234"
   INTERNAL_PORT: "1235"
   SYNC_INTERNAL_HOST: "0.0.0.0"
-  SYNC_INTERNAL_SECRET: ${SYNC_INTERNAL_SECRET:-}
+  SYNC_INTERNAL_SECRET: ${SYNC_INTERNAL_SECRET:?required}
   # 비밀번호를 URL에 넣으면 # / + 같은 글자에서 주소가 깨진다. 따로 넘긴다.
   DATABASE_URL: postgres://postgres:5432/${POSTGRES_DB:-moss}
-  DATABASE_USER: ${POSTGRES_USER:-}
-  DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-}
-  JWT_SECRET: ${JWT_SECRET:-}
+  DATABASE_USER: ${POSTGRES_USER:?required}
+  DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?required}
+  JWT_SECRET: ${JWT_SECRET:?required}
   KTOR_INTERNAL_URL: http://server:8080
-  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?required}
   MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
 
 x-web-env: &web_env
@@ -51,8 +51,8 @@ services:
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
       POSTGRES_DB: ${POSTGRES_DB:-moss}
     volumes: ["pgdata:/var/lib/postgresql"]
     networks: [default]
@@ -109,7 +109,7 @@ services:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:1234:1234"
     volumes:
-      - ./proxy:/etc/nginx/moss:ro
+      - ${MOSS_PROXY_DIR:?required}:/etc/nginx/moss:ro
     networks:
       default:
         aliases: [web, server, sync]
