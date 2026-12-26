@@ -41,6 +41,7 @@ mkdir -p /files/board_a /files/board_b
     tmp=/files/upload-$id.tmp
     head -c "$size" /dev/urandom > "$tmp"
     sleep 0.1
+    mkdir -p "/files/$b"
     mv "$tmp" "/files/$b/$id"
     psql -h 127.0.0.1 -U fixture_user -d fixture_db -X -q -v ON_ERROR_STOP=1 \
       -c "INSERT INTO files VALUES ('$id','$b','n$n',$size,null,1);" >/dev/null
@@ -58,11 +59,36 @@ mkdir -p /files/board_a /files/board_b
         -c "SELECT id FROM files WHERE board_id='board_b' LIMIT 1;")
     fi
     if [ -n "$victim" ]; then
-      if psql -h 127.0.0.1 -U fixture_user -d fixture_db -X -q -v ON_ERROR_STOP=1 \
-        -c "DELETE FROM files WHERE id='$victim';" >/dev/null; then
-        rm -f "/files/$board/$victim"
-      fi
+      rm -f "/files/$board/$victim"
+      sleep 0.5
+      psql -h 127.0.0.1 -U fixture_user -d fixture_db -X -q -v ON_ERROR_STOP=1 \
+        -c "DELETE FROM files WHERE id='$victim';" >/dev/null
     fi
+  done
+) &
+(
+  j=0
+  while true; do
+    j=$((j+1))
+    board="del_$j"
+    psql -h 127.0.0.1 -U fixture_user -d fixture_db -X -q -v ON_ERROR_STOP=1 \
+      -c "INSERT INTO boards VALUES ('$board');" >/dev/null
+    k=0
+    while [ $k -lt 5 ]; do
+      k=$((k+1))
+      id=$(cat /proc/sys/kernel/random/uuid)
+      size=$(( (j * 100 + k) % 2048 + 1 ))
+      mkdir -p "/files/$board"
+      head -c "$size" /dev/urandom > "/files/$board/$id"
+      psql -h 127.0.0.1 -U fixture_user -d fixture_db -X -q -v ON_ERROR_STOP=1 \
+        -c "INSERT INTO files VALUES ('$id','$board','d$j-$k',$size,null,1);" >/dev/null
+    done
+    sleep 0.2
+    rm -rf "/files/$board"
+    sleep 0.5
+    psql -h 127.0.0.1 -U fixture_user -d fixture_db -X -q -v ON_ERROR_STOP=1 \
+      -c "DELETE FROM boards WHERE id='$board';" >/dev/null
+    sleep 0.2
   done
 ) &
 wait
@@ -250,9 +276,39 @@ class MissingAttachmentTest(BackupFixture):
         rt = self.runtime_for_backup()
         self.volume_sh(f"rm -f /files/board_a/{self.file_id}")
         with self.assertRaises(Rejected): rt.backup(1, online=True)
-        self.assertFalse((Path(self.backup_root.name) / '1' / 'metadata.json').exists())
+        partial = Path(self.backup_root.name) / '1'
+        self.assertTrue(partial.is_dir())
+        self.assertFalse((partial / 'metadata.json').exists())
+        before = sorted(p.name for p in partial.iterdir())
+        with self.assertRaises(FileExistsError): rt.backup(1, online=True)
+        self.assertEqual(sorted(p.name for p in partial.iterdir()), before)
+        self.assertFalse((partial / 'metadata.json').exists())
         for service in ('web', 'server', 'sync'):
             self.assertTrue(rt.inspect(service)['state']['Running'])
+
+
+@unittest.skipIf(not REQUIRED and not docker_available(),
+                 'Docker unavailable; CI sets MOSS_DEPLOY_DOCKER_TESTS=required so this cannot be skipped there')
+class BrokenAttachmentTest(BackupFixture):
+    def test_size_mismatch_fails_backup(self):
+        rt = self.runtime_for_backup()
+        file_id = '22222222-2222-4222-8222-222222222222'
+        self.addCleanup(self.volume_sh, f'rm -f /files/board_a/{file_id}')
+        self.addCleanup(self.sql, f"DELETE FROM files WHERE id='{file_id}';")
+        self.volume_sh(f"mkdir -p /files/board_a && head -c 123 /dev/urandom > /files/board_a/{file_id}")
+        self.sql(f"INSERT INTO files VALUES ('{file_id}','board_a','x',124,null,1);")
+        with self.assertRaises(Rejected): rt.backup(11, online=True)
+        self.assertFalse((Path(self.backup_root.name) / '11' / 'metadata.json').exists())
+
+    def test_non_regular_attachment_fails_backup(self):
+        rt = self.runtime_for_backup()
+        file_id = '33333333-3333-4333-8333-333333333333'
+        self.addCleanup(self.volume_sh, f'rm -f /files/board_a/{file_id}')
+        self.addCleanup(self.sql, f"DELETE FROM files WHERE id='{file_id}';")
+        self.volume_sh(f"mkdir -p /files/board_a && ln -s /dev/null /files/board_a/{file_id}")
+        self.sql(f"INSERT INTO files VALUES ('{file_id}','board_a','x',123,null,1);")
+        with self.assertRaises(Rejected): rt.backup(12, online=True)
+        self.assertFalse((Path(self.backup_root.name) / '12' / 'metadata.json').exists())
 
 
 if __name__ == '__main__': unittest.main()

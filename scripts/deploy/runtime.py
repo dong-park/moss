@@ -463,16 +463,27 @@ class Runtime:
         import tarfile
         try:
             with tarfile.open(backup_dir/'files.tar.gz','r|gz') as archive:
-                present={member.name for member in archive}
+                entries={member.name:(member.isfile(),member.size) for member in archive}
         except (tarfile.TarError,OSError): raise Rejected('attachment backup unreadable') from None
-        missing=[row for row in rows if f"./{row['board_id']}/{row['id']}" not in present]
+        missing=[]
+        for row in rows:
+            expected=f"./{row['board_id']}/{row['id']}"
+            if expected in entries:
+                regular,size=entries[expected]
+                require(regular and size==row['size'],'backup attachment mismatch')
+            elif expected+'/' in entries:
+                raise Rejected('backup attachment mismatch')
+            else: missing.append(row)
         deleted=[]
         if missing:
+            pending=[row['id'] for row in missing]
             current=self._current_file_ids()
-            for row in missing:
-                require(row['id'] not in current,'backup attachment missing')
-                deleted.append(row['id'])
-            deleted.sort()
+            deadline=time.monotonic()+10
+            while any(ident in current for ident in pending):
+                require(time.monotonic()<deadline,'backup attachment missing')
+                time.sleep(1)
+                current=self._current_file_ids()
+            deleted=sorted(pending)
         require(all((backup_dir/name).stat().st_size>0 for name in ('database.dump','files.tar.gz')),'empty backup')
         (backup_dir/'metadata.json').write_bytes(canonical({'deployment_id':attempt,'baseline':release,
             'migrations':self.before,'created':int(time.time()),'deleted_during_backup':deleted}))
@@ -517,16 +528,17 @@ class Runtime:
                     opening=line.find(b'('); closing=line.rfind(b') FROM stdin;')
                     require(opening!=-1 and closing>opening,'attachment list unreadable')
                     columns=[name.strip() for name in line[opening+1:closing].split(b',')]
-                    require(b'id' in columns and b'board_id' in columns,'attachment list unreadable')
-                    id_index=columns.index(b'id'); board_index=columns.index(b'board_id')
+                    require(all(name in columns for name in (b'id',b'board_id',b'size')),'attachment list unreadable')
+                    id_index=columns.index(b'id'); board_index=columns.index(b'board_id'); size_index=columns.index(b'size')
                     blocks+=1; inside=True
                 continue
             if line==b'\\.': inside=False; continue
             fields=line.split(b'\t')
             require(len(fields)==len(columns),'attachment list unreadable')
-            ident=copy_text(fields[id_index]); board=copy_text(fields[board_index])
+            ident=copy_text(fields[id_index]); board=copy_text(fields[board_index]); size=copy_text(fields[size_index])
             require(ident is not None and board is not None and ident and board,'attachment list unreadable')
-            rows.append({'id':ident,'board_id':board})
+            require(size is not None and size.isdigit(),'attachment list unreadable')
+            rows.append({'id':ident,'board_id':board,'size':int(size)})
         require(blocks==1 and not inside,'attachment list unreadable')
         return rows
     def _current_file_ids(self):
