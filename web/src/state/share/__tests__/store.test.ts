@@ -77,11 +77,16 @@ describe("startShare 보드별 in-flight 가드 (n8a 리뷰 1)", () => {
     const api = fakeShareApi();
     configureShare({ api, uploadDoc: vi.fn(async () => {}) });
 
+    const gtag = vi.fn();
+    vi.stubGlobal("gtag", gtag);
+
     await Promise.all([
       useShare.getState().startShare("b1", "보드"),
       useShare.getState().startShare("b1", "보드"),
     ]);
 
+    vi.unstubAllGlobals();
+    expect(gtag.mock.calls).toEqual([["event", "share_start", { target: "board" }]]);
     expect(api.share).toHaveBeenCalledTimes(1);
     expect(api.reissueInvite).toHaveBeenCalledTimes(1);
     expect(useShare.getState().byBoard.b1).toMatchObject({ status: "shared", role: "owner" });

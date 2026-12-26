@@ -33,7 +33,22 @@ function utmQuery(search: string): string {
   return utm.length ? `?${new URLSearchParams(utm)}` : "";
 }
 
-/** 방문 수만 센다. 메모 내용, 보드 이름과 ID, 초대 토큰은 보내지 않는다. */
+const STATS_OFF_KEY = "moss-stats-off";
+
+/** `?stats=off`로 한 번 열면 이 기기는 통계에서 빠진다. `?stats=on`으로 되돌린다. 운영자 접속을 빼는 데 쓴다. */
+function statsOff(search: string): boolean {
+  try {
+    const choice = new URLSearchParams(search).get("stats");
+    if (choice === "off") localStorage.setItem(STATS_OFF_KEY, "1");
+    if (choice === "on") localStorage.removeItem(STATS_OFF_KEY);
+    return localStorage.getItem(STATS_OFF_KEY) === "1";
+  } catch {
+    // 저장소를 막은 브라우저에서는 이번 화면만 따른다.
+    return new URLSearchParams(search).get("stats") === "off";
+  }
+}
+
+/** 방문 수를 세고, `state/usage.ts`가 쓸 gtag를 만든다. 메모 내용, 보드 이름과 ID, 초대 토큰은 보내지 않는다. */
 export function GoogleAnalytics({
   measurementId = GA_MEASUREMENT_ID,
   siteUrl = SITE_URL,
@@ -45,6 +60,8 @@ export function GoogleAnalytics({
 
   useEffect(() => {
     if (!measurementId || window.location.origin !== siteUrl || detectInitialDesktopMode()) return;
+
+    if (statsOff(window.location.search)) return;
 
     const first = !window.gtag;
     if (!window.gtag) {

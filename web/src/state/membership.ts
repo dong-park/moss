@@ -33,6 +33,7 @@ import { useStorage } from "./storage";
 import { systemBoardName } from "./systemBoardName";
 import { SYSTEM_BOARD_ID, useWorkspace } from "./workspace";
 import { deleteBoardDoc } from "./ydoc/activeDoc";
+import { trackUsage } from "@/state/usage";
 
 export interface MembershipDeps {
   api: ShareApi;
@@ -663,7 +664,10 @@ export async function folderInviteToken(folderId: string): Promise<string> {
   const session = await useAuth.getState().ensureSession();
   const folder = await getDB().folders.get(folderId);
   if (!folder) throw new Error(`없는 폴더입니다: ${folderId}`);
-  if (!folder.share?.top) await shareFolder(folderId);
+  if (!folder.share?.top) {
+    await shareFolder(folderId);
+    trackUsage("share_start", { target: "folder" });
+  }
   return deps.folderApi.reissueFolderInvite(folderId, session.accessToken);
 }
 

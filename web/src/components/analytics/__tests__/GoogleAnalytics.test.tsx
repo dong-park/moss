@@ -25,6 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.removeItem("moss-stats-off");
   scripts().forEach((s) => s.remove());
   delete document.documentElement.dataset.desktop;
   open("/");
@@ -65,6 +66,20 @@ describe("GoogleAnalytics", () => {
     document.documentElement.dataset.desktop = "1";
     render(<GoogleAnalytics measurementId="G-X" siteUrl={ORIGIN} />);
     expect(scripts()).toHaveLength(0);
+  });
+
+  it("stats=off로 연 기기는 다음 방문에도 빠지고, stats=on이면 다시 센다", () => {
+    const visit = (path: string) => {
+      cleanup();
+      open(path);
+      render(<GoogleAnalytics measurementId="G-X" siteUrl={ORIGIN} />);
+    };
+    visit("/about?stats=off");
+    visit("/b/one");
+    expect(scripts()).toHaveLength(0);
+    expect(window.gtag).toBeUndefined();
+    visit("/about?stats=on");
+    expect(scripts()).toHaveLength(1);
   });
 
   it("토큰·쿼리·탭 제목은 빼고 utm만 보낸다", () => {

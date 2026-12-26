@@ -3,6 +3,7 @@
 import { canvasControlInsets } from "@/design/canvasControls";
 import { memoFace } from "./memoFace";
 import { INDEX_CONTENT, INDEX_HEIGHT, INDEX_WIDTH } from "./indexContent";
+import { awaitFirstContent, countFilledMemos, countReopenedMemo } from "./usage";
 import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
 import { useStorage } from "./storage";
@@ -3713,6 +3714,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const isCapture = isCaptureKind(kind);
     const isCaptureTool = (CAPTURE_TOOLS as readonly ToolId[]).includes(toolId);
     card.z = topLayer(get().cards, card.kind);
+    awaitFirstContent(id);
     set((s) => ({
       cards: [...s.cards, card],
       selectedIds: [id],
@@ -3753,6 +3755,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     );
     if (owner) card.frameId = owner.id;
     card.z = topLayer(get().cards, card.kind);
+    awaitFirstContent(id);
     set((s) => ({
       cards: [...s.cards, card],
       selectedIds: [id],
@@ -3840,6 +3843,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     );
     if (owner) card.frameId = owner.id;
     card.z = topLayer(get().cards, card.kind);
+    awaitFirstContent(id);
     set((s) => ({
       cards: [...s.cards, card],
       selectedIds: [id],
@@ -6079,6 +6083,21 @@ useWorkspace.subscribe((s, prev) => {
     return;
   }
   syncEditGroup();
+});
+
+/* 방문 통계: 메모 만들기와 다시 열기. 편집에 들어가는 길이 여러 갈래라 상태 변화로 센다. */
+useWorkspace.subscribe((s, prev) => {
+  if (s.cards !== prev.cards) countFilledMemos(s.cards);
+  const opened =
+    s.expandedCardId !== prev.expandedCardId && s.expandedCardId
+      ? s.expandedCardId
+      : s.editingId !== prev.editingId
+        ? s.editingId
+        : null;
+  const doc = opened ? getActiveBoardDoc()?.doc : undefined;
+  if (opened && doc) {
+    countReopenedMemo(s.cards.find((c) => c.id === opened), readNote(doc, opened)?.createdAt);
+  }
 });
 
 /* cmd-z-undo n6: 로그아웃(세션이 있다가 사라짐)이면 지금 보드 기록을 비우고 쥔 파일을 청소한다. */

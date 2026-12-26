@@ -136,6 +136,22 @@ describe("auth/store", () => {
     expect(await loadSession()).not.toBeNull();
   });
 
+  test("가입만 통계에 세고 로그인은 세지 않는다", async () => {
+    const api = fakeApi();
+    configureAuth({ api });
+    const gtag = vi.fn();
+    vi.stubGlobal("gtag", gtag);
+    await useAuth.getState().loginWithGoogle("google-id-token");
+    expect(gtag).not.toHaveBeenCalled();
+    await useAuth.getState().loginWithGoogle("google-id-token", "v1");
+    await useAuth.getState().signupWithEmail("a@x.com", "secret123", "동환", "v1");
+    vi.unstubAllGlobals();
+    expect(gtag.mock.calls).toEqual([
+      ["event", "sign_up", { method: "google" }],
+      ["event", "sign_up", { method: "email" }],
+    ]);
+  });
+
   test("loginWithGoogle은 버전을 주면 동의 버전을 api에 넘긴다", async () => {
     const api = fakeApi();
     configureAuth({ api });
