@@ -121,7 +121,7 @@ def initialize(directory, active):
     active = _active(active)
     if (directory / ACTIVE_NAME).exists() or (directory / CONFIG_NAME).exists():
         raise Rejected('proxy state already exists')
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     _write(directory / CONFIG_NAME, render(active))
     _write_active(directory, active)
     _sync(directory)
@@ -234,6 +234,7 @@ def _write_active(directory, active):
 
 def _write(path, text):
     with open(path, 'wb') as handle:
+        os.fchmod(handle.fileno(), 0o600)
         handle.write(text.encode('utf-8'))
         handle.flush()
         os.fsync(handle.fileno())

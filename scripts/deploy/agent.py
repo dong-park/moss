@@ -119,6 +119,9 @@ def proof_for(state,attempt):
 
 
 def recover(store,runtime):
+    if getattr(runtime,'layout',None)=='slots':
+        import slots
+        return slots.recover_slots(store,runtime)
     state=store.read(); active=state.get('active')
     if active:
         # A crash can occur between a Docker side effect and its journal write. Never infer DB safety.
@@ -185,6 +188,9 @@ def apply_web(store,runtime,ident,manifest):
 
 def apply(store,runtime,ident,manifest):
     validate(manifest)
+    if getattr(runtime,'layout',None)=='slots':
+        import slots
+        return slots.apply_slots(store,runtime,ident,manifest)
     if is_web(manifest): return apply_web(store,runtime,ident,manifest)
     state=store.read()
     if str(ident) in state['attempts']: return
@@ -352,7 +358,12 @@ def main(args=None):
         if args.command=='status':
             print(json.dumps({k:state.get(k) for k in ('paused','active','attempts','reports','undeliverable')},
                              sort_keys=True)); return
-        github=GitHub(config); runtime=Runtime(config,github)
+        github=GitHub(config)
+        if config.get('layout')=='slots':
+            from slots import SlotRuntime
+            runtime=SlotRuntime(config,github)
+        else:
+            runtime=Runtime(config,github)
         if args.command=='reconcile':
             require(args.attempt is not None,'reconcile requires the error attempt ID')
             reconcile(store,runtime,args.attempt); print('Reconciled; automation remains paused'); return
