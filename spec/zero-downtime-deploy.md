@@ -31,7 +31,8 @@ def render(active): ...                      # nginx 설정 글자열
 def switch(directory, changes, run): ...     # changes={'web':'b'}. run(args)는 프록시 컨테이너 안에서 명령을 돈다
 ```
 
-`switch`는 새 설정을 옆 파일에 쓰고 fsync한다. `nginx -t`가 통과하면 이름을 바꿔 끼우고 `nginx -s reload`를 한다. 실패하면 옛 설정과 `active.json`이 그대로 남고 `Rejected`를 던진다.
+설정 폴더는 `MOSS_PROXY_DIR`이다. 배포 파일을 새로 깔아도 지워지지 않는 자리에 두고 `initialize(directory, active)`로 처음 한 번 만든다.
+`switch`는 새 설정이 실제로 받기 시작한 것을 지문으로 확인하고 돌아온다. `switch`는 새 설정을 옆 파일에 쓰고 fsync한다. `nginx -t`가 통과하면 이름을 바꿔 끼우고 `nginx -s reload`를 한다. 실패하면 옛 설정과 `active.json`이 그대로 남고 `Rejected`를 던진다.
 
 ## 3. DB 변경
 
@@ -46,7 +47,8 @@ def switch(directory, changes, run): ...     # changes={'web':'b'}. run(args)는
 def classify(directory, after): ...   # after=지금 운영 버전(정수). {'mode':'none'|'online'|'offline','versions':[15,16]}
 ```
 
-표시와 내용이 어긋나거나(V15부터) 표시가 없으면 `Rejected`다. CI에서도 돈다.
+V15부터 표시가 없거나, online 표시인데 내용이 online이 아니면 `Rejected`다. offline 표시는 내용이 online이어도 받고 offline으로 다룬다. CI에서도 돈다.
+online 여러 개는 한 트랜잭션으로 묶는다(`group`). 하나가 실패하면 모두 남지 않는다.
 
 ## 4. 백업
 
