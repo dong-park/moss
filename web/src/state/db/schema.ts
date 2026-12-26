@@ -45,6 +45,11 @@ export type NoteKind =
  */
 export type TextSize = "s" | "m" | "l" | "xl";
 
+/** textbox 글 정렬. */
+export type TextAlign = "left" | "center" | "right";
+/** textbox 배경. "none"이면 종이·그림자·기울기 없이 글자만 그린다. */
+export type TextPaper = "white" | "none";
+
 /** moss/250: 메모 앞면 제목 자리. 왼쪽 위(기본), 한가운데(가로·세로), 오른쪽 위. */
 export type MemoTitleAlign = "topLeft" | "center" | "topRight";
 
@@ -95,6 +100,10 @@ export interface Note {
    * textSize는 옛 클라이언트를 위해 가장 가까운 단계로 함께 둔다. 비인덱스 optional.
    */
   textSizePx?: number;
+  /** textbox 글 정렬. 없으면 왼쪽. 비인덱스 optional. */
+  textAlign?: TextAlign;
+  /** textbox 배경. 없으면 흰 종이. 비인덱스 optional. */
+  textPaper?: TextPaper;
   /** moss/250: 메모 앞면 제목 자리. 없으면 왼쪽 위. 비인덱스 optional. */
   titleAlign?: MemoTitleAlign;
   /** moss/250: 메모 앞면 제목 크기 단계. 없으면 "m"(카드 폭 기준 지금 크기). 비인덱스 optional. */

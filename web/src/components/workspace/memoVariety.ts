@@ -79,7 +79,12 @@ function rotatable(kind: string): boolean {
   return kind === "text" || kind === "textbox";
 }
 
-type TiltCard = { id: string; kind: string; rotation?: number };
+type TiltCard = { id: string; kind: string; rotation?: number; textPaper?: string };
+
+/** 배경 없는 텍스트 — 종이가 아니라 글자라서 기울이지 않는다. */
+export function isPlainText(card: { kind: string; textPaper?: string }): boolean {
+  return card.kind === "textbox" && card.textPaper === "none";
+}
 
 /** 저장된 기울기가 있는가(메모판 제외). 있으면 사진처럼 원래 안 기우는 카드도 기운다. */
 function hasStoredTilt(card: TiltCard): boolean {
@@ -88,6 +93,7 @@ function hasStoredTilt(card: TiltCard): boolean {
 
 /** 카드 고유 각도 — 저장된 기울기가 있으면 그 값, 없으면 id 해시 각도. */
 export function cardTilt(card: TiltCard): number {
+  if (isPlainText(card)) return 0;
   return hasStoredTilt(card) ? card.rotation! : cardRotationDeg(card.id, card.kind);
 }
 
@@ -116,7 +122,7 @@ export function memoLiftedTransform(
   // FEAT-text-tool: textbox는 회전 0 — 들 때도 기울이지 않고 살짝 뜨기만 한다.
   // FEAT-photo-card: 사진도 회전 0(spec §경계 조건 "사진 카드는 기울이지 않는다").
   // 단, 저장된 기울기가 있는 사진(손으로 붙인 벽)은 그 각도를 지킨다.
-  if (card.kind === "photo" && !hasStoredTilt(card)) return "scale(1.03)";
+  if (isPlainText(card) || (card.kind === "photo" && !hasStoredTilt(card))) return "scale(1.03)";
   const deg =
     (penMode || (!rotatable(card.kind) && !hasStoredTilt(card)) ? 0 : cardTilt(card)) -
     CARD_LIFT_DEG;

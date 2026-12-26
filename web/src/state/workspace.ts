@@ -3,6 +3,7 @@
 import { canvasControlInsets } from "@/design/canvasControls";
 import { memoFace } from "./memoFace";
 import { INDEX_CONTENT, INDEX_HEIGHT, INDEX_WIDTH } from "./indexContent";
+import { loadTextLook, saveTextLook, textLook, type TextLook } from "./textLook";
 import { awaitFirstContent, countFilledMemos, countReopenedMemo } from "./usage";
 import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
@@ -29,6 +30,8 @@ import {
   type TextSize,
   type StrokePoint,
   type WallStroke,
+  type TextAlign,
+  type TextPaper,
 } from "./db/schema";
 import { migratedContent } from "./markdownMigration";
 import { enqueueEmbed as enqueueEmbedRaw } from "./ai/embeddingQueue";
@@ -283,6 +286,9 @@ export interface Card {
   titleAlign?: MemoTitleAlign;
   /** moss/250: 메모 앞면 제목 크기 단계. 없으면 "m". */
   titleSize?: TextSize;
+  /** textbox 글 정렬·배경. 없으면 왼쪽·흰 종이([[textLook]]). */
+  textAlign?: TextAlign;
+  textPaper?: TextPaper;
   /** textbox 칸의 최소 높이. 새 텍스트는 130으로 시작하고 넘치면 높이만 는다. */
   minHeight?: number;
   /**
@@ -878,6 +884,8 @@ interface WorkspaceState {
   /** textbox 글자 크기·색 변경. 지정한 항목만 갱신한다(AC-5). */
   /** textSize를 고르면 그 단계 px로, textSizePx를 주면 8~120으로 맞춰 저장한다. */
   setTextStyle: (id: string, style: { textSize?: TextSize; textSizePx?: number; color?: string }) => void;
+  /** textbox 정렬·배경 변경. 고른 값은 이 기기의 다음 새 텍스트도 쓴다. */
+  setTextLook: (id: string, look: Partial<TextLook>) => void;
   /**
    * 메모(kind "text") 색을 바꾼다 (spec/memo-color.md). null이면 기본 노랑으로 되돌린다.
    * 메모가 아닌 카드와 이미 그 색인 메모는 건드리지 않는다.
@@ -1405,6 +1413,8 @@ function decodeNoteToCard(note: Note): Card {
     textSizePx: note.textSizePx,
     titleAlign: note.titleAlign,
     titleSize: note.titleSize,
+    textAlign: note.textAlign,
+    textPaper: note.textPaper,
     minHeight: note.minHeight,
     autoWidth: note.autoWidth,
     fixedHeight: note.fixedHeight,
@@ -1619,6 +1629,8 @@ function persistCardDexie(card: Card, boardId: string | null): Promise<Note> {
     ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
     ...(card.titleAlign !== undefined ? { titleAlign: card.titleAlign } : {}),
     ...(card.titleSize !== undefined ? { titleSize: card.titleSize } : {}),
+    ...(card.textAlign !== undefined ? { textAlign: card.textAlign } : {}),
+    ...(card.textPaper !== undefined ? { textPaper: card.textPaper } : {}),
     ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
     ...(card.fixedHeight !== undefined ? { fixedHeight: card.fixedHeight } : {}),
@@ -1733,6 +1745,8 @@ function initialNoteFromCard(card: Card, boardId: string | null): Note {
     ...(card.textSizePx !== undefined ? { textSizePx: card.textSizePx } : {}),
     ...(card.titleAlign !== undefined ? { titleAlign: card.titleAlign } : {}),
     ...(card.titleSize !== undefined ? { titleSize: card.titleSize } : {}),
+    ...(card.textAlign !== undefined ? { textAlign: card.textAlign } : {}),
+    ...(card.textPaper !== undefined ? { textPaper: card.textPaper } : {}),
     ...(card.minHeight !== undefined ? { minHeight: card.minHeight } : {}),
     ...(card.autoWidth !== undefined ? { autoWidth: card.autoWidth } : {}),
     ...(card.fixedHeight !== undefined ? { fixedHeight: card.fixedHeight } : {}),
@@ -3700,6 +3714,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
             autoWidth: false,
             minHeight: TEXTBOX_NEW_HEIGHT,
             textSize: TEXT_DEFAULT_SIZE,
+            ...loadTextLook(),
           }
         : {}),
     };
@@ -4667,6 +4682,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       cancelPersist(id);
       void persistCard(updated, get().currentBoardId);
     }
+  },
+
+  setTextLook: (id, look) => {
+    const card = get().cards.find((c) => c.id === id);
+    if (!card || card.kind !== "textbox") return;
+    const next = { ...textLook(card), ...look };
+    saveTextLook(next);
+    const updated: Card = { ...card, ...next };
+    set((s) => ({ cards: s.cards.map((c) => (c.id === id ? updated : c)) }));
+    cancelPersist(id);
+    void persistCard(updated, get().currentBoardId);
   },
 
   setTextWidth: (id, width) => {
@@ -6023,6 +6049,7 @@ const RECORDED_ACTIONS = [
   "alignSelected",
   "setCardRotation",
   "setTextStyle",
+  "setTextLook",
   "setTextWidth",
   "setAttachment",
   "connectCards",

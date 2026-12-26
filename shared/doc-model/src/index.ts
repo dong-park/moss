@@ -88,7 +88,7 @@ export const NOTE_FIELDS = [
   "rotation", "content", "attachmentRef", "mediaType", "color",
   "overlay", "frameId", "title", "aiOptOut", "createdAt", "updatedAt",
   "textSize", "autoWidth", "textSizePx", "minHeight", "fixedHeight",
-  "stickerOn", "titleAlign", "titleSize", "z",
+  "stickerOn", "titleAlign", "titleSize", "textAlign", "textPaper", "z",
 ] as const;
 
 export const CONNECTION_FIELDS = [

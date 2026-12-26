@@ -1,5 +1,6 @@
 "use client";
 
+import { loadTextLook } from "@/state/textLook";
 import { PhotoGlyph } from "./cards/photo/Content";
 import {
   TEXTBOX_NEW_HEIGHT,
@@ -59,6 +60,7 @@ export function DockDragPreview() {
    */
   const isTextbox = kindForTool(drag.toolId) === "textbox";
   const isFrame = kindForTool(drag.toolId) === "frame";
+  const newText = loadTextLook();
   if (drag.face || isTextbox || isFrame) {
     const w = drag.face === "photo" ? PHOTO_DEFAULT_WIDTH
       : drag.face === "index" ? INDEX_WIDTH
@@ -109,7 +111,14 @@ export function DockDragPreview() {
             </div>
           ) : (
             // 새 텍스트는 220×130 칸으로 놓인다 — 프리뷰도 같은 칸.
-            <div className="card hand whitespace-nowrap" style={isTextbox ? { minHeight: TEXTBOX_NEW_HEIGHT } : undefined}>
+            <div
+              className="card hand whitespace-nowrap"
+              style={isTextbox ? {
+                minHeight: TEXTBOX_NEW_HEIGHT,
+                textAlign: newText.textAlign,
+                ...(newText.textPaper === "none" ? { background: "none", boxShadow: "none" } : {}),
+              } : undefined}
+            >
               <p>{t("workspace.tool.textbox")}</p>
             </div>
           )}

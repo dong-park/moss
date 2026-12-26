@@ -12,6 +12,8 @@ describe("doc-model fields", () => {
     expect(NOTE_FIELDS).toContain("autoWidth");
     expect(NOTE_FIELDS).toContain("titleAlign");
     expect(NOTE_FIELDS).toContain("titleSize");
+    expect(NOTE_FIELDS).toContain("textAlign");
+    expect(NOTE_FIELDS).toContain("textPaper");
     expect(NOTE_FIELDS).not.toContain("lastVisitedAt" as never);
     expect(BOARD_FIELDS).not.toContain("lastOpenedAt" as never);
     expect(BOARD_FIELDS).not.toContain("remote" as never);
