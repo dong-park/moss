@@ -83,6 +83,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
+      - name: Classify pending migrations
+        run: python3 scripts/deploy/migrations.py --after 14
       # The executor's real docker/psql boundary runs against an owned Postgres 18 container.
       # "required" turns a missing Docker daemon into a failure instead of a skip.
       - name: Deployer tests including real Postgres metadata
