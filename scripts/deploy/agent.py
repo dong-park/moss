@@ -91,7 +91,7 @@ def finish(store,ident,outcome,*,running,rollback='not_attempted',requested=None
     store.save(state)
 
 
-PROOF_PHASES=('clients','smoke','rollback')
+PROOF_PHASES=('clients','smoke','rollback','candidates','switch','sync','retire')  # 뒤 넷은 자리 배치의 단계다
 PROOF_KEYS={'sha256','kind','requested','evidence_sha256','baseline_images'}
 
 

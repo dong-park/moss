@@ -361,10 +361,11 @@ def _restore_old(runtime, current, old_slots, new_slots, services, new_release):
     if changes:
         runtime.switch_proxy(changes)
     if 'sync' in services:
-        new_cid = runtime.slot_container('sync', new_slots['sync'])
-        verified, reason = runtime.stop_sync_verified(new_cid, new_release)
-        result['sync_verified'] = verified
-        result['sync_failure'] = reason
+        # 새 sync를 띄우기 전에 실패했으면 멈출 것이 없다.
+        for new_cid in runtime.slot_containers('sync', new_slots['sync']):
+            verified, reason = runtime.stop_sync_verified(new_cid, new_release)
+            result['sync_verified'] = result['sync_verified'] and verified
+            result['sync_failure'] = result['sync_failure'] or reason
         old_cid = runtime.slot_container('sync', old_slots['sync'])
         runtime.start_existing_sync(old_cid, current)
         live = runtime.active_slots()
@@ -717,6 +718,7 @@ def _apply_offline_slots(store, runtime, ident, manifest, current, old_slots, jo
         runtime.start_server(manifest)
         require(runtime.migration_compatible(manifest), 'unknown or incompatible migration state')
         proof = agent.proven_history(runtime, manifest, current)
+        journal('candidates', {'proven_history': proof} if proof else None)
         step = 'clients'
         runtime.start_clients(manifest)
         cid = runtime.slot_container('sync', old_slots['sync'])
@@ -864,7 +866,8 @@ def recover_slots(store, runtime):
                          requested=requested, failure=failure)
         else:
             agent.finish(store, active['id'], 'error', running=agent.stopped(runtime), requested=requested,
-                         failure=failure, rollback='failed' if phase == 'rollback' else 'not_attempted')
+                         failure=failure, rollback='failed' if phase == 'rollback' else 'not_attempted',
+                         proof=active.get('proven_history'))
         return
     old_slots = active.get('slots') or {}
     services = ('web',) if kind == 'web' else ('web', 'server', 'sync')
@@ -877,8 +880,15 @@ def recover_slots(store, runtime):
     proof = active.get('proven_history')
     history_phase = kind == 'full' and phase in ('candidates', 'switch', 'sync', 'smoke', 'retire', 'rollback')
     history_status, actual_digest = ('skip', None)
-    if history_phase:
+
+    def read_history():
+        nonlocal history_status, actual_digest
         history_status, actual_digest = _history_status(runtime, state, active)
+        return actual_digest is not None
+
+    if history_phase:
+        # 재부팅 직후에는 DB도 뜨는 중이다.
+        _eventually(runtime, read_history)
     if not switched and phase in ('prepare', 'backup', 'candidates', 'switch'):
         try:
             live = runtime.active_slots()
@@ -908,6 +918,13 @@ def recover_slots(store, runtime):
             _remove_slots(runtime, {s: proxy.other(old_slots[s]) for s in services}, services)
         except Exception:
             agent.finish(store, active['id'], 'error', running={'state': 'unverified', 'release': None},
+                         requested=requested, failure=failure)
+            return
+        # 새 server가 멈추는 동안 마이그레이션이 커밋됐을 수 있다. 멈춘 뒤의 기록만 믿는다.
+        read_history()
+        if history_status == 'unknown':
+            failure['migration_history'] = 'unknown'
+            agent.finish(store, active['id'], 'error', running=_observe(runtime, current),
                          requested=requested, failure=failure)
             return
         commit = {'current_migrations_sha256': actual_digest} if history_status == 'candidate' else None
@@ -988,6 +1005,9 @@ def rollback_slots(store, runtime, github):
         runtime.smoke(previous)
     except Exception as error:
         failure = dict(diagnose(error), phase=phase)
+        if isinstance(error, proxy.ProxyUnverified):
+            end('error', {'state': 'unverified', 'release': None})
+            raise
         journal('rollback')
         try:
             result = _restore_old(runtime, current, old_slots, new_slots, services, previous)
@@ -1059,6 +1079,9 @@ def _rollback_web_slots(store, runtime, github, current, previous):
         runtime.smoke(previous)
     except Exception as error:
         failure = dict(diagnose(error), phase=phase)
+        if isinstance(error, proxy.ProxyUnverified):
+            end('error', {'state': 'unverified', 'release': None})
+            raise
         journal('rollback')
         try:
             live = runtime.active_slots()
@@ -1149,6 +1172,7 @@ def restore_current(store, runtime, github=None):
             except Exception:
                 pass
     runtime.smoke(current)
+    require(not unverified_syncs, 'service restored but the replaced sync did not prove its final save; container kept')
     return runtime.active_slots()
 
 
