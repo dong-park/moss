@@ -163,6 +163,25 @@ class Review2Test(BaseFixes):
         self.assertEqual(self.rt.observe_state(self.old)['state'], 'serving')
         self.assertIn(item('sync', 'b'), self.rt.containers)
 
+    def test_a_slot_is_not_stopped_until_the_proxy_has_drained(self):
+        runtime = slots.SlotRuntime({'state_dir': '/nonexistent', 'docker_config': '/nonexistent'}, None)
+        clock, order = [100.0], []
+
+        def sleep(seconds):
+            order.append(('sleep', seconds))
+            clock[0] += seconds
+        with mock.patch.object(slots.time, 'monotonic', lambda: clock[0]), \
+                mock.patch.object(slots.time, 'sleep', sleep), \
+                mock.patch.object(slots.proxy, 'switch', lambda *args: None), \
+                mock.patch.object(runtime, 'proxy_run', lambda: None), \
+                mock.patch.object(slots, 'command', lambda args, **kwargs: order.append(args[1])):
+            runtime.stop_container('never-switched')
+            runtime.switch_proxy({'web': 'b'})
+            clock[0] += 2
+            runtime.stop_container('old')
+            runtime.stop_container('second')
+        self.assertEqual(order, [('sleep', 0), 'stop', ('sleep', 3.0), 'stop', ('sleep', 0), 'stop'])
+
 
 if __name__ == '__main__':
     unittest.main()
