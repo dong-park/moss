@@ -119,7 +119,18 @@ def proof_for(state,attempt):
 
 
 def recover(store,runtime):
+    if getattr(runtime,'layout',None)=='slots':
+        import slots
+        return slots.recover_slots(store,runtime)
     state=store.read(); active=state.get('active')
+    if active and active.get('kind')=='adopt':
+        # The layout is still legacy: never stop either side; record interruption and pause.
+        state['attempts'][str(active['id'])]={'outcome':'error','sha':None,
+            'requested':active.get('requested'),'running':{'state':'unverified','release':None},
+            'rollback':'not_attempted','baseline':release_label(state['current']),'time':int(time.time()),
+            'phases':active.get('phases',{}),'failure':{'phase':active.get('phase'),'code':'interrupted'}}
+        state['active']=None; state['paused']=True
+        store.save(state); return
     if active:
         # A crash can occur between a Docker side effect and its journal write. Never infer DB safety.
         requested=active.get('requested',(active.get('manifest') or {}).get('sha'))
@@ -185,6 +196,9 @@ def apply_web(store,runtime,ident,manifest):
 
 def apply(store,runtime,ident,manifest):
     validate(manifest)
+    if getattr(runtime,'layout',None)=='slots':
+        import slots
+        return slots.apply_slots(store,runtime,ident,manifest)
     if is_web(manifest): return apply_web(store,runtime,ident,manifest)
     state=store.read()
     if str(ident) in state['attempts']: return
@@ -352,7 +366,12 @@ def main(args=None):
         if args.command=='status':
             print(json.dumps({k:state.get(k) for k in ('paused','active','attempts','reports','undeliverable')},
                              sort_keys=True)); return
-        github=GitHub(config); runtime=Runtime(config,github)
+        github=GitHub(config)
+        if config.get('layout')=='slots':
+            from slots import SlotRuntime
+            runtime=SlotRuntime(config,github)
+        else:
+            runtime=Runtime(config,github)
         if args.command=='reconcile':
             require(args.attempt is not None,'reconcile requires the error attempt ID')
             reconcile(store,runtime,args.attempt); print('Reconciled; automation remains paused'); return
