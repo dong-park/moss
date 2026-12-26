@@ -26,6 +26,11 @@ installShutdownHandlers({
   stopAccepting: () => {},
   closeControl: async () => {},
   destroySync: () => sync.destroy(),
+  releaseLock: async () => {
+    if (process.env.RELEASE_PATH === undefined) return;
+    const saved = await Bun.file(process.env.STATE_PATH!).exists();
+    await Bun.write(process.env.RELEASE_PATH, saved ? "after-save" : "before-save");
+  },
   closeDatabase: async () => {
     await Bun.write(process.env.CLOSED_PATH!, "closed");
   },

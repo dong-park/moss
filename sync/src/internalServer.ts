@@ -21,6 +21,8 @@ export interface InternalServerDeps {
     sha(): string | undefined;
     buildSha(): string | undefined;
     ready(): boolean;
+    /** True while waiting for the sync leader lock. */
+    standby?(): boolean;
     checkDatabase(): Promise<void>;
   };
   /** Bind address; defaults to loopback so the control surface is not public. */
@@ -92,8 +94,14 @@ export async function startInternalServer(deps: InternalServerDeps): Promise<Int
       const built = deps.deployment?.buildSha() || undefined;
       // Manual/local builds without any revision are explicitly unversioned, never a release identity.
       const unversioned = sha === undefined && built === undefined;
-      let ready = (unversioned || (typeof sha === "string" && sha.length === 40 && /^[0-9a-fA-F]{40}$/.test(sha) &&
-        sha === built)) && deps.deployment?.ready() === true && server.listening;
+      const identityValid = unversioned || (typeof sha === "string" && sha.length === 40 &&
+        /^[0-9a-fA-F]{40}$/.test(sha) && sha === built);
+      if (identityValid && deps.deployment?.standby?.() === true && server.listening) {
+        response.writeHead(503);
+        response.end(JSON.stringify({ status: "standby", sha: sha ?? null }));
+        return;
+      }
+      let ready = identityValid && deps.deployment?.ready() === true && server.listening;
       if (ready) {
         try {
           await deps.deployment!.checkDatabase();

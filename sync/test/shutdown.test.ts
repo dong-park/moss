@@ -52,7 +52,7 @@ for (const fail of [false, true]) {
     const dir = await mkdtemp(join(tmpdir(), "moss-shutdown-"));
     const child = Bun.spawn([process.execPath, "run", "test/fixtures/shutdown.ts"], {
       cwd: import.meta.dir + "/..",
-      env: { ...process.env, RELEASE_SHA: "a".repeat(40), STATE_PATH: join(dir, "state"), CLOSED_PATH: join(dir, "closed"), FAIL_STORE: fail ? "1" : "0" },
+      env: { ...process.env, RELEASE_SHA: "a".repeat(40), STATE_PATH: join(dir, "state"), CLOSED_PATH: join(dir, "closed"), RELEASE_PATH: join(dir, "released"), FAIL_STORE: fail ? "1" : "0" },
       stdout: "pipe", stderr: "pipe",
     });
     const reader = child.stdout.getReader();
@@ -85,8 +85,11 @@ for (const fail of [false, true]) {
       expect(await readFile(join(dir, "closed"), "utf8")).toBe("closed");
       const marker = { event: fail ? "moss_sync_shutdown_failed" : "moss_sync_shutdown_complete", sha: "a".repeat(40) };
       expect(output).toContain(JSON.stringify(marker));
-      if (fail) expect(output).not.toContain("moss_sync_shutdown_complete");
-      else {
+      if (fail) {
+        expect(output).not.toContain("moss_sync_shutdown_complete");
+        expect(await Bun.file(join(dir, "released")).exists()).toBe(false);
+      } else {
+        expect(await readFile(join(dir, "released"), "utf8")).toBe("after-save");
         const restored = new Y.Doc();
         Y.applyUpdate(restored, await readFile(join(dir, "state")));
         expect(restored.getMap("proof").get("dirty")).toBe("saved on SIGTERM");
