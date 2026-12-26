@@ -37,12 +37,20 @@ async function main(): Promise<void> {
     },
   });
   // Every snapshot write uses the lock connection itself: if the session dies,
-  // Postgres aborts its work before another sync can acquire the lock.
+  // Postgres aborts its work before another sync can acquire the lock. Reads use
+  // the pool; a sync only serves after it holds the lock, so the old leader's
+  // last store has already committed.
   const documentConnection: Queryable = {
     query: (text, values) => lock.query(text, values),
   };
+  const reader = new PostgresDocumentStore(pool);
+  const writer = new PostgresDocumentStore(documentConnection);
   const isMember = createPostgresMembership(pool);
-  const store = new PostgresDocumentStore(documentConnection);
+  const store = {
+    fetch: (name: string) => reader.fetch(name),
+    store: (name: string, state: Uint8Array) => writer.store(name, state),
+    delete: (name: string) => writer.delete(name),
+  };
   const sync = createSyncServer({
     config,
     store,

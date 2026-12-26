@@ -7,6 +7,7 @@ import type { Queryable } from "./documentStore.ts";
  */
 export const SYNC_LEADER_LOCK_KEY = 0x6d6f7373;
 export const SYNC_LEADER_LOCK_ID = 1;
+export const DEFAULT_HEARTBEAT_TIMEOUT_MS = 5000;
 
 const LOCK_HELD_SQL = `
   SELECT EXISTS (
@@ -20,6 +21,7 @@ export interface LeaderLockOptions {
   connection: ClientConfig;
   pollIntervalMs?: number;
   heartbeatIntervalMs?: number;
+  heartbeatTimeoutMs?: number;
   onLost?: (error: Error) => void;
 }
 
@@ -40,6 +42,7 @@ function toError(error: unknown): Error {
 export function createLeaderLock(options: LeaderLockOptions): LeaderLock {
   const pollMs = options.pollIntervalMs ?? 50;
   const heartbeatMs = options.heartbeatIntervalMs ?? 500;
+  const heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS;
   const connection = options.connection;
   let client: Client | undefined;
   let leader = false;
@@ -47,6 +50,8 @@ export function createLeaderLock(options: LeaderLockOptions): LeaderLock {
   let polling: Promise<void> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let heartbeatBusy = false;
+  let heartbeatTimeout: ReturnType<typeof setTimeout> | undefined;
+  let foreground = 0;
   let sleepTimer: ReturnType<typeof setTimeout> | undefined;
   let sleepResolve: (() => void) | undefined;
 
@@ -71,11 +76,19 @@ export function createLeaderLock(options: LeaderLockOptions): LeaderLock {
     });
   }
 
+  function clearHeartbeatTimeout(): void {
+    if (heartbeatTimeout !== undefined) {
+      clearTimeout(heartbeatTimeout);
+      heartbeatTimeout = undefined;
+    }
+  }
+
   function stopHeartbeat(): void {
     if (heartbeat !== undefined) {
       clearInterval(heartbeat);
       heartbeat = undefined;
     }
+    clearHeartbeatTimeout();
     heartbeatBusy = false;
   }
 
@@ -119,17 +132,32 @@ export function createLeaderLock(options: LeaderLockOptions): LeaderLock {
   }
 
   async function beat(candidate: Client): Promise<void> {
-    if (!leader || heartbeatBusy || client !== candidate) return;
+    // A serialized save on the same connection can run longer than the heartbeat
+    // timeout. Its own eventual answer proves the connection, so only probe when
+    // no foreground query is in flight.
+    if (!leader || heartbeatBusy || client !== candidate || foreground > 0) return;
     heartbeatBusy = true;
+    let timedOut = false;
+    const query = candidate.query(LOCK_HELD_SQL, [SYNC_LEADER_LOCK_KEY, SYNC_LEADER_LOCK_ID]);
+    query.catch(() => {});
+    const timeout = new Promise<never>((_, reject) => {
+      heartbeatTimeout = setTimeout(() => {
+        timedOut = true;
+        const error = new Error("leader lock heartbeat timed out");
+        handleLost(candidate, error);
+        reject(error);
+      }, heartbeatTimeoutMs);
+    });
     try {
-      const result = await candidate.query(LOCK_HELD_SQL, [SYNC_LEADER_LOCK_KEY, SYNC_LEADER_LOCK_ID]);
+      const result = await Promise.race([query, timeout]);
       if (!leader || client !== candidate) return;
       if (result.rows[0]?.held !== true) {
         handleLost(candidate, new Error("leader advisory lock is no longer held"));
       }
     } catch (error) {
-      handleLost(candidate, toError(error));
+      if (!timedOut) handleLost(candidate, toError(error));
     } finally {
+      clearHeartbeatTimeout();
       heartbeatBusy = false;
     }
   }
@@ -210,7 +238,13 @@ export function createLeaderLock(options: LeaderLockOptions): LeaderLock {
     isLeader: () => leader && !closed,
     query: async (text, values) => {
       if (closed || !leader || client === undefined) throw new Error("sync is not the leader");
-      return client.query(text, values);
+      const current = client;
+      foreground += 1;
+      try {
+        return await current.query(text, values);
+      } finally {
+        foreground -= 1;
+      }
     },
     release: () => closeConnection(true),
     close: () => closeConnection(false),

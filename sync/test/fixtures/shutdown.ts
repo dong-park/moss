@@ -1,5 +1,5 @@
 import { createSyncServer } from "../../src/server.ts";
-import { installShutdownHandlers } from "../../src/shutdown.ts";
+import { installShutdownHandlers, type ShutdownController } from "../../src/shutdown.ts";
 
 
 const sync = createSyncServer({
@@ -21,11 +21,20 @@ const sync = createSyncServer({
   boardExists: async () => true,
 });
 const port = await sync.listen();
-installShutdownHandlers({
+let controller: ShutdownController | undefined;
+controller = installShutdownHandlers({
   sha: () => process.env.RELEASE_SHA,
-  stopAccepting: () => {},
+  stopAccepting: () => {
+    if (process.env.FAIL_DURING_SHUTDOWN === "1") {
+      setTimeout(() => controller?.fail(), 20);
+    }
+  },
   closeControl: async () => {},
-  destroySync: () => sync.destroy(),
+  destroySync: async () => {
+    const delay = Number(process.env.DESTROY_DELAY_MS ?? "0");
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    await sync.destroy();
+  },
   releaseLock: async () => {
     if (process.env.RELEASE_PATH === undefined) return;
     const saved = await Bun.file(process.env.STATE_PATH!).exists();

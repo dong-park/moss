@@ -48,6 +48,7 @@ async function waitUntil(
 describe("sync leader handoff (real Postgres)", () => {
   let pgHandle: EmbeddedPgHandle | undefined;
   let admin: Client;
+  let observer: Client;
   let databaseUrl: string;
 
   beforeAll(async () => {
@@ -56,6 +57,8 @@ describe("sync leader handoff (real Postgres)", () => {
       databaseUrl = external;
       admin = new Client({ connectionString: databaseUrl });
       await admin.connect();
+      observer = new Client({ connectionString: databaseUrl });
+      await observer.connect();
     } else {
       pgHandle = await startEmbeddedPg();
       const dbRow = await (async () => {
@@ -69,6 +72,8 @@ describe("sync leader handoff (real Postgres)", () => {
       databaseUrl = `postgres://postgres:postgres@127.0.0.1:${pgHandle.port}/${database}`;
       admin = new Client({ connectionString: databaseUrl });
       await admin.connect();
+      observer = new Client({ connectionString: databaseUrl });
+      await observer.connect();
     }
     await admin.query(`
       DROP TABLE IF EXISTS documents, files, members, boards, folder_members, folders, user_suspensions CASCADE;
@@ -79,14 +84,20 @@ describe("sync leader handoff (real Postgres)", () => {
       CREATE TABLE boards (id text primary key, name text not null, folder_id text references folders (id));
       CREATE TABLE members (board_id text not null references boards (id), user_id uuid not null, role text not null);
       CREATE TABLE files (id uuid primary key, board_id text not null references boards (id), name text not null);
-      INSERT INTO boards (id, name, folder_id) VALUES ('b-handoff', 'handoff', null), ('b-swap', 'swap', null), ('b-lock', 'lock', null);
+      INSERT INTO boards (id, name, folder_id) VALUES
+        ('b-handoff', 'handoff', null), ('b-swap', 'swap', null), ('b-lock', 'lock', null),
+        ('b-big', 'big', null), ('b-other', 'other', null), ('b-baseline', 'baseline', null),
+        ('b-shutdown-loss', 'shutdown-loss', null);
       INSERT INTO members (board_id, user_id, role) VALUES
-        ('b-handoff', '${USER}', 'owner'), ('b-swap', '${USER}', 'owner'), ('b-lock', '${USER}', 'owner');
+        ('b-handoff', '${USER}', 'owner'), ('b-swap', '${USER}', 'owner'), ('b-lock', '${USER}', 'owner'),
+        ('b-big', '${USER}', 'owner'), ('b-other', '${USER}', 'owner'), ('b-baseline', '${USER}', 'owner'),
+        ('b-shutdown-loss', '${USER}', 'owner');
     `);
   });
 
   afterAll(async () => {
     await admin.end();
+    await observer.end();
     await pgHandle?.stop();
   });
 
@@ -203,6 +214,33 @@ describe("sync leader handoff (real Postgres)", () => {
     return handle;
   }
 
+  async function lockPid(): Promise<number> {
+    const result = await admin.query(
+      `SELECT pid FROM pg_locks
+       WHERE locktype = 'advisory' AND granted
+         AND classid = $1::oid AND objid = $2::oid AND objsubid = 2`,
+      [SYNC_LEADER_LOCK_KEY, SYNC_LEADER_LOCK_ID],
+    );
+    expect(result.rows).toHaveLength(1);
+    return Number(result.rows[0]!.pid);
+  }
+
+  async function blockedStores(): Promise<number> {
+    const result = await observer.query(
+      "SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO documents%'",
+    );
+    return Number(result.rows[0]!.n);
+  }
+
+  async function exitWithin(proc: Spawned, timeoutMs: number): Promise<number> {
+    return Promise.race([
+      proc.exited,
+      sleep(timeoutMs).then(() => {
+        throw new Error(`sync did not exit within ${timeoutMs}ms`);
+      }),
+    ]);
+  }
+
   async function readWords(board: string): Promise<Map<string, unknown>> {
     const result = await admin.query("SELECT data FROM documents WHERE name = $1", [board]);
     const row = result.rows[0];
@@ -262,6 +300,23 @@ describe("sync leader handoff (real Postgres)", () => {
     expect((await deployment(leader)).body).toEqual({ status: "unversioned" });
     console.log(JSON.stringify({ check: "standby_sigterm", exit_ms: Number(exitMs.toFixed(1)) }));
     expect(exitMs).toBeLessThan(2000);
+  });
+
+  test("a dropped pooled connection is replaced and the leader stays ready", async () => {
+    const proc = await spawnSync();
+    await waitReady(proc);
+    const idle = await observer.query(
+      `SELECT pid FROM pg_stat_activity
+       WHERE datname = current_database() AND pid <> pg_backend_pid()
+         AND query LIKE 'SELECT 1 FROM documents LIMIT 1%'`,
+    );
+    expect(idle.rows.length).toBeGreaterThan(0);
+    await observer.query("SELECT pg_terminate_backend($1)", [idle.rows[0]!.pid]);
+    await sleep(250);
+    expect(proc.child.exitCode).toBeNull();
+    const probe = await deployment(proc);
+    expect(probe.status).toBe(200);
+    expect(probe.body).toEqual({ status: "unversioned" });
   });
 
   test("ten swaps under continuous writes lose zero words", async () => {
@@ -355,5 +410,85 @@ describe("sync leader handoff (real Postgres)", () => {
     expect(finalWords.has("old")).toBe(false);
     console.log(JSON.stringify({ check: "lock_loss", exit_ms: Number(exitMs.toFixed(1)) }));
     expect(exitMs).toBeLessThan(2000);
+  }, 30000);
+
+  test("opening another board is not blocked while a 5MB save waits on the lock connection", async () => {
+    const proc = await spawnSync({ STORE_DEBOUNCE_MS: "20", STORE_MAX_DEBOUNCE_MS: "20" });
+    await waitReady(proc);
+    const emptyState = Y.encodeStateAsUpdate(new Y.Doc());
+    await admin.query(
+      "INSERT INTO documents (name, data, updated_at) VALUES ('b-big', $1, 0) ON CONFLICT (name) DO UPDATE SET data = EXCLUDED.data",
+      [emptyState],
+    );
+
+    const baselineDoc = new Y.Doc();
+    const baselineStarted = performance.now();
+    await connect(proc.port, "b-baseline", baselineDoc);
+    const baselineMs = performance.now() - baselineStarted;
+
+    await admin.query("BEGIN");
+    await admin.query("SELECT * FROM documents WHERE name = 'b-big' FOR UPDATE");
+    try {
+      const bigDoc = new Y.Doc();
+      const bigHandle = await connect(proc.port, "b-big", bigDoc);
+      bigDoc.getText("bulk").insert(0, "x".repeat(5 * 1024 * 1024));
+      await waitFor(() => bigHandle.provider.unsyncedChanges === 0, { timeoutMs: 15000, label: "5MB update ack" });
+      await waitUntil(async () => (await blockedStores()) > 0, 15000, "blocked 5MB store");
+
+      const otherDoc = new Y.Doc();
+      const started = performance.now();
+      await connect(proc.port, "b-other", otherDoc);
+      const duringMs = performance.now() - started;
+      expect(await blockedStores()).toBeGreaterThan(0);
+      expect(duringMs).toBeLessThan(1500);
+
+      await admin.query("ROLLBACK");
+      const unblockedAt = performance.now();
+      await waitUntil(async () => {
+        const result = await admin.query("SELECT length(data)::int AS n FROM documents WHERE name = 'b-big'");
+        return Number(result.rows[0]?.n ?? 0) > 5 * 1024 * 1024;
+      }, 15000, "5MB snapshot stored");
+      const finishMs = performance.now() - unblockedAt;
+      console.log(JSON.stringify({
+        check: "read_during_big_save",
+        baseline_open_ms: Number(baselineMs.toFixed(1)),
+        open_while_store_blocked_ms: Number(duringMs.toFixed(1)),
+        store_finish_after_unblock_ms: Number(finishMs.toFixed(1)),
+      }));
+    } catch (error) {
+      await admin.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  }, 60000);
+
+  test("lock loss during shutdown gives failed marker and exit 1", async () => {
+    const proc = await spawnSync({ STORE_DEBOUNCE_MS: "60000", STORE_MAX_DEBOUNCE_MS: "60000" });
+    await waitReady(proc);
+    const emptyState = Y.encodeStateAsUpdate(new Y.Doc());
+    await admin.query(
+      "INSERT INTO documents (name, data, updated_at) VALUES ('b-shutdown-loss', $1, 0) ON CONFLICT (name) DO UPDATE SET data = EXCLUDED.data",
+      [emptyState],
+    );
+    const doc = new Y.Doc();
+    const handle = await connect(proc.port, "b-shutdown-loss", doc);
+    doc.getMap("words").set("dirty", "held until shutdown");
+    await waitFor(() => handle.provider.unsyncedChanges === 0, { label: "shutdown edit ack" });
+    await sleep(100);
+
+    const pid = await lockPid();
+    await admin.query("BEGIN");
+    await admin.query("SELECT * FROM documents WHERE name = 'b-shutdown-loss' FOR UPDATE");
+    try {
+      process.kill(proc.child.pid, "SIGTERM");
+      await waitUntil(async () => (await blockedStores()) > 0, 5000, "shutdown persistence blocked");
+      await admin.query("SELECT pg_terminate_backend($1)", [pid]);
+      const code = await exitWithin(proc, 5000);
+      const output = await proc.output();
+      expect(code).toBe(1);
+      expect(output).toContain(JSON.stringify({ event: "moss_sync_shutdown_failed", sha: null }));
+      expect(output).not.toContain("moss_sync_shutdown_complete");
+    } finally {
+      await admin.query("ROLLBACK").catch(() => {});
+    }
   }, 30000);
 });
