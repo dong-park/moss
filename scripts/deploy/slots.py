@@ -16,6 +16,7 @@ LOCK_CLASSID = 0x6d6f7373
 LOCK_OBJID = 1
 SLOTS_COMPOSE = 'compose.slots.yml'
 RUNTIME_COMPOSE = 'compose.runtime.yml'
+PROXY_DRAIN_SECONDS = 5
 
 
 class SlotRuntime(Runtime):
@@ -25,6 +26,7 @@ class SlotRuntime(Runtime):
         super().__init__(config, github)
         self.legacy_mode = False
         self.observed_migrations = None
+        self.switched_at = float('-inf')
 
     @property
     def slots_dir(self):
@@ -144,6 +146,9 @@ class SlotRuntime(Runtime):
         return Runtime.container(self, 'proxy')
 
     def stop_container(self, cid, grace=90):
+        # 전환 직전에 옛 nginx worker가 받은 연결은 아직 옛 자리로 간다. 그 요청이 닿을 시간을 준다.
+        drained = self.switched_at + self.config.get('proxy_drain_seconds', PROXY_DRAIN_SECONDS)
+        time.sleep(max(0, drained - time.monotonic()))
         command(['docker', 'stop', '--time', str(grace), cid], env=self.env, timeout=grace + 60)
 
     def remove_container(self, cid):
@@ -316,7 +321,10 @@ class SlotRuntime(Runtime):
         return run
 
     def switch_proxy(self, changes):
-        return proxy.switch(self.slots_dir, changes, self.proxy_run())
+        try:
+            return proxy.switch(self.slots_dir, changes, self.proxy_run())
+        finally:
+            self.switched_at = time.monotonic()
 
     def observe_state(self, release):
         try:
