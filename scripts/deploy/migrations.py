@@ -212,12 +212,17 @@ def _ident(token):
 def _read_name(tokens, i):
     if i >= len(tokens) or not _ident(tokens[i]):
         return None, i
-    name = tokens[i][1]
+    # 스키마와 따옴표 이름의 대소문자를 지킨다. public.users와 users는 다른 이름으로 본다.
+    parts = [_folded(tokens[i])]
     i += 1
     while i + 1 < len(tokens) and _punct(tokens[i], '.') and _ident(tokens[i + 1]):
-        name = tokens[i + 1][1]
+        parts.append(_folded(tokens[i + 1]))
         i += 2
-    return name.lower(), i
+    return tuple(parts), i
+
+
+def _folded(token):
+    return token[1].lower() if token[0] == 'word' else token[1]
 
 
 def _split_actions(tokens):

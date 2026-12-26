@@ -29,6 +29,13 @@ class MigrationTest(unittest.TestCase):
     def offline(self, version, sql, name='m'):
         self.write(version, '-- moss:offline\n' + sql, name)
 
+    def test_a_new_table_does_not_vouch_for_a_similarly_named_one(self):
+        for sql in ('create table tmp.users (id int); alter table public.users add constraint c unique (name);',
+                    'create table "Users" (id int); alter table users add constraint c unique (name);'):
+            self.online(15, sql)
+            with self.assertRaises(Rejected):
+                migrations.classify(self.dir, 14)
+
     def test_none_when_nothing_pending(self):
         self.write(14, "create table a (id int);\n-- no marker needed\n", 'old')
         self.assertEqual(migrations.classify(self.dir, 14), {'mode': 'none', 'versions': []})
