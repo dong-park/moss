@@ -277,6 +277,12 @@ class SlotRuntime(Runtime):
         except Exception:
             return False
 
+    def slot_running(self, service, slot):
+        try:
+            return self.container_state(self.slot_container(service, slot)).get('Running') is True
+        except Exception:
+            return False
+
     def slot_healthy(self, service, slot):
         try:
             cid = self.slot_container(service, slot)
@@ -768,6 +774,32 @@ def _history_status(runtime, state, active):
     return 'unknown', actual_digest
 
 
+RECOVERY_WAIT_SECONDS = 90
+
+
+def _eventually(runtime, attempt):
+    """재부팅 직후에는 컨테이너가 아직 뜨는 중이다. attempt가 참을 줄 때까지 정한 시간만 다시 본다."""
+    deadline = time.monotonic() + runtime.config.get('recovery_wait_seconds', RECOVERY_WAIT_SECONDS)
+    while True:
+        try:
+            if attempt():
+                return
+            error = None
+        except Exception as caught:
+            error = caught
+        if time.monotonic() >= deadline:
+            if error is not None:
+                raise error
+            return
+        time.sleep(1)
+
+
+def _pointers_serving(runtime):
+    active = runtime.active_slots()
+    return runtime.sync_slot_ready(active['sync']) and all(
+        runtime.slot_healthy(service, active[service]) for service in ('web', 'server'))
+
+
 def _fix_proxy_pointers(runtime):
     try:
         active = runtime.active_slots()
@@ -783,7 +815,8 @@ def _fix_proxy_pointers(runtime):
             if not runtime.sync_slot_ready(pointed) and runtime.sync_slot_ready(alternate):
                 changes[service] = alternate
         else:
-            if not runtime.slot_healthy(service, pointed) and runtime.slot_healthy(service, alternate):
+            # 아직 뜨는 중인 자리는 기다린다. 멈춘 자리만 바꾼다.
+            if not runtime.slot_running(service, pointed) and runtime.slot_healthy(service, alternate):
                 changes[service] = alternate
     if not changes:
         return False
@@ -817,7 +850,7 @@ def recover_slots(store, runtime):
         store.save(state)
         return
     try:
-        runtime.repair_proxy()
+        _eventually(runtime, lambda: runtime.repair_proxy() or True)
     except Exception as error:
         failure['recovery'] = 'proxy repair unverified'
         failure['proxy'] = dict(diagnose(error), phase='repair')
@@ -883,7 +916,10 @@ def recover_slots(store, runtime):
         return
     if switched and history_phase and history_status == 'unknown':
         failure['migration_history'] = 'unknown'
-    _fix_proxy_pointers(runtime)
+    try:
+        _eventually(runtime, lambda: _pointers_serving(runtime) or (_fix_proxy_pointers(runtime) and _pointers_serving(runtime)))
+    except Exception:
+        pass
     commit = None
     if switched and history_phase and history_status == 'candidate':
         commit = {'current_migrations_sha256': actual_digest}

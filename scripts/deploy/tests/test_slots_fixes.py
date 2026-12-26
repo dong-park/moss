@@ -267,6 +267,34 @@ class RecoverPointerAndHistoryTest(BaseFixes):
         self.assertFalse(self.calls('remove_container'))
         self.assertFalse(self.calls('stop_sync_verified'))
 
+    def test_recover_waits_for_containers_still_starting_after_a_reboot(self):
+        self.rt.config['recovery_wait_seconds'] = 5
+        self.rt.containers[item('sync', 'a')]['running'] = False
+        self.rt.containers[item('sync', 'b')] = {'running': True, 'image': self.new['images']['sync'],
+                                                'slot': 'b', 'service': 'sync', 'exit': 0, 'marker': True}
+        self.rt.leader = 'b'
+        state = self.store.read()
+        state['active'] = {'id': 42, 'phase': 'sync', 'kind': 'full', 'manifest': self.new,
+                           'requested': self.new['sha'], 'phases': {},
+                           'slots': {'web': 'a', 'server': 'a', 'sync': 'a'}}
+        self.store.save(state)
+        ready, repair, asked = self.rt.sync_slot_ready, self.rt.repair_proxy, {'sync': 0, 'repair': 0}
+
+        def slow_ready(slot):
+            asked['sync'] += 1
+            return asked['sync'] > 4 and ready(slot)
+
+        def slow_repair():
+            asked['repair'] += 1
+            if asked['repair'] < 3:
+                raise proxy.ProxyUnverified('starting')
+            return repair()
+        self.rt.sync_slot_ready, self.rt.repair_proxy = slow_ready, slow_repair
+        slots.recover_slots(self.store, self.rt)
+        self.assertEqual(self.rt.proxy['sync'], 'b')
+        self.assertEqual(self.attempt()['outcome'], 'error')
+        self.assertTrue(self.store.read()['paused'])
+
     def test_recover_switches_dead_web_and_server_to_healthy_old(self):
         self.rt.proxy = {'web': 'b', 'server': 'b', 'sync': 'b'}
         for service in ('web', 'server', 'sync'):

@@ -32,7 +32,7 @@ class FakeSlotRuntime:
     layout = 'slots'
 
     def __init__(self, baseline_rows=None, candidate_rows=None, mode='none'):
-        self.config = {'sync_ready_timeout_seconds': 1}
+        self.config = {'sync_ready_timeout_seconds': 1, 'recovery_wait_seconds': 0}
         self.images = {}
         self.proxy = {'web': 'a', 'server': 'a', 'sync': 'a'}
         self.containers = {}
@@ -134,6 +134,9 @@ class FakeSlotRuntime:
     def slot_image_matches(self, service, slot, version):
         box = self.containers.get(item(service, slot))
         return bool(box and box['image'] == version['images'][service])
+
+    def slot_running(self, service, slot):
+        return bool(self.containers.get(item(service, slot), {}).get('running'))
 
     def slot_healthy(self, service, slot):
         box = self.containers.get(item(service, slot))
