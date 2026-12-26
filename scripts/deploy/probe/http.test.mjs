@@ -116,3 +116,21 @@ test('cli prints one json line and exits 1 above the http threshold', async t =>
   const result = JSON.parse(stdout.trim());
   assert.equal(result.ok, true);
 });
+
+test('a response cut off mid-body counts as a failure', async () => {
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-length': '100' });
+    response.write('half');
+    setTimeout(() => response.destroy(), 20);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    const result = await probeHttp({ urls: [url], durationMs: 500, intervalMs: 100 });
+    assert.equal(result[url].failures, result[url].requests);
+    assert.ok(result[url].requests > 0);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});

@@ -20,7 +20,8 @@ function send(url, mode, agent, { token, timeoutMs, onResult }) {
   let settled = false;
   const request = lib.request(url, { method: 'GET', agent, headers }, response => {
     response.resume();
-    settle(response.statusCode < 500);
+    response.on('end', () => settle(response.complete && response.statusCode < 500));
+    response.on('close', () => settle(false));
   });
   const timer = setTimeout(() => {
     settle(false);
