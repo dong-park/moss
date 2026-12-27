@@ -17,6 +17,10 @@ LOCK_OBJID = 1
 SLOTS_COMPOSE = 'compose.slots.yml'
 RUNTIME_COMPOSE = 'compose.runtime.yml'
 PROXY_DRAIN_SECONDS = 5
+DEPLOYMENT_PROBE = (
+    'const r=await fetch(`http://127.0.0.1:${process.env.INTERNAL_PORT||1235}/deployment`,'
+    '{headers:{"x-moss-internal":process.env.SYNC_INTERNAL_SECRET||""},signal:AbortSignal.timeout(5000)});'
+    'console.log(JSON.stringify({status:r.status,body:await r.json()}))')
 
 
 class SlotRuntime(Runtime):
@@ -164,30 +168,15 @@ class SlotRuntime(Runtime):
                 self.remove_container(cid)
 
     def deployment_probe(self, cid):
-        script = ("printf 'GET /deployment HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n"
-                  "x-moss-internal: %s\\r\\nConnection: close\\r\\n\\r\\n' \"$SYNC_INTERNAL_SECRET\" "
-                  "| nc -w 5 127.0.0.1 \"${INTERNAL_PORT:-1235}\"")
+        # Dockerfile healthcheck와 같은 길이다. busybox nc는 응답을 읽기 전에 끝난다.
         try:
-            raw = command(['docker', 'exec', cid, 'sh', '-c', script], env=self.env, timeout=30)
+            raw = command(['docker', 'exec', cid, 'bun', '-e', DEPLOYMENT_PROBE], env=self.env, timeout=30)
+            data = json.loads(raw)
         except Exception:
             return None
-        text = raw.decode('utf-8', 'replace')
-        head, marker, body = text.partition('\r\n\r\n')
-        if not marker:
-            head, marker, body = text.partition('\n\n')
-        lines = head.splitlines()
-        if not lines:
+        if not isinstance(data, dict) or type(data.get('status')) is not int or not isinstance(data.get('body'), dict):
             return None
-        parts = lines[0].split()
-        if len(parts) < 2 or not parts[1].isdigit():
-            return None
-        try:
-            data = json.loads(body)
-        except ValueError:
-            return None
-        if not isinstance(data, dict):
-            return None
-        return {'status': int(parts[1]), 'body': data}
+        return {'status': data['status'], 'body': data['body']}
 
     def wait_sync_state(self, cid, release, want, timeout=None):
         sha = service_shas(release)['sync']
