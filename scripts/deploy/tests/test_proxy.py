@@ -358,7 +358,7 @@ class RenderTest(unittest.TestCase):
                 name = '%s-%s:' % (service, slot)
                 if (service, slot) not in (('web', 'b'), ('server', 'a'), ('sync', 'b')):
                     self.assertNotIn(name, config)
-        for port in (3001, 8080, 1234, 1235):
+        for port in (3001, 3000, 8080, 1234, 1235):
             self.assertIn('listen %d;' % port, config)
 
     def test_dynamic_resolution_and_streaming(self):
@@ -375,7 +375,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn('proxy_send_timeout 1h;', config)
         self.assertIn('proxy_next_upstream off;', config)
         self.assertNotIn('worker_shutdown_timeout', config)
-        self.assertEqual(config.count('proxy_pass '), 4)
+        self.assertEqual(config.count('proxy_pass '), len(proxy.ROUTES))
         self.assertIsNone(re.search(r'^\s*upstream\s', config, re.M))
 
     def test_forwards_client_headers_untouched(self):
@@ -1046,6 +1046,10 @@ class DockerProxyTest(unittest.TestCase):
                  '"http://sync:1235/whoami",timeout=2).read().decode())')
         result = docker('exec', 'zd-n5-web-a', 'python3', '-c', probe)
         self.assertIn('sync-a', result.stdout)
+        probe = ('import urllib.request;print(urllib.request.urlopen('
+                 '"http://web:3000/whoami",timeout=2).read().decode())')
+        result = docker('exec', 'zd-n5-server-a', 'python3', '-c', probe)
+        self.assertIn('web-b', result.stdout)
         status, data = http(39104, 'GET', '/whoami')
         self.assertEqual(json.loads(data.decode())['slot'], 'sync-a')
 

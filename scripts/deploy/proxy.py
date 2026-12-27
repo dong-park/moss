@@ -33,9 +33,10 @@ HEALTH_PATH = '/health'
 RELOAD_TIMEOUT = 10.0
 # run() takes paths inside the proxy container; the same folder is mounted read-only there.
 CONTAINER_DIR = '/etc/nginx/moss'
-# (service, listen port, upstream port). 1235 stays out of the host and serves the internal control URL.
+# (service, listen port, upstream port). 3000 and 1235 stay out of the host: http://web:3000 and http://sync:1235.
 ROUTES = (
     ('web', 3001, 3000),
+    ('web', 3000, 3000),
     ('server', 8080, 8080),
     ('sync', 1234, 1234),
     ('sync', 1235, 1235),
