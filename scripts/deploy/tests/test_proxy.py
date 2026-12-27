@@ -358,7 +358,7 @@ class RenderTest(unittest.TestCase):
                 name = '%s-%s:' % (service, slot)
                 if (service, slot) not in (('web', 'b'), ('server', 'a'), ('sync', 'b')):
                     self.assertNotIn(name, config)
-        for port in (3001, 8080, 1234, 1235):
+        for port in (3001, 3000, 8080, 1234, 1235):
             self.assertIn('listen %d;' % port, config)
 
     def test_dynamic_resolution_and_streaming(self):
@@ -375,7 +375,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn('proxy_send_timeout 1h;', config)
         self.assertIn('proxy_next_upstream off;', config)
         self.assertNotIn('worker_shutdown_timeout', config)
-        self.assertEqual(config.count('proxy_pass '), 4)
+        self.assertEqual(config.count('proxy_pass '), len(proxy.ROUTES))
         self.assertIsNone(re.search(r'^\s*upstream\s', config, re.M))
 
     def test_forwards_client_headers_untouched(self):
@@ -779,7 +779,8 @@ class Stack:
     NETWORK = 'zd-n5-net'
     SUBNET = '172.31.250.0/24'
     PROXY_IP = '172.31.250.10'
-    PROXY_PORTS = ((3001, 39101), (8080, 39102), (1234, 39103), (1235, 39104))
+    # 리눅스가 나가는 연결에 쓰는 32768~60999 밖에서 고른다. 안에 있으면 가끔 이미 쓰는 포트가 된다.
+    PROXY_PORTS = ((3001, 21101), (8080, 21102), (1234, 21103), (1235, 21104))
     SPECS = {
         'web-a': ('web', (3000,), '172.31.250.11'),
         'web-b': ('web', (3000,), '172.31.250.12'),
@@ -788,7 +789,7 @@ class Stack:
         'sync-a': ('sync', (1234, 1235), '172.31.250.15'),
         'sync-b': ('sync', (1234, 1235), '172.31.250.16'),
     }
-    ROUTE = {'web': 39101, 'server': 39102, 'sync': 39103}
+    ROUTE = {'web': 21101, 'server': 21102, 'sync': 21103}
     NAMES = ('postgres-none',) + tuple(SPECS) + ('proxy',)
 
     def __init__(self):
@@ -1006,7 +1007,7 @@ class DockerProxyTest(unittest.TestCase):
         self.stack.start_proxy()
 
     def test_upload_headers_sse_and_internal_aliases(self):
-        status, data = http(39102, 'GET', '/headers',
+        status, data = http(21102, 'GET', '/headers',
                             headers={'Host': 'moss.example:9999',
                                      'X-Forwarded-For': '203.0.113.9',
                                      'X-Forwarded-Proto': 'https'})
@@ -1015,7 +1016,7 @@ class DockerProxyTest(unittest.TestCase):
         self.assertEqual(received.get('host'), 'moss.example:9999')
         self.assertEqual(received.get('x-forwarded-for'), '203.0.113.9')
         self.assertEqual(received.get('x-forwarded-proto'), 'https')
-        status, data = http(39102, 'GET', '/headers', headers={'X-Other': 'kept'})
+        status, data = http(21102, 'GET', '/headers', headers={'X-Other': 'kept'})
         received = json.loads(data.decode())['headers']
         self.assertEqual(status, 200)
         self.assertNotIn('x-forwarded-for', received)
@@ -1024,12 +1025,12 @@ class DockerProxyTest(unittest.TestCase):
         self.assertEqual(received.get('x-other'), 'kept')
 
         payload = b'u' * (5 * 1024 * 1024)
-        status, data = http(39102, 'POST', '/upload', body=payload,
+        status, data = http(21102, 'POST', '/upload', body=payload,
                             headers={'Content-Type': 'application/octet-stream'})
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(data.decode())['bytes'], len(payload))
 
-        stream = SocketReader(39102, '/sse')
+        stream = SocketReader(21102, '/sse')
         self.addCleanup(stream.close)
         first = stream.next_event(3.0)
         self.assertIn(b'server-a', first)
@@ -1046,7 +1047,11 @@ class DockerProxyTest(unittest.TestCase):
                  '"http://sync:1235/whoami",timeout=2).read().decode())')
         result = docker('exec', 'zd-n5-web-a', 'python3', '-c', probe)
         self.assertIn('sync-a', result.stdout)
-        status, data = http(39104, 'GET', '/whoami')
+        probe = ('import urllib.request;print(urllib.request.urlopen('
+                 '"http://web:3000/whoami",timeout=2).read().decode())')
+        result = docker('exec', 'zd-n5-server-a', 'python3', '-c', probe)
+        self.assertIn('web-b', result.stdout)
+        status, data = http(21104, 'GET', '/whoami')
         self.assertEqual(json.loads(data.decode())['slot'], 'sync-a')
 
         self.stack.switch({'server': 'b', 'sync': 'b'})
@@ -1060,13 +1065,13 @@ class DockerProxyTest(unittest.TestCase):
         self.assertIn('sync-b', result.stdout)
 
         docker('restart', 'zd-n5-proxy')
-        wait_http(39101, '/whoami',
+        wait_http(21101, '/whoami',
                   lambda code, body: code == 200 and body.get('slot') == 'web-b', timeout=20)
-        status, data = http(39102, 'GET', '/whoami')
+        status, data = http(21102, 'GET', '/whoami')
         self.assertEqual(json.loads(data.decode())['slot'], 'server-b')
 
     def test_websocket_survives_web_switch(self):
-        client = WsClient(39103)
+        client = WsClient(21103)
         self.addCleanup(client.close)
         client.send_text('ping-0')
         self.assertEqual(client.recv_text(), 'ping-0')
@@ -1113,7 +1118,7 @@ class DockerProxyTest(unittest.TestCase):
         self.assertEqual(self.stack.active['sync'], 'a')
 
     def test_ip_change_recovers_within_5s(self):
-        before = self.wait_whoami(39101, 'web-a')
+        before = self.wait_whoami(21101, 'web-a')
         self.assertEqual(before['slot'], 'web-a')
         docker('stop', '-t', '90', 'zd-n5-web-a')
         docker('rm', 'zd-n5-web-a')
@@ -1123,7 +1128,7 @@ class DockerProxyTest(unittest.TestCase):
                     'zd-n5-web-a').stdout.strip()
         self.assertEqual(ip, '172.31.250.21')
         started = time.time()
-        body = wait_http(39101, '/whoami',
+        body = wait_http(21101, '/whoami',
                          lambda code, data: code == 200 and data.get('slot') == 'web-a',
                          timeout=5.0, interval=0.05)
         elapsed = time.time() - started
@@ -1143,7 +1148,7 @@ class DockerProxyTest(unittest.TestCase):
         self.assertEqual((self.stack.state / proxy.CONFIG_NAME).read_text(), old_config)
         self.assertEqual(proxy.read_active(self.stack.state),
                          {'web': 'a', 'server': 'a', 'sync': 'a'})
-        self.assertEqual(self.wait_whoami(39101, 'web-a')['slot'], 'web-a')
+        self.assertEqual(self.wait_whoami(21101, 'web-a')['slot'], 'web-a')
 
         # reload failure rolls the files back to the old slot
         real_run = self.stack.proxy_run
@@ -1160,7 +1165,7 @@ class DockerProxyTest(unittest.TestCase):
             proxy.switch(self.stack.state, {'web': 'b'}, fail_reload)
         self.assertEqual((self.stack.state / proxy.CONFIG_NAME).read_text(), old_config)
         self.assertEqual(proxy.read_active(self.stack.state), self.stack.active)
-        self.assertEqual(self.wait_whoami(39101, 'web-a')['slot'], 'web-a')
+        self.assertEqual(self.wait_whoami(21101, 'web-a')['slot'], 'web-a')
 
         # crash after renaming the config, before active.json was replaced
         (self.stack.state / proxy.CONFIG_NAME).write_text(
@@ -1168,22 +1173,22 @@ class DockerProxyTest(unittest.TestCase):
         self.stack.switch({})
         self.assertEqual((self.stack.state / proxy.CONFIG_NAME).read_text(),
                          proxy.render({'web': 'a', 'server': 'a', 'sync': 'a'}))
-        self.assertEqual(self.wait_whoami(39101, 'web-a')['slot'], 'web-a')
+        self.assertEqual(self.wait_whoami(21101, 'web-a')['slot'], 'web-a')
 
         # crash after active.json and config were both replaced, before reload
         active_b = {'web': 'b', 'server': 'a', 'sync': 'a'}
         self.stack.write_state(active_b)
         self.stack.active = dict(active_b)
-        self.assertEqual(self.wait_whoami(39101, 'web-a')['slot'], 'web-a')
+        self.assertEqual(self.wait_whoami(21101, 'web-a')['slot'], 'web-a')
         self.stack.switch({})
-        self.assertEqual(self.wait_whoami(39101, 'web-b')['slot'], 'web-b')
+        self.assertEqual(self.wait_whoami(21101, 'web-b')['slot'], 'web-b')
 
     def test_logs_hide_request_paths(self):
         token = 'secret-invite-token-9f3a'
-        status, _ = http(39102, 'GET', '/j/' + token)
+        status, _ = http(21102, 'GET', '/j/' + token)
         self.assertEqual(status, 404)
         self.stack.stop('server-a')
-        status, _ = http(39102, 'GET', '/j/second-' + token)
+        status, _ = http(21102, 'GET', '/j/second-' + token)
         self.assertEqual(status, 502)
         logs = docker('logs', 'zd-n5-proxy')
         combined = logs.stdout + logs.stderr
@@ -1232,7 +1237,7 @@ class DockerProxyTest(unittest.TestCase):
                 with lock:
                     sent.append(value)
                 try:
-                    status, data = http(39102, 'POST', '/echo', body=value,
+                    status, data = http(21102, 'POST', '/echo', body=value,
                                         headers={'Content-Type': 'text/plain'}, timeout=15)
                     body = json.loads(data.decode())
                     if status != 200 or body.get('id') != value:
@@ -1247,7 +1252,7 @@ class DockerProxyTest(unittest.TestCase):
         def slow_loop():
             index = 0
             while not stop.is_set():
-                port = 39101 if index % 3 == 0 else 39102
+                port = 21101 if index % 3 == 0 else 21102
                 index += 1
                 started = time.time()
                 try:
@@ -1263,8 +1268,8 @@ class DockerProxyTest(unittest.TestCase):
                     fail('slow %d: %r' % (port, error))
 
         threads = [
-            threading.Thread(target=fast_loop, args=(39101, 'web'), daemon=True),
-            threading.Thread(target=fast_loop, args=(39102, 'server'), daemon=True),
+            threading.Thread(target=fast_loop, args=(21101, 'web'), daemon=True),
+            threading.Thread(target=fast_loop, args=(21102, 'server'), daemon=True),
             threading.Thread(target=post_loop, daemon=True),
             threading.Thread(target=slow_loop, daemon=True),
         ]

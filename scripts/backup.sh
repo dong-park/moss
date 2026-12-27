@@ -15,10 +15,13 @@ docker compose -f "$compose" exec -T postgres \
   sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom' \
   > "$out/moss-$stamp.dump"
 
-# 볼륨 이름은 compose 프로젝트 이름에 따라 바뀐다. 그 볼륨을 붙인 server 컨테이너에서 바로 묶는다.
-docker compose -f "$compose" exec -T server \
-  tar -C /data/files -czf - . \
-  > "$out/files-$stamp.tar.gz"
+# 자리 배치에서는 server가 server-a나 server-b로 뜨고 compose 파일은 그 이름을 모른다. 같은 프로젝트에서 도는 server를 찾는다.
+project="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' \
+  "$(docker compose -f "$compose" ps -q postgres)")"
+server="$(docker ps --filter "label=com.docker.compose.project=$project" \
+  --format '{{.ID}} {{.Label "com.docker.compose.service"}}' | awk '$2 ~ /^server(-[ab])?$/ { print $1; exit }')"
+[ -n "$server" ] || { echo "no running server container in project '$project'" >&2; exit 1; }
+docker exec "$server" tar -C /data/files -czf - . > "$out/files-$stamp.tar.gz"
 
 test -s "$out/moss-$stamp.dump"
 test -s "$out/files-$stamp.tar.gz"
