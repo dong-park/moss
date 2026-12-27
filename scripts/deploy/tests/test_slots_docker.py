@@ -84,6 +84,19 @@ signal.signal(signal.SIGTERM, lambda *a: exit(0))
 time.sleep(600)
 '''
 
+# 진짜 이미지의 `bun -e <DEPLOYMENT_PROBE>`와 같은 답을 준다. 진짜 bun은 DeploymentProbeTest가 본다.
+FAKE_BUN = r'''#!/usr/bin/env python3
+import json, os, urllib.error, urllib.request
+request = urllib.request.Request('http://127.0.0.1:%s/deployment' % os.environ.get('INTERNAL_PORT', '1235'),
+                                 headers={'x-moss-internal': os.environ.get('SYNC_INTERNAL_SECRET', '')})
+try:
+    response = urllib.request.urlopen(request, timeout=5)
+except urllib.error.HTTPError as error:
+    response = error
+print(json.dumps({'status': response.status if hasattr(response, 'status') else response.code,
+                  'body': json.loads(response.read())}))
+'''
+
 SYNC_APP = r'''
 import http.server, json, os, signal, socket, struct, sys, threading, time
 
@@ -435,6 +448,38 @@ class Probe(threading.Thread):
             self.stop_event.wait(self.interval)
 
 
+@unittest.skipIf(not REQUIRED and not docker_available(), 'Docker unavailable')
+class DeploymentProbeTest(unittest.TestCase):
+    """sync의 진짜 런타임(bun, node:http)에서 상태를 읽는다. 가짜 앱으로는 못 잡은 고장이다."""
+
+    def test_reads_ready_and_standby_from_the_real_runtime(self):
+        base = next(line.split()[1] for line in (ROOT / 'sync/Dockerfile').read_text().splitlines()
+                    if line.startswith('FROM '))
+        name = 'zd-n7-probe-' + secrets.token_hex(4)
+        app = """
+            const http = require("node:http");
+            http.createServer((q, r) => {
+              const ok = q.headers["x-moss-internal"] === "secret" && q.url === "/deployment";
+              // 진짜 sync는 DB를 확인한 뒤 답한다. 바로 답하면 응답을 못 기다리는 고장이 안 보인다.
+              setTimeout(() => {
+                r.writeHead(ok ? +process.env.CODE : 404, {"content-type": "application/json"});
+                r.end(JSON.stringify(ok ? {status: process.env.STATE, sha: "a"} : {}));
+              }, 200);
+            }).listen(1235, "0.0.0.0");"""
+        runtime = slots.SlotRuntime({'state_dir': '/nonexistent', 'docker_config': str(Path.home() / '.docker')}, None)
+        for code, state in (('200', 'ready'), ('503', 'standby')):
+            docker('run', '-d', '--rm', '--name', name, '-e', 'SYNC_INTERNAL_SECRET=secret', '-e', 'CODE=' + code,
+                   '-e', 'STATE=' + state, base, 'bun', '-e', app, timeout=300)
+            try:
+                deadline, probe = time.time() + 20, None
+                while probe is None and time.time() < deadline:
+                    probe = runtime.deployment_probe(name)
+                self.assertEqual(probe, {'status': int(code), 'body': {'status': state, 'sha': 'a'}})
+            finally:
+                docker('rm', '-f', name)
+                time.sleep(1)
+
+
 @unittest.skipIf(not REQUIRED and not docker_available(),
                  'Docker unavailable; CI sets MOSS_DEPLOY_DOCKER_TESTS=required so this cannot be skipped there')
 class SlotDockerTest(unittest.TestCase):
@@ -445,7 +490,7 @@ class SlotDockerTest(unittest.TestCase):
         cls.build = Path(tempfile.mkdtemp(prefix='zd-n7-build-'))
         cls.addClassCleanup(shutil.rmtree, str(cls.build), True)
         for name, text in (('web.py', WEB_APP), ('server.py', SERVER_APP), ('fail.py', SLEEP_APP),
-                           ('sync.py', SYNC_APP), ('health_sync.py', HEALTH_SYNC)):
+                           ('sync.py', SYNC_APP), ('health_sync.py', HEALTH_SYNC), ('bun', FAKE_BUN)):
             (cls.build / name).write_text(text)
         cls.tags = {}
         cls.tags['web-old'] = cls.image('zd-n7-fake-web:old', 'web.py', WEB_HEALTH)
@@ -454,11 +499,11 @@ class SlotDockerTest(unittest.TestCase):
         cls.tags['server-old'] = cls.image('zd-n7-fake-server:old', 'server.py', SERVER_HEALTH)
         cls.tags['server-new'] = cls.image('zd-n7-fake-server:new', 'server.py', SERVER_HEALTH, 'ENV FAKE_VARIANT=new')
         cls.tags['server-fail'] = cls.image('zd-n7-fake-server:fail', 'fail.py', SERVER_HEALTH)
-        cls.tags['sync-old'] = cls.image('zd-n7-fake-sync:old', 'sync.py', 'python3 /app/health_sync.py', 'COPY health_sync.py /app/health_sync.py')
+        cls.tags['sync-old'] = cls.image('zd-n7-fake-sync:old', 'sync.py', 'python3 /app/health_sync.py', 'COPY health_sync.py /app/health_sync.py\nCOPY --chmod=755 bun /usr/local/bin/bun')
         cls.tags['sync-new'] = cls.image('zd-n7-fake-sync:new', 'sync.py', 'python3 /app/health_sync.py',
-                                         'COPY health_sync.py /app/health_sync.py\nENV FAKE_VARIANT=new')
+                                         'COPY health_sync.py /app/health_sync.py\nCOPY --chmod=755 bun /usr/local/bin/bun\nENV FAKE_VARIANT=new')
         cls.tags['sync-savefail'] = cls.image('zd-n7-fake-sync:savefail', 'sync.py', 'python3 /app/health_sync.py',
-                                              'COPY health_sync.py /app/health_sync.py\nENV FAKE_SYNC_SAVEFAIL=1\nENV FAKE_VARIANT=savefail')
+                                              'COPY health_sync.py /app/health_sync.py\nCOPY --chmod=755 bun /usr/local/bin/bun\nENV FAKE_SYNC_SAVEFAIL=1\nENV FAKE_VARIANT=savefail')
         cls.sequence = 0
 
     @classmethod

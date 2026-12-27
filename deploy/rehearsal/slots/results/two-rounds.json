@@ -1,0 +1,4887 @@
+{
+ "images": "zd-n8",
+ "started_at": "2026-12-27T13:29:42+0900",
+ "replaced": {
+  "github": "FakeGitHub: main_sha, deployment record, evidence verify; no network",
+  "image_pull_signature": "local image tag mapping, no pull or attestation",
+  "smoke": "deploy/rehearsal/slots/smoke.mjs over the real proxy with real account/clients"
+ },
+ "thresholds": {
+  "http_failures": 0,
+  "sync_gap_ms": 10000,
+  "sync_missing": 0
+ },
+ "rounds": [
+  {
+   "round": 1,
+   "started_at": "2026-12-27T13:41:36+0900",
+   "duration_ms": 714270,
+   "tests": [
+    {
+     "id": 1,
+     "name": "legacy main -> old via agent.apply",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "deploy_success",
+       "pass": true,
+       "detail": "outcome=success failure=None"
+      },
+      {
+       "name": "current_updated",
+       "pass": true,
+       "detail": "current sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+       "name": "serving_old",
+       "pass": true,
+       "detail": "web/api/containers do not match old images"
+      },
+      {
+       "name": "downtime_measured",
+       "pass": true,
+       "detail": "probe did not report failures"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "rollback": "not_attempted",
+       "failure": null,
+       "phases": {
+        "backup": 1798345802.8119738,
+        "clients": 1798345809.518264,
+        "prepare": 1798345794.9123468,
+        "server": 1798345803.168208,
+        "smoke": 1798345820.985165,
+        "stopping": 1798345800.512577
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "none",
+       "migration_versions": [],
+       "baseline_version": 14,
+       "candidate_history_length": 13
+      },
+      "downtime_ms": 14922,
+      "api_summary": "0000000000000000000000000000000000000000 -> aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 1 with --only 1.",
+     "metrics": {
+      "http_requests": 1400,
+      "http_failures": 356,
+      "longest_failure_ms": 14922,
+      "sync_gap_ms": 10887,
+      "sync_gaps_ms": [
+       10887
+      ],
+      "sync_written": 71,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:60616/about": {
+        "requests": 350,
+        "failures": 148,
+        "longest_failure_ms": 14921,
+        "failed": [
+         {
+          "at": 1798345800685,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345800685,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345800885,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:60616/api/deployment": {
+        "requests": 350,
+        "failures": 148,
+        "longest_failure_ms": 14922,
+        "failed": [
+         {
+          "at": 1798345800685,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345800685,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345800886,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:60617/health": {
+        "requests": 350,
+        "failures": 30,
+        "longest_failure_ms": 3019,
+        "failed": [
+         {
+          "at": 1798345801288,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345801288,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345801491,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:60617/me/boards": {
+        "requests": 350,
+        "failures": 30,
+        "longest_failure_ms": 3020,
+        "failed": [
+         {
+          "at": 1798345801288,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345801288,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345801491,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "0000000000000000000000000000000000000000",
+       "web_sha": "0000000000000000000000000000000000000000",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 4,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 44998
+    },
+    {
+     "id": 2,
+     "name": "adopt-slots refused while main sync lacks leader lock",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "rejected",
+       "pass": true,
+       "detail": "Rejected: running sync does not hold the leader advisory lock"
+      },
+      {
+       "name": "services_unchanged",
+       "pass": true,
+       "detail": "legacy container ids or serving changed"
+      },
+      {
+       "name": "state_unchanged",
+       "pass": true,
+       "detail": "state/proxy/config changed: active=None paused=True proxy=False layout=None"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0"
+      },
+      {
+       "name": "sync_gap_zero",
+       "pass": true,
+       "detail": "gap=0 err=None"
+      }
+     ],
+     "detail": {
+      "rejection": "Rejected: running sync does not hold the leader advisory lock",
+      "before_ids": {
+       "web": 1,
+       "server": 1,
+       "sync": 1
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 2 with --only 2.",
+     "metrics": {
+      "http_requests": 72,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 0,
+      "sync_gaps_ms": [],
+      "sync_written": 4,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:61574/about": {
+        "requests": 18,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61574/api/deployment": {
+        "requests": 18,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61575/health": {
+        "requests": 18,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61575/me/boards": {
+        "requests": 18,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [],
+     "cleanup": {
+      "containers_removed": 4,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 11293
+    },
+    {
+     "id": 3,
+     "name": "adopt-slots succeeds from old legacy layout",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "adopt_success",
+       "pass": true,
+       "detail": "ok"
+      },
+      {
+       "name": "downtime_measured",
+       "pass": true,
+       "detail": "probe missing"
+      },
+      {
+       "name": "data_kept",
+       "pass": true,
+       "detail": "attachment=True missing=0 sync_error=None"
+      },
+      {
+       "name": "slots_layout",
+       "pass": true,
+       "detail": "layout=slots active_ok=True serving=True"
+      }
+     ],
+     "detail": {
+      "adopt_error": null,
+      "state_active": null,
+      "state_paused": true
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 3 with --only 3.",
+     "metrics": {
+      "http_requests": 1128,
+      "http_failures": 264,
+      "longest_failure_ms": 9897,
+      "sync_gap_ms": 18026,
+      "sync_gaps_ms": [
+       18026
+      ],
+      "sync_written": 57,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:61638/about": {
+        "requests": 282,
+        "failures": 98,
+        "longest_failure_ms": 9897,
+        "failed": [
+         {
+          "at": 1798345848529,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345848529,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345848730,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:61638/api/deployment": {
+        "requests": 282,
+        "failures": 98,
+        "longest_failure_ms": 9897,
+        "failed": [
+         {
+          "at": 1798345848529,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345848529,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345848730,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:61639/health": {
+        "requests": 282,
+        "failures": 34,
+        "longest_failure_ms": 3423,
+        "failed": [
+         {
+          "at": 1798345849344,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345849344,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345849547,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:61639/me/boards": {
+        "requests": 282,
+        "failures": 34,
+        "longest_failure_ms": 3423,
+        "failed": [
+         {
+          "at": 1798345849344,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345849344,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345849547,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 37769
+    },
+    {
+     "id": 4,
+     "name": "adopt-slots with failing new-slot smoke restores legacy",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "failure_raised",
+       "pass": true,
+       "detail": "RuntimeError: injected smoke failure"
+      },
+      {
+       "name": "injected_smoke_reached",
+       "pass": true,
+       "detail": "RuntimeError: injected smoke failure"
+      },
+      {
+       "name": "legacy_restored",
+       "pass": true,
+       "detail": "legacy_restored=True active=None"
+      },
+      {
+       "name": "data_kept",
+       "pass": true,
+       "detail": "attachment=True missing=0"
+      }
+     ],
+     "detail": {
+      "error": "RuntimeError: injected smoke failure",
+      "injected_smoke": true
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 4 with --only 4.",
+     "metrics": {
+      "http_requests": 1896,
+      "http_failures": 608,
+      "longest_failure_ms": 14513,
+      "sync_gap_ms": 16217,
+      "sync_gaps_ms": [
+       16217,
+       9562
+      ],
+      "sync_written": 95,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:62318/about": {
+        "requests": 474,
+        "failures": 240,
+        "longest_failure_ms": 14513,
+        "failed": [
+         {
+          "at": 1798345886585,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345886585,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345886786,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:62318/api/deployment": {
+        "requests": 474,
+        "failures": 240,
+        "longest_failure_ms": 14513,
+        "failed": [
+         {
+          "at": 1798345886585,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345886585,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345886786,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:62319/health": {
+        "requests": 474,
+        "failures": 64,
+        "longest_failure_ms": 3431,
+        "failed": [
+         {
+          "at": 1798345887187,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345887188,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345887393,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:62319/me/boards": {
+        "requests": 474,
+        "failures": 64,
+        "longest_failure_ms": 3430,
+        "failed": [
+         {
+          "at": 1798345887188,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345887188,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798345887393,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": true
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 4,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 57473
+    },
+    {
+     "id": 5,
+     "name": "old -> new full slot rotation",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None rollback=not_attempted"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "sync_gap_within_10s",
+       "pass": true,
+       "detail": "gap=1028 err=None"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=70 missing=0"
+      },
+      {
+       "name": "slots_b_serving",
+       "pass": true,
+       "detail": "active={'web': 'b', 'server': 'b', 'sync': 'b'} current=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "not_attempted",
+       "phases": {
+        "backup": 1798345951.477194,
+        "candidates": 1798345951.757835,
+        "prepare": 1798345945.641552,
+        "retire": 1798345976.309837,
+        "smoke": 1798345971.239753,
+        "switch": 1798345969.7008011,
+        "sync": 1798345970.498553
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "none",
+       "migration_versions": [],
+       "baseline_version": 14,
+       "candidate_history_length": 13
+      },
+      "active_slots": {
+       "web": "b",
+       "server": "b",
+       "sync": "b"
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 5 with --only 5.",
+     "metrics": {
+      "http_requests": 1392,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1028,
+      "sync_gaps_ms": [
+       1028
+      ],
+      "sync_written": 70,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:63552/about": {
+        "requests": 348,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:63552/api/deployment": {
+        "requests": 348,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:63553/health": {
+        "requests": 348,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:63553/me/boards": {
+        "requests": 348,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 44560
+    },
+    {
+     "id": 6,
+     "name": "web-only slot rotation keeps server and sync",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0"
+      },
+      {
+       "name": "sync_gap_zero",
+       "pass": true,
+       "detail": "gap=0 err=None"
+      },
+      {
+       "name": "server_sync_ids_unchanged",
+       "pass": true,
+       "detail": "server ['ef017aa6dec9']->['ef017aa6dec9'] sync ['01dc5ca3b110']->['01dc5ca3b110']"
+      },
+      {
+       "name": "web_slot_b_serving",
+       "pass": true,
+       "detail": "active={'web': 'b', 'server': 'a', 'sync': 'a'} current=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "phases": {
+        "candidates": 1798345993.375756,
+        "prepare": 1798345987.7691689,
+        "retire": 1798346004.529824,
+        "smoke": 1798345999.512834,
+        "switch": 1798345999.125609
+       }
+      },
+      "active_slots": {
+       "web": "b",
+       "server": "a",
+       "sync": "a"
+      },
+      "migration_evidence": null
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 6 with --only 6.",
+     "metrics": {
+      "http_requests": 736,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 0,
+      "sync_gaps_ms": [],
+      "sync_written": 37,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:64309/about": {
+        "requests": 184,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64309/api/deployment": {
+        "requests": 184,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64310/health": {
+        "requests": 184,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64310/me/boards": {
+        "requests": 184,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 27757
+    },
+    {
+     "id": 7,
+     "name": "broken new server fails without touching serving old",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_failure",
+       "pass": true,
+       "detail": "outcome=failure failure={'code': 'rejected', 'phase': 'candidates', 'reason': 'external command failed'}"
+      },
+      {
+       "name": "failed_in_candidates",
+       "pass": true,
+       "detail": "failure={'code': 'rejected', 'phase': 'candidates', 'reason': 'external command failed'}"
+      },
+      {
+       "name": "server_crashed",
+       "pass": true,
+       "detail": "failed_starts=[{'service': 'server', 'exit_code': 0, 'restarts': 1, 'log': ''}]"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0"
+      },
+      {
+       "name": "sync_gap_zero",
+       "pass": true,
+       "detail": "gap=0 err=None"
+      },
+      {
+       "name": "old_version_continues",
+       "pass": true,
+       "detail": "active={'web': 'a', 'server': 'a', 'sync': 'a'} current=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "failure",
+       "failure": {
+        "code": "rejected",
+        "phase": "candidates",
+        "reason": "external command failed"
+       },
+       "phases": {
+        "backup": 1798346021.26995,
+        "candidates": 1798346021.570996,
+        "prepare": 1798346015.3997571
+       }
+      },
+      "active_slots": {
+       "web": "a",
+       "server": "a",
+       "sync": "a"
+      },
+      "failed_starts": [
+       {
+        "service": "server",
+        "exit_code": 0,
+        "restarts": 1,
+        "log": ""
+       }
+      ]
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 7 with --only 7.",
+     "metrics": {
+      "http_requests": 488,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 0,
+      "sync_gaps_ms": [],
+      "sync_written": 25,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:64720/about": {
+        "requests": 122,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64720/api/deployment": {
+        "requests": 122,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64721/health": {
+        "requests": 122,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64721/me/boards": {
+        "requests": 122,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 21496
+    },
+    {
+     "id": 8,
+     "name": "post-switch smoke failure rolls back to old",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_failure",
+       "pass": true,
+       "detail": "outcome=failure failure={'class': 'RuntimeError', 'code': 'error', 'phase': 'smoke'}"
+      },
+      {
+       "name": "failed_in_smoke",
+       "pass": true,
+       "detail": "failure={'class': 'RuntimeError', 'code': 'error', 'phase': 'smoke'}"
+      },
+      {
+       "name": "rollback_succeeded",
+       "pass": true,
+       "detail": "rollback=succeeded"
+      },
+      {
+       "name": "injected_smoke_reached",
+       "pass": true,
+       "detail": "post-switch smoke injection was never reached"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=89 missing=0 err=None"
+      },
+      {
+       "name": "old_still_serving",
+       "pass": true,
+       "detail": "active={'web': 'a', 'server': 'a', 'sync': 'a'} current=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "failure",
+       "failure": {
+        "class": "RuntimeError",
+        "code": "error",
+        "phase": "smoke"
+       },
+       "rollback": "succeeded",
+       "phases": {
+        "backup": 1798346042.751013,
+        "candidates": 1798346043.031264,
+        "prepare": 1798346036.9078941,
+        "rollback": 1798346067.543345,
+        "smoke": 1798346062.481853,
+        "switch": 1798346060.992467,
+        "sync": 1798346061.796243
+       }
+      },
+      "injected_smoke": true,
+      "active_slots": {
+       "web": "a",
+       "server": "a",
+       "sync": "a"
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 8 with --only 8.",
+     "metrics": {
+      "http_requests": 1776,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1025,
+      "sync_gaps_ms": [
+       1023,
+       1025
+      ],
+      "sync_written": 89,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:64998/about": {
+        "requests": 444,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64998/api/deployment": {
+        "requests": 444,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64999/health": {
+        "requests": 444,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:64999/me/boards": {
+        "requests": 444,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": true
+      },
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 53953
+    },
+    {
+     "id": 9,
+     "name": "server online migration V15 deploys without stopping",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=70 missing=0 err=None"
+      },
+      {
+       "name": "online_table_created",
+       "pass": true,
+       "detail": "zd_probe=True boards.zd_note=True"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "phases": {
+        "backup": 1798346099.0124002,
+        "candidates": 1798346099.31934,
+        "prepare": 1798346093.158241,
+        "retire": 1798346123.774445,
+        "smoke": 1798346118.709465,
+        "switch": 1798346117.280988,
+        "sync": 1798346118.031521
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "online",
+       "migration_versions": [
+        15
+       ],
+       "baseline_version": 14,
+       "candidate_history_length": 14
+      },
+      "table_created": true
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 9 with --only 9.",
+     "metrics": {
+      "http_requests": 1392,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1025,
+      "sync_gaps_ms": [
+       1025
+      ],
+      "sync_written": 70,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:49575/about": {
+        "requests": 348,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:49575/api/deployment": {
+        "requests": 348,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:49576/health": {
+        "requests": 348,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:49576/me/boards": {
+        "requests": 348,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 44550
+    },
+    {
+     "id": 10,
+     "name": "locked boards fails online migration, retry succeeds",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "locked_deploy_failure",
+       "pass": true,
+       "detail": "outcome=failure failure={'code': 'rejected', 'phase': 'candidates', 'reason': 'external command failed'}"
+      },
+      {
+       "name": "failed_in_candidates",
+       "pass": true,
+       "detail": "failure={'code': 'rejected', 'phase': 'candidates', 'reason': 'external command failed'}"
+      },
+      {
+       "name": "failed_by_lock_timeout",
+       "pass": true,
+       "detail": "failed_starts=[{'service': 'server', 'exit_code': 0, 'restarts': 1, 'log': '04:35:44.841 [main] ERROR o.f.core.internal.command.DbMigrate - Migration of schema \"public\" to version \"15 - zd online\" failed! Changes successfully rolled back.\\nMessage    : ERROR: canceling statement due to lock timeout\\nMessage    : ERROR: canceling statement due to lock timeout\\nCaused by: org.postgresql.util.PSQLException: ERROR: canceling statement due to lock timeout'}]"
+      },
+      {
+       "name": "db_history_unchanged",
+       "pass": true,
+       "detail": "flyway history digest changed after failed migration"
+      },
+      {
+       "name": "schema_unchanged",
+       "pass": true,
+       "detail": "zd_probe=True boards.zd_note=True"
+      },
+      {
+       "name": "old_serving_during_failure",
+       "pass": true,
+       "detail": "active={'web': 'a', 'server': 'a', 'sync': 'a'} serving=True"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "retry_success_after_unlock",
+       "pass": true,
+       "detail": "retry outcome=success failure=None"
+      },
+      {
+       "name": "table_after_retry",
+       "pass": true,
+       "detail": "zd_probe=True boards.zd_note=True"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=88 missing=0 err=None"
+      }
+     ],
+     "detail": {
+      "attempt_locked": {
+       "outcome": "failure",
+       "failure": {
+        "code": "rejected",
+        "phase": "candidates",
+        "reason": "external command failed"
+       },
+       "rollback": "not_attempted"
+      },
+      "attempt_retry": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "not_attempted"
+      },
+      "failed_starts": [
+       {
+        "service": "server",
+        "exit_code": 0,
+        "restarts": 1,
+        "log": "04:35:44.841 [main] ERROR o.f.core.internal.command.DbMigrate - Migration of schema \"public\" to version \"15 - zd online\" failed! Changes successfully rolled back.\nMessage    : ERROR: canceling statement due to lock timeout\nMessage    : ERROR: canceling statement due to lock timeout\nCaused by: org.postgresql.util.PSQLException: ERROR: canceling statement due to lock timeout"
+       }
+      ],
+      "migration_evidence": {
+       "migration_mode": "online",
+       "migration_versions": [
+        15
+       ],
+       "baseline_version": 14,
+       "candidate_history_length": 14
+      },
+      "current_sha": "cccccccccccccccccccccccccccccccccccccccc"
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 10 with --only 10. Open psql in postgres, run LOCK TABLE boards IN ROW EXCLUSIVE MODE in a transaction, then deploy the online image.",
+     "metrics": {
+      "http_requests": 1752,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1006,
+      "sync_gaps_ms": [
+       1006
+      ],
+      "sync_written": 88,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:50330/about": {
+        "requests": 438,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:50330/api/deployment": {
+        "requests": 438,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:50331/health": {
+        "requests": 438,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:50331/me/boards": {
+        "requests": 438,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 53976
+    },
+    {
+     "id": 11,
+     "name": "server offline migration V15 stops and deploys",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None rollback=not_attempted"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=70 missing=0 err=None"
+      },
+      {
+       "name": "stopped_and_measured",
+       "pass": true,
+       "detail": "longest_failure_ms=14739"
+      },
+      {
+       "name": "current_updated",
+       "pass": true,
+       "detail": "current=dddddddddddddddddddddddddddddddddddddddd"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "not_attempted",
+       "phases": {
+        "backup": 1798346197.8295941,
+        "candidates": 1798346206.718613,
+        "prepare": 1798346192.0629,
+        "smoke": 1798346218.30579
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "offline",
+       "migration_versions": [
+        15
+       ],
+       "baseline_version": 14,
+       "candidate_history_length": 14
+      },
+      "downtime_ms": 14739
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 11 with --only 11.",
+     "metrics": {
+      "http_requests": 1384,
+      "http_failures": 356,
+      "longest_failure_ms": 14739,
+      "sync_gap_ms": 9652,
+      "sync_gaps_ms": [
+       9652
+      ],
+      "sync_written": 70,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:51284/about": {
+        "requests": 346,
+        "failures": 146,
+        "longest_failure_ms": 14739,
+        "failed": [
+         {
+          "at": 1798346198076,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346198077,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346198277,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       },
+       "http://127.0.0.1:51284/api/deployment": {
+        "requests": 346,
+        "failures": 146,
+        "longest_failure_ms": 14739,
+        "failed": [
+         {
+          "at": 1798346198077,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346198077,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346198277,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       },
+       "http://127.0.0.1:51285/health": {
+        "requests": 346,
+        "failures": 32,
+        "longest_failure_ms": 3234,
+        "failed": [
+         {
+          "at": 1798346198478,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346198478,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346198682,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       },
+       "http://127.0.0.1:51285/me/boards": {
+        "requests": 346,
+        "failures": 32,
+        "longest_failure_ms": 3234,
+        "failed": [
+         {
+          "at": 1798346198478,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346198479,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346198682,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "dddddddddddddddddddddddddddddddddddddddd",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 44493
+    },
+    {
+     "id": 12,
+     "name": "SIGKILL at candidates/switch/sync/smoke then recover",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "phase_candidates",
+       "pass": true,
+       "detail": ""
+      },
+      {
+       "name": "phase_switch",
+       "pass": true,
+       "detail": ""
+      },
+      {
+       "name": "phase_sync",
+       "pass": true,
+       "detail": ""
+      },
+      {
+       "name": "phase_smoke",
+       "pass": true,
+       "detail": ""
+      }
+     ],
+     "detail": {
+      "subcases": [
+       {
+        "phase": "candidates",
+        "status": "PASS",
+        "criteria": [
+         {
+          "name": "killed_at_phase",
+          "pass": true,
+          "detail": "killed"
+         },
+         {
+          "name": "journal_at_kill",
+          "pass": true,
+          "detail": "phase=candidates"
+         },
+         {
+          "name": "recorded_outcome",
+          "pass": true,
+          "detail": "outcome=failure"
+         },
+         {
+          "name": "active_cleared",
+          "pass": true,
+          "detail": "active=None"
+         },
+         {
+          "name": "record_matches_reality",
+          "pass": true,
+          "detail": ""
+         },
+         {
+          "name": "http_continued",
+          "pass": true,
+          "detail": "http_failures=0 longest=0"
+         },
+         {
+          "name": "lossless",
+          "pass": true,
+          "detail": "written=16 missing=0 err=None"
+         }
+        ],
+        "metrics": {
+         "http_requests": 312,
+         "http_failures": 0,
+         "longest_failure_ms": 0,
+         "sync_gap_ms": 0,
+         "sync_gaps_ms": [],
+         "sync_written": 16,
+         "sync_missing": 0,
+         "http_error": null,
+         "sync_error": null,
+         "per_url": {
+          "http://127.0.0.1:52037/about": {
+           "requests": 78,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52037/api/deployment": {
+           "requests": 78,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52038/health": {
+           "requests": 78,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52038/me/boards": {
+           "requests": 78,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          }
+         }
+        },
+        "attempt": {
+         "outcome": "failure",
+         "failure": {
+          "code": "interrupted",
+          "phase": "candidates"
+         },
+         "rollback": "not_attempted",
+         "running": {
+          "images": {
+           "server": "ghcr.io/dong-park/moss-deploy-server@sha256:2a87957c3a11acdb04c38753d749d715d000d0fa0470267b3a2a15f6ce0d93e2",
+           "sync": "ghcr.io/dong-park/moss-deploy-sync@sha256:db59b65473d8b3aa712d11fa0c9ab4398544bc8962cb7c3eec2897a0c5ca0597",
+           "web": "ghcr.io/dong-park/moss-deploy-web@sha256:58276537059a15244fc28e5576e1a5774091401492f36183dcc827ea85c2effb"
+          },
+          "release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "serving"
+         },
+         "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "recover_error": null,
+        "worker_detail": "",
+        "killed": true,
+        "cleanup": {
+         "containers_removed": 5,
+         "volumes_removed": 2,
+         "network_removed": 1,
+         "errors": []
+        }
+       },
+       {
+        "phase": "switch",
+        "status": "PASS",
+        "criteria": [
+         {
+          "name": "killed_at_phase",
+          "pass": true,
+          "detail": "killed"
+         },
+         {
+          "name": "journal_at_kill",
+          "pass": true,
+          "detail": "phase=switch"
+         },
+         {
+          "name": "recorded_outcome",
+          "pass": true,
+          "detail": "outcome=failure"
+         },
+         {
+          "name": "active_cleared",
+          "pass": true,
+          "detail": "active=None"
+         },
+         {
+          "name": "record_matches_reality",
+          "pass": true,
+          "detail": ""
+         },
+         {
+          "name": "http_continued",
+          "pass": true,
+          "detail": "http_failures=0 longest=0"
+         },
+         {
+          "name": "lossless",
+          "pass": true,
+          "detail": "written=56 missing=0 err=None"
+         }
+        ],
+        "metrics": {
+         "http_requests": 1104,
+         "http_failures": 0,
+         "longest_failure_ms": 0,
+         "sync_gap_ms": 0,
+         "sync_gaps_ms": [],
+         "sync_written": 56,
+         "sync_missing": 0,
+         "http_error": null,
+         "sync_error": null,
+         "per_url": {
+          "http://127.0.0.1:52227/about": {
+           "requests": 276,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52227/api/deployment": {
+           "requests": 276,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52228/health": {
+           "requests": 276,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52228/me/boards": {
+           "requests": 276,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          }
+         }
+        },
+        "attempt": {
+         "outcome": "failure",
+         "failure": {
+          "code": "interrupted",
+          "phase": "switch"
+         },
+         "rollback": "not_attempted",
+         "running": {
+          "images": {
+           "server": "ghcr.io/dong-park/moss-deploy-server@sha256:2a87957c3a11acdb04c38753d749d715d000d0fa0470267b3a2a15f6ce0d93e2",
+           "sync": "ghcr.io/dong-park/moss-deploy-sync@sha256:db59b65473d8b3aa712d11fa0c9ab4398544bc8962cb7c3eec2897a0c5ca0597",
+           "web": "ghcr.io/dong-park/moss-deploy-web@sha256:58276537059a15244fc28e5576e1a5774091401492f36183dcc827ea85c2effb"
+          },
+          "release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "serving"
+         },
+         "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "recover_error": null,
+        "worker_detail": "",
+        "killed": true,
+        "cleanup": {
+         "containers_removed": 5,
+         "volumes_removed": 2,
+         "network_removed": 1,
+         "errors": []
+        }
+       },
+       {
+        "phase": "sync",
+        "status": "PASS",
+        "criteria": [
+         {
+          "name": "killed_at_phase",
+          "pass": true,
+          "detail": "killed"
+         },
+         {
+          "name": "journal_at_kill",
+          "pass": true,
+          "detail": "phase=sync"
+         },
+         {
+          "name": "recorded_outcome",
+          "pass": true,
+          "detail": "outcome=error"
+         },
+         {
+          "name": "active_cleared",
+          "pass": true,
+          "detail": "active=None"
+         },
+         {
+          "name": "record_matches_reality",
+          "pass": true,
+          "detail": ""
+         },
+         {
+          "name": "http_continued",
+          "pass": true,
+          "detail": "http_failures=0 longest=0"
+         },
+         {
+          "name": "lossless",
+          "pass": true,
+          "detail": "written=54 missing=0 err=None"
+         }
+        ],
+        "metrics": {
+         "http_requests": 1064,
+         "http_failures": 0,
+         "longest_failure_ms": 0,
+         "sync_gap_ms": 0,
+         "sync_gaps_ms": [],
+         "sync_written": 54,
+         "sync_missing": 0,
+         "http_error": null,
+         "sync_error": null,
+         "per_url": {
+          "http://127.0.0.1:52813/about": {
+           "requests": 266,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52813/api/deployment": {
+           "requests": 266,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52814/health": {
+           "requests": 266,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:52814/me/boards": {
+           "requests": 266,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          }
+         }
+        },
+        "attempt": {
+         "outcome": "error",
+         "failure": {
+          "code": "interrupted",
+          "phase": "sync"
+         },
+         "rollback": "not_attempted",
+         "running": {
+          "release": null,
+          "state": "unverified"
+         },
+         "sha": null
+        },
+        "recover_error": null,
+        "worker_detail": "",
+        "killed": true,
+        "cleanup": {
+         "containers_removed": 8,
+         "volumes_removed": 2,
+         "network_removed": 1,
+         "errors": []
+        }
+       },
+       {
+        "phase": "smoke",
+        "status": "PASS",
+        "criteria": [
+         {
+          "name": "killed_at_phase",
+          "pass": true,
+          "detail": "killed"
+         },
+         {
+          "name": "journal_at_kill",
+          "pass": true,
+          "detail": "phase=smoke"
+         },
+         {
+          "name": "recorded_outcome",
+          "pass": true,
+          "detail": "outcome=error"
+         },
+         {
+          "name": "active_cleared",
+          "pass": true,
+          "detail": "active=None"
+         },
+         {
+          "name": "record_matches_reality",
+          "pass": true,
+          "detail": ""
+         },
+         {
+          "name": "http_continued",
+          "pass": true,
+          "detail": "http_failures=0 longest=0"
+         },
+         {
+          "name": "lossless",
+          "pass": true,
+          "detail": "written=55 missing=0 err=None"
+         }
+        ],
+        "metrics": {
+         "http_requests": 1088,
+         "http_failures": 0,
+         "longest_failure_ms": 0,
+         "sync_gap_ms": 1027,
+         "sync_gaps_ms": [
+          1027
+         ],
+         "sync_written": 55,
+         "sync_missing": 0,
+         "http_error": null,
+         "sync_error": null,
+         "per_url": {
+          "http://127.0.0.1:53386/about": {
+           "requests": 272,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:53386/api/deployment": {
+           "requests": 272,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:53387/health": {
+           "requests": 272,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:53387/me/boards": {
+           "requests": 272,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          }
+         }
+        },
+        "attempt": {
+         "outcome": "error",
+         "failure": {
+          "code": "interrupted",
+          "phase": "smoke"
+         },
+         "rollback": "not_attempted",
+         "running": {
+          "release": null,
+          "state": "unverified"
+         },
+         "sha": null
+        },
+        "recover_error": null,
+        "worker_detail": "",
+        "killed": true,
+        "cleanup": {
+         "containers_removed": 8,
+         "volumes_removed": 2,
+         "network_removed": 1,
+         "errors": []
+        }
+       }
+      ],
+      "aggregate_metrics": {
+       "http_requests": 3568,
+       "http_failures": 0,
+       "longest_failure_ms": 0,
+       "sync_gap_ms": 1027,
+       "sync_written": 181,
+       "sync_missing": 0
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 12 with --only 12.",
+     "metrics": {
+      "http_requests": 0,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": null,
+      "sync_written": null,
+      "sync_missing": null
+     },
+     "smoke_calls": [],
+     "cleanup": {
+      "containers_removed": 0,
+      "volumes_removed": 2,
+      "network_removed": 0,
+      "errors": []
+     },
+     "duration_ms": 129160
+    },
+    {
+     "id": 13,
+     "name": "sync-phase crash + slot/proxy restart + recover/restore/reconcile",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "killed_at_sync_phase",
+       "pass": true,
+       "detail": "killed"
+      },
+      {
+       "name": "journal_at_kill",
+       "pass": true,
+       "detail": "phase=sync"
+      },
+      {
+       "name": "reboot_restarted",
+       "pass": true,
+       "detail": "not killed"
+      },
+      {
+       "name": "recover_ran",
+       "pass": true,
+       "detail": "not killed"
+      },
+      {
+       "name": "restore_current_ran",
+       "pass": true,
+       "detail": "not killed"
+      },
+      {
+       "name": "reconcile_ran",
+       "pass": true,
+       "detail": "reconciled=True"
+      },
+      {
+       "name": "old_serving",
+       "pass": true,
+       "detail": "current=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa serving=True"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=107 missing=0 err=None"
+      }
+     ],
+     "detail": {
+      "killed": true,
+      "worker_detail": "",
+      "reboot_error": null,
+      "recover_error": null,
+      "restore_error": null,
+      "reconcile_error": null,
+      "attempt": {
+       "outcome": "error",
+       "failure": {
+        "code": "interrupted",
+        "phase": "sync"
+       },
+       "rollback": "not_attempted",
+       "reconciled": {
+        "basis": "current",
+        "migrations_sha256": "719bc05dd745e1cb6dac2f0d0aa2e25496e14a5fa628b09b46b22604920aef96",
+        "running": {
+         "images": {
+          "server": "ghcr.io/dong-park/moss-deploy-server@sha256:2a87957c3a11acdb04c38753d749d715d000d0fa0470267b3a2a15f6ce0d93e2",
+          "sync": "ghcr.io/dong-park/moss-deploy-sync@sha256:db59b65473d8b3aa712d11fa0c9ab4398544bc8962cb7c3eec2897a0c5ca0597",
+          "web": "ghcr.io/dong-park/moss-deploy-web@sha256:58276537059a15244fc28e5576e1a5774091401492f36183dcc827ea85c2effb"
+         },
+         "release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "state": "serving"
+        },
+        "time": 1798346415
+       }
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 13 with --only 13.",
+     "metrics": {
+      "http_requests": 2128,
+      "http_failures": 70,
+      "longest_failure_ms": 3027,
+      "sync_gap_ms": 2043,
+      "sync_gaps_ms": [
+       2043,
+       1036
+      ],
+      "sync_written": 107,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:53974/about": {
+        "requests": 532,
+        "failures": 5,
+        "longest_failure_ms": 403,
+        "failed": [
+         {
+          "at": 1798346388565,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346391389,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346391389,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:53974/api/deployment": {
+        "requests": 532,
+        "failures": 5,
+        "longest_failure_ms": 403,
+        "failed": [
+         {
+          "at": 1798346388566,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346391389,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346391389,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:53975/health": {
+        "requests": 532,
+        "failures": 30,
+        "longest_failure_ms": 3027,
+        "failed": [
+         {
+          "at": 1798346388766,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346388766,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346388969,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       },
+       "http://127.0.0.1:53975/me/boards": {
+        "requests": 532,
+        "failures": 30,
+        "longest_failure_ms": 3026,
+        "failed": [
+         {
+          "at": 1798346388767,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346388767,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346388969,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 62859
+    },
+    {
+     "id": 14,
+     "name": "rollback-previous from new returns to old",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "rollback_completed",
+       "pass": true,
+       "detail": "rollback returned no identity"
+      },
+      {
+       "name": "old_serving",
+       "pass": true,
+       "detail": "current=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa active={'web': 'b', 'server': 'b', 'sync': 'b'} serving=True"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=56 missing=0 err=None"
+      }
+     ],
+     "detail": {
+      "error": null,
+      "active_slots": {
+       "web": "b",
+       "server": "b",
+       "sync": "b"
+      },
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "succeeded",
+       "phases": {
+        "backup": 1798346427.1960099,
+        "candidates": 1798346427.480551,
+        "prepare": 1798346427.194936,
+        "retire": 1798346451.924021,
+        "smoke": 1798346446.8454661,
+        "switch": 1798346445.3753128,
+        "sync": 1798346446.158626
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "none",
+       "migration_versions": [],
+       "baseline_version": 14,
+       "candidate_history_length": 13
+      },
+      "current_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 14 with --only 14.",
+     "metrics": {
+      "http_requests": 1104,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1028,
+      "sync_gaps_ms": [
+       1028
+      ],
+      "sync_written": 56,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:55135/about": {
+        "requests": 276,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:55135/api/deployment": {
+        "requests": 276,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:55136/health": {
+        "requests": 276,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:55136/me/boards": {
+        "requests": 276,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 37968
+    },
+    {
+     "id": 15,
+     "name": "attachment upload/delete churn during old->new rotation",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "missing=0 err=None"
+      },
+      {
+       "name": "attachment_requests_ok",
+       "pass": true,
+       "detail": "uploads=386 deletes=386 failures=0 errors=[]"
+      },
+      {
+       "name": "backup_succeeded",
+       "pass": true,
+       "detail": "files={'database.dump': True, 'files.tar.gz': True, 'metadata.json': True} failed_phase=None"
+      }
+     ],
+     "detail": {
+      "churn": {
+       "uploads": 386,
+       "deletes": 386,
+       "failures": 0,
+       "errors": []
+      },
+      "backup_files": {
+       "database.dump": true,
+       "files.tar.gz": true,
+       "metadata.json": true
+      },
+      "deleted_during_backup": [],
+      "deploy_attempt": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "not_attempted"
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 15 with --only 15.",
+     "metrics": {
+      "http_requests": 1304,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1026,
+      "sync_gaps_ms": [
+       1026
+      ],
+      "sync_written": 66,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:55742/about": {
+        "requests": 326,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:55742/api/deployment": {
+        "requests": 326,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:55743/health": {
+        "requests": 326,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:55743/me/boards": {
+        "requests": 326,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 41920
+    }
+   ]
+  },
+  {
+   "round": 2,
+   "started_at": "2026-12-27T13:53:22+0900",
+   "duration_ms": 706093,
+   "tests": [
+    {
+     "id": 1,
+     "name": "legacy main -> old via agent.apply",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "deploy_success",
+       "pass": true,
+       "detail": "outcome=success failure=None"
+      },
+      {
+       "name": "current_updated",
+       "pass": true,
+       "detail": "current sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+       "name": "serving_old",
+       "pass": true,
+       "detail": "web/api/containers do not match old images"
+      },
+      {
+       "name": "downtime_measured",
+       "pass": true,
+       "detail": "probe did not report failures"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "rollback": "not_attempted",
+       "failure": null,
+       "phases": {
+        "backup": 1798346514.970376,
+        "clients": 1798346521.622895,
+        "prepare": 1798346507.035667,
+        "server": 1798346515.308797,
+        "smoke": 1798346533.09128,
+        "stopping": 1798346512.6122198
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "none",
+       "migration_versions": [],
+       "baseline_version": 14,
+       "candidate_history_length": 13
+      },
+      "downtime_ms": 14941,
+      "api_summary": "0000000000000000000000000000000000000000 -> aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 1 with --only 1.",
+     "metrics": {
+      "http_requests": 1280,
+      "http_failures": 356,
+      "longest_failure_ms": 14941,
+      "sync_gap_ms": 9808,
+      "sync_gaps_ms": [
+       9808
+      ],
+      "sync_written": 64,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:57606/about": {
+        "requests": 320,
+        "failures": 148,
+        "longest_failure_ms": 14941,
+        "failed": [
+         {
+          "at": 1798346512850,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         },
+         {
+          "at": 1798346512850,
+          "mode": "reused",
+          "reason": "ECONNREFUSED"
+         },
+         {
+          "at": 1798346513051,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:57606/api/deployment": {
+        "requests": 320,
+        "failures": 148,
+        "longest_failure_ms": 14941,
+        "failed": [
+         {
+          "at": 1798346512851,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         },
+         {
+          "at": 1798346512851,
+          "mode": "reused",
+          "reason": "ECONNREFUSED"
+         },
+         {
+          "at": 1798346513051,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:57607/health": {
+        "requests": 320,
+        "failures": 30,
+        "longest_failure_ms": 3025,
+        "failed": [
+         {
+          "at": 1798346513456,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346513456,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346513656,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:57607/me/boards": {
+        "requests": 320,
+        "failures": 30,
+        "longest_failure_ms": 3025,
+        "failed": [
+         {
+          "at": 1798346513456,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346513456,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346513656,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "0000000000000000000000000000000000000000",
+       "web_sha": "0000000000000000000000000000000000000000",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 4,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 42843
+    },
+    {
+     "id": 2,
+     "name": "adopt-slots refused while main sync lacks leader lock",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "rejected",
+       "pass": true,
+       "detail": "Rejected: running sync does not hold the leader advisory lock"
+      },
+      {
+       "name": "services_unchanged",
+       "pass": true,
+       "detail": "legacy container ids or serving changed"
+      },
+      {
+       "name": "state_unchanged",
+       "pass": true,
+       "detail": "state/proxy/config changed: active=None paused=True proxy=False layout=None"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0"
+      },
+      {
+       "name": "sync_gap_zero",
+       "pass": true,
+       "detail": "gap=0 err=None"
+      }
+     ],
+     "detail": {
+      "rejection": "Rejected: running sync does not hold the leader advisory lock",
+      "before_ids": {
+       "web": 1,
+       "server": 1,
+       "sync": 1
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 2 with --only 2.",
+     "metrics": {
+      "http_requests": 64,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 0,
+      "sync_gaps_ms": [],
+      "sync_written": 4,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:58490/about": {
+        "requests": 16,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:58490/api/deployment": {
+        "requests": 16,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:58491/health": {
+        "requests": 16,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:58491/me/boards": {
+        "requests": 16,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [],
+     "cleanup": {
+      "containers_removed": 4,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 11239
+    },
+    {
+     "id": 3,
+     "name": "adopt-slots succeeds from old legacy layout",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "adopt_success",
+       "pass": true,
+       "detail": "ok"
+      },
+      {
+       "name": "downtime_measured",
+       "pass": true,
+       "detail": "probe missing"
+      },
+      {
+       "name": "data_kept",
+       "pass": true,
+       "detail": "attachment=True missing=0 sync_error=None"
+      },
+      {
+       "name": "slots_layout",
+       "pass": true,
+       "detail": "layout=slots active_ok=True serving=True"
+      }
+     ],
+     "detail": {
+      "adopt_error": null,
+      "state_active": null,
+      "state_paused": true
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 3 with --only 3.",
+     "metrics": {
+      "http_requests": 1096,
+      "http_failures": 248,
+      "longest_failure_ms": 9286,
+      "sync_gap_ms": 16518,
+      "sync_gaps_ms": [
+       16518
+      ],
+      "sync_written": 55,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:58546/about": {
+        "requests": 274,
+        "failures": 92,
+        "longest_failure_ms": 9285,
+        "failed": [
+         {
+          "at": 1798346560375,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346560375,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346560577,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:58546/api/deployment": {
+        "requests": 274,
+        "failures": 92,
+        "longest_failure_ms": 9286,
+        "failed": [
+         {
+          "at": 1798346560375,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346560375,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346560577,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:58547/health": {
+        "requests": 274,
+        "failures": 32,
+        "longest_failure_ms": 3236,
+        "failed": [
+         {
+          "at": 1798346560980,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346560980,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346561183,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:58547/me/boards": {
+        "requests": 274,
+        "failures": 32,
+        "longest_failure_ms": 3235,
+        "failed": [
+         {
+          "at": 1798346560981,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346560981,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346561184,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 36832
+    },
+    {
+     "id": 4,
+     "name": "adopt-slots with failing new-slot smoke restores legacy",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "failure_raised",
+       "pass": true,
+       "detail": "RuntimeError: injected smoke failure"
+      },
+      {
+       "name": "injected_smoke_reached",
+       "pass": true,
+       "detail": "RuntimeError: injected smoke failure"
+      },
+      {
+       "name": "legacy_restored",
+       "pass": true,
+       "detail": "legacy_restored=True active=None"
+      },
+      {
+       "name": "data_kept",
+       "pass": true,
+       "detail": "attachment=True missing=0"
+      }
+     ],
+     "detail": {
+      "error": "RuntimeError: injected smoke failure",
+      "injected_smoke": true
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 4 with --only 4.",
+     "metrics": {
+      "http_requests": 1888,
+      "http_failures": 596,
+      "longest_failure_ms": 14541,
+      "sync_gap_ms": 16183,
+      "sync_gaps_ms": [
+       16183,
+       9709
+      ],
+      "sync_written": 95,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:59208/about": {
+        "requests": 472,
+        "failures": 236,
+        "longest_failure_ms": 14540,
+        "failed": [
+         {
+          "at": 1798346597216,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346597216,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346597416,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:59208/api/deployment": {
+        "requests": 472,
+        "failures": 236,
+        "longest_failure_ms": 14541,
+        "failed": [
+         {
+          "at": 1798346597216,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346597216,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346597417,
+          "mode": "fresh",
+          "reason": "ECONNREFUSED"
+         }
+        ]
+       },
+       "http://127.0.0.1:59209/health": {
+        "requests": 472,
+        "failures": 62,
+        "longest_failure_ms": 3223,
+        "failed": [
+         {
+          "at": 1798346597824,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346597824,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346598024,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:59209/me/boards": {
+        "requests": 472,
+        "failures": 62,
+        "longest_failure_ms": 3223,
+        "failed": [
+         {
+          "at": 1798346597824,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346597824,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798346598024,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": true
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 4,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 56751
+    },
+    {
+     "id": 5,
+     "name": "old -> new full slot rotation",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None rollback=not_attempted"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "sync_gap_within_10s",
+       "pass": true,
+       "detail": "gap=1032 err=None"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=66 missing=0"
+      },
+      {
+       "name": "slots_b_serving",
+       "pass": true,
+       "detail": "active={'web': 'b', 'server': 'b', 'sync': 'b'} current=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "not_attempted",
+       "phases": {
+        "backup": 1798346659.504284,
+        "candidates": 1798346659.8169842,
+        "prepare": 1798346653.5881422,
+        "retire": 1798346684.418498,
+        "smoke": 1798346679.33894,
+        "switch": 1798346677.7934048,
+        "sync": 1798346678.653804
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "none",
+       "migration_versions": [],
+       "baseline_version": 14,
+       "candidate_history_length": 13
+      },
+      "active_slots": {
+       "web": "b",
+       "server": "b",
+       "sync": "b"
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 5 with --only 5.",
+     "metrics": {
+      "http_requests": 1320,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1032,
+      "sync_gaps_ms": [
+       1032
+      ],
+      "sync_written": 66,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:60433/about": {
+        "requests": 330,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:60433/api/deployment": {
+        "requests": 330,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:60434/health": {
+        "requests": 330,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:60434/me/boards": {
+        "requests": 330,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 42374
+    },
+    {
+     "id": 6,
+     "name": "web-only slot rotation keeps server and sync",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0"
+      },
+      {
+       "name": "sync_gap_zero",
+       "pass": true,
+       "detail": "gap=0 err=None"
+      },
+      {
+       "name": "server_sync_ids_unchanged",
+       "pass": true,
+       "detail": "server ['600dc93119c6']->['600dc93119c6'] sync ['c3ac8cefbfa7']->['c3ac8cefbfa7']"
+      },
+      {
+       "name": "web_slot_b_serving",
+       "pass": true,
+       "detail": "active={'web': 'b', 'server': 'a', 'sync': 'a'} current=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "phases": {
+        "candidates": 1798346701.534133,
+        "prepare": 1798346695.944494,
+        "retire": 1798346712.742979,
+        "smoke": 1798346707.707958,
+        "switch": 1798346707.302816
+       }
+      },
+      "active_slots": {
+       "web": "b",
+       "server": "a",
+       "sync": "a"
+      },
+      "migration_evidence": null
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 6 with --only 6.",
+     "metrics": {
+      "http_requests": 736,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 0,
+      "sync_gaps_ms": [],
+      "sync_written": 37,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:61157/about": {
+        "requests": 184,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61157/api/deployment": {
+        "requests": 184,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61158/health": {
+        "requests": 184,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61158/me/boards": {
+        "requests": 184,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 27836
+    },
+    {
+     "id": 7,
+     "name": "broken new server fails without touching serving old",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_failure",
+       "pass": true,
+       "detail": "outcome=failure failure={'code': 'rejected', 'phase': 'candidates', 'reason': 'external command failed'}"
+      },
+      {
+       "name": "failed_in_candidates",
+       "pass": true,
+       "detail": "failure={'code': 'rejected', 'phase': 'candidates', 'reason': 'external command failed'}"
+      },
+      {
+       "name": "server_crashed",
+       "pass": true,
+       "detail": "failed_starts=[{'service': 'server', 'exit_code': 0, 'restarts': 1, 'log': ''}]"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0"
+      },
+      {
+       "name": "sync_gap_zero",
+       "pass": true,
+       "detail": "gap=0 err=None"
+      },
+      {
+       "name": "old_version_continues",
+       "pass": true,
+       "detail": "active={'web': 'a', 'server': 'a', 'sync': 'a'} current=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "failure",
+       "failure": {
+        "code": "rejected",
+        "phase": "candidates",
+        "reason": "external command failed"
+       },
+       "phases": {
+        "backup": 1798346729.598849,
+        "candidates": 1798346729.894988,
+        "prepare": 1798346723.731236
+       }
+      },
+      "active_slots": {
+       "web": "a",
+       "server": "a",
+       "sync": "a"
+      },
+      "failed_starts": [
+       {
+        "service": "server",
+        "exit_code": 0,
+        "restarts": 1,
+        "log": ""
+       }
+      ]
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 7 with --only 7.",
+     "metrics": {
+      "http_requests": 488,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 0,
+      "sync_gaps_ms": [],
+      "sync_written": 25,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:61569/about": {
+        "requests": 122,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61569/api/deployment": {
+        "requests": 122,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61570/health": {
+        "requests": 122,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61570/me/boards": {
+        "requests": 122,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 21586
+    },
+    {
+     "id": 8,
+     "name": "post-switch smoke failure rolls back to old",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_failure",
+       "pass": true,
+       "detail": "outcome=failure failure={'class': 'RuntimeError', 'code': 'error', 'phase': 'smoke'}"
+      },
+      {
+       "name": "failed_in_smoke",
+       "pass": true,
+       "detail": "failure={'class': 'RuntimeError', 'code': 'error', 'phase': 'smoke'}"
+      },
+      {
+       "name": "rollback_succeeded",
+       "pass": true,
+       "detail": "rollback=succeeded"
+      },
+      {
+       "name": "injected_smoke_reached",
+       "pass": true,
+       "detail": "post-switch smoke injection was never reached"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=90 missing=0 err=None"
+      },
+      {
+       "name": "old_still_serving",
+       "pass": true,
+       "detail": "active={'web': 'a', 'server': 'a', 'sync': 'a'} current=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "failure",
+       "failure": {
+        "class": "RuntimeError",
+        "code": "error",
+        "phase": "smoke"
+       },
+       "rollback": "succeeded",
+       "phases": {
+        "backup": 1798346751.33295,
+        "candidates": 1798346751.64314,
+        "prepare": 1798346745.337316,
+        "rollback": 1798346776.153215,
+        "smoke": 1798346771.0937128,
+        "switch": 1798346769.6200151,
+        "sync": 1798346770.402827
+       }
+      },
+      "injected_smoke": true,
+      "active_slots": {
+       "web": "a",
+       "server": "a",
+       "sync": "a"
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 8 with --only 8.",
+     "metrics": {
+      "http_requests": 1784,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 2119,
+      "sync_gaps_ms": [
+       1027,
+       2119
+      ],
+      "sync_written": 90,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:61845/about": {
+        "requests": 446,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61845/api/deployment": {
+        "requests": 446,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61846/health": {
+        "requests": 446,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:61846/me/boards": {
+        "requests": 446,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": true
+      },
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 54298
+    },
+    {
+     "id": 9,
+     "name": "server online migration V15 deploys without stopping",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=66 missing=0 err=None"
+      },
+      {
+       "name": "online_table_created",
+       "pass": true,
+       "detail": "zd_probe=True boards.zd_note=True"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "phases": {
+        "backup": 1798346805.761285,
+        "candidates": 1798346806.083843,
+        "prepare": 1798346799.9016871,
+        "retire": 1798346830.573965,
+        "smoke": 1798346825.503781,
+        "switch": 1798346824.059545,
+        "sync": 1798346824.8195982
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "online",
+       "migration_versions": [
+        15
+       ],
+       "baseline_version": 14,
+       "candidate_history_length": 14
+      },
+      "table_created": true
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 9 with --only 9.",
+     "metrics": {
+      "http_requests": 1312,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1039,
+      "sync_gaps_ms": [
+       1039
+      ],
+      "sync_written": 66,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:62815/about": {
+        "requests": 328,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:62815/api/deployment": {
+        "requests": 328,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:62816/health": {
+        "requests": 328,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:62816/me/boards": {
+        "requests": 328,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 42726
+    },
+    {
+     "id": 10,
+     "name": "locked boards fails online migration, retry succeeds",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "locked_deploy_failure",
+       "pass": true,
+       "detail": "outcome=failure failure={'code': 'rejected', 'phase': 'candidates', 'reason': 'external command failed'}"
+      },
+      {
+       "name": "failed_in_candidates",
+       "pass": true,
+       "detail": "failure={'code': 'rejected', 'phase': 'candidates', 'reason': 'external command failed'}"
+      },
+      {
+       "name": "failed_by_lock_timeout",
+       "pass": true,
+       "detail": "failed_starts=[{'service': 'server', 'exit_code': 0, 'restarts': 1, 'log': '04:47:32.098 [main] ERROR o.f.core.internal.command.DbMigrate - Migration of schema \"public\" to version \"15 - zd online\" failed! Changes successfully rolled back.\\nMessage    : ERROR: canceling statement due to lock timeout\\nMessage    : ERROR: canceling statement due to lock timeout\\nCaused by: org.postgresql.util.PSQLException: ERROR: canceling statement due to lock timeout'}]"
+      },
+      {
+       "name": "db_history_unchanged",
+       "pass": true,
+       "detail": "flyway history digest changed after failed migration"
+      },
+      {
+       "name": "schema_unchanged",
+       "pass": true,
+       "detail": "zd_probe=True boards.zd_note=True"
+      },
+      {
+       "name": "old_serving_during_failure",
+       "pass": true,
+       "detail": "active={'web': 'a', 'server': 'a', 'sync': 'a'} serving=True"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "retry_success_after_unlock",
+       "pass": true,
+       "detail": "retry outcome=success failure=None"
+      },
+      {
+       "name": "table_after_retry",
+       "pass": true,
+       "detail": "zd_probe=True boards.zd_note=True"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=88 missing=0 err=None"
+      }
+     ],
+     "detail": {
+      "attempt_locked": {
+       "outcome": "failure",
+       "failure": {
+        "code": "rejected",
+        "phase": "candidates",
+        "reason": "external command failed"
+       },
+       "rollback": "not_attempted"
+      },
+      "attempt_retry": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "not_attempted"
+      },
+      "failed_starts": [
+       {
+        "service": "server",
+        "exit_code": 0,
+        "restarts": 1,
+        "log": "04:47:32.098 [main] ERROR o.f.core.internal.command.DbMigrate - Migration of schema \"public\" to version \"15 - zd online\" failed! Changes successfully rolled back.\nMessage    : ERROR: canceling statement due to lock timeout\nMessage    : ERROR: canceling statement due to lock timeout\nCaused by: org.postgresql.util.PSQLException: ERROR: canceling statement due to lock timeout"
+       }
+      ],
+      "migration_evidence": {
+       "migration_mode": "online",
+       "migration_versions": [
+        15
+       ],
+       "baseline_version": 14,
+       "candidate_history_length": 14
+      },
+      "current_sha": "cccccccccccccccccccccccccccccccccccccccc"
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 10 with --only 10. Open psql in postgres, run LOCK TABLE boards IN ROW EXCLUSIVE MODE in a transaction, then deploy the online image.",
+     "metrics": {
+      "http_requests": 1752,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1039,
+      "sync_gaps_ms": [
+       1039
+      ],
+      "sync_written": 88,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:63523/about": {
+        "requests": 438,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:63523/api/deployment": {
+        "requests": 438,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:63524/health": {
+        "requests": 438,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:63524/me/boards": {
+        "requests": 438,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 54547
+    },
+    {
+     "id": 11,
+     "name": "server offline migration V15 stops and deploys",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None rollback=not_attempted"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=65 missing=0 err=None"
+      },
+      {
+       "name": "stopped_and_measured",
+       "pass": true,
+       "detail": "longest_failure_ms=14744"
+      },
+      {
+       "name": "current_updated",
+       "pass": true,
+       "detail": "current=dddddddddddddddddddddddddddddddddddddddd"
+      }
+     ],
+     "detail": {
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "not_attempted",
+       "phases": {
+        "backup": 1798346902.848027,
+        "candidates": 1798346911.492815,
+        "prepare": 1798346897.0681548,
+        "smoke": 1798346923.070527
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "offline",
+       "migration_versions": [
+        15
+       ],
+       "baseline_version": 14,
+       "candidate_history_length": 14
+      },
+      "downtime_ms": 14744
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 11 with --only 11.",
+     "metrics": {
+      "http_requests": 1288,
+      "http_failures": 352,
+      "longest_failure_ms": 14744,
+      "sync_gap_ms": 9704,
+      "sync_gaps_ms": [
+       9704
+      ],
+      "sync_written": 65,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:64469/about": {
+        "requests": 322,
+        "failures": 146,
+        "longest_failure_ms": 14744,
+        "failed": [
+         {
+          "at": 1798346902950,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346902951,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346903152,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       },
+       "http://127.0.0.1:64469/api/deployment": {
+        "requests": 322,
+        "failures": 146,
+        "longest_failure_ms": 14744,
+        "failed": [
+         {
+          "at": 1798346902951,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346902951,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346903152,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       },
+       "http://127.0.0.1:64470/health": {
+        "requests": 322,
+        "failures": 30,
+        "longest_failure_ms": 3026,
+        "failed": [
+         {
+          "at": 1798346903354,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346903354,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346903557,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       },
+       "http://127.0.0.1:64470/me/boards": {
+        "requests": 322,
+        "failures": 30,
+        "longest_failure_ms": 3026,
+        "failed": [
+         {
+          "at": 1798346903354,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346903354,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798346903557,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "dddddddddddddddddddddddddddddddddddddddd",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 41743
+    },
+    {
+     "id": 12,
+     "name": "SIGKILL at candidates/switch/sync/smoke then recover",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "phase_candidates",
+       "pass": true,
+       "detail": ""
+      },
+      {
+       "name": "phase_switch",
+       "pass": true,
+       "detail": ""
+      },
+      {
+       "name": "phase_sync",
+       "pass": true,
+       "detail": ""
+      },
+      {
+       "name": "phase_smoke",
+       "pass": true,
+       "detail": ""
+      }
+     ],
+     "detail": {
+      "subcases": [
+       {
+        "phase": "candidates",
+        "status": "PASS",
+        "criteria": [
+         {
+          "name": "killed_at_phase",
+          "pass": true,
+          "detail": "killed"
+         },
+         {
+          "name": "journal_at_kill",
+          "pass": true,
+          "detail": "phase=candidates"
+         },
+         {
+          "name": "recorded_outcome",
+          "pass": true,
+          "detail": "outcome=failure"
+         },
+         {
+          "name": "active_cleared",
+          "pass": true,
+          "detail": "active=None"
+         },
+         {
+          "name": "record_matches_reality",
+          "pass": true,
+          "detail": ""
+         },
+         {
+          "name": "http_continued",
+          "pass": true,
+          "detail": "http_failures=0 longest=0"
+         },
+         {
+          "name": "lossless",
+          "pass": true,
+          "detail": "written=16 missing=0 err=None"
+         }
+        ],
+        "metrics": {
+         "http_requests": 312,
+         "http_failures": 0,
+         "longest_failure_ms": 0,
+         "sync_gap_ms": 0,
+         "sync_gaps_ms": [],
+         "sync_written": 16,
+         "sync_missing": 0,
+         "http_error": null,
+         "sync_error": null,
+         "per_url": {
+          "http://127.0.0.1:65168/about": {
+           "requests": 78,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:65168/api/deployment": {
+           "requests": 78,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:65169/health": {
+           "requests": 78,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:65169/me/boards": {
+           "requests": 78,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          }
+         }
+        },
+        "attempt": {
+         "outcome": "failure",
+         "failure": {
+          "code": "interrupted",
+          "phase": "candidates"
+         },
+         "rollback": "not_attempted",
+         "running": {
+          "images": {
+           "server": "ghcr.io/dong-park/moss-deploy-server@sha256:2a87957c3a11acdb04c38753d749d715d000d0fa0470267b3a2a15f6ce0d93e2",
+           "sync": "ghcr.io/dong-park/moss-deploy-sync@sha256:db59b65473d8b3aa712d11fa0c9ab4398544bc8962cb7c3eec2897a0c5ca0597",
+           "web": "ghcr.io/dong-park/moss-deploy-web@sha256:58276537059a15244fc28e5576e1a5774091401492f36183dcc827ea85c2effb"
+          },
+          "release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "serving"
+         },
+         "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "recover_error": null,
+        "worker_detail": "",
+        "killed": true,
+        "cleanup": {
+         "containers_removed": 5,
+         "volumes_removed": 2,
+         "network_removed": 1,
+         "errors": []
+        }
+       },
+       {
+        "phase": "switch",
+        "status": "PASS",
+        "criteria": [
+         {
+          "name": "killed_at_phase",
+          "pass": true,
+          "detail": "killed"
+         },
+         {
+          "name": "journal_at_kill",
+          "pass": true,
+          "detail": "phase=switch"
+         },
+         {
+          "name": "recorded_outcome",
+          "pass": true,
+          "detail": "outcome=failure"
+         },
+         {
+          "name": "active_cleared",
+          "pass": true,
+          "detail": "active=None"
+         },
+         {
+          "name": "record_matches_reality",
+          "pass": true,
+          "detail": ""
+         },
+         {
+          "name": "http_continued",
+          "pass": true,
+          "detail": "http_failures=0 longest=0"
+         },
+         {
+          "name": "lossless",
+          "pass": true,
+          "detail": "written=55 missing=0 err=None"
+         }
+        ],
+        "metrics": {
+         "http_requests": 1104,
+         "http_failures": 0,
+         "longest_failure_ms": 0,
+         "sync_gap_ms": 0,
+         "sync_gaps_ms": [],
+         "sync_written": 55,
+         "sync_missing": 0,
+         "http_error": null,
+         "sync_error": null,
+         "per_url": {
+          "http://127.0.0.1:65357/about": {
+           "requests": 276,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:65357/api/deployment": {
+           "requests": 276,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:65358/health": {
+           "requests": 276,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:65358/me/boards": {
+           "requests": 276,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          }
+         }
+        },
+        "attempt": {
+         "outcome": "failure",
+         "failure": {
+          "code": "interrupted",
+          "phase": "switch"
+         },
+         "rollback": "not_attempted",
+         "running": {
+          "images": {
+           "server": "ghcr.io/dong-park/moss-deploy-server@sha256:2a87957c3a11acdb04c38753d749d715d000d0fa0470267b3a2a15f6ce0d93e2",
+           "sync": "ghcr.io/dong-park/moss-deploy-sync@sha256:db59b65473d8b3aa712d11fa0c9ab4398544bc8962cb7c3eec2897a0c5ca0597",
+           "web": "ghcr.io/dong-park/moss-deploy-web@sha256:58276537059a15244fc28e5576e1a5774091401492f36183dcc827ea85c2effb"
+          },
+          "release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "serving"
+         },
+         "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "recover_error": null,
+        "worker_detail": "",
+        "killed": true,
+        "cleanup": {
+         "containers_removed": 5,
+         "volumes_removed": 2,
+         "network_removed": 1,
+         "errors": []
+        }
+       },
+       {
+        "phase": "sync",
+        "status": "PASS",
+        "criteria": [
+         {
+          "name": "killed_at_phase",
+          "pass": true,
+          "detail": "killed"
+         },
+         {
+          "name": "journal_at_kill",
+          "pass": true,
+          "detail": "phase=sync"
+         },
+         {
+          "name": "recorded_outcome",
+          "pass": true,
+          "detail": "outcome=error"
+         },
+         {
+          "name": "active_cleared",
+          "pass": true,
+          "detail": "active=None"
+         },
+         {
+          "name": "record_matches_reality",
+          "pass": true,
+          "detail": ""
+         },
+         {
+          "name": "http_continued",
+          "pass": true,
+          "detail": "http_failures=0 longest=0"
+         },
+         {
+          "name": "lossless",
+          "pass": true,
+          "detail": "written=54 missing=0 err=None"
+         }
+        ],
+        "metrics": {
+         "http_requests": 1064,
+         "http_failures": 0,
+         "longest_failure_ms": 0,
+         "sync_gap_ms": 0,
+         "sync_gaps_ms": [],
+         "sync_written": 54,
+         "sync_missing": 0,
+         "http_error": null,
+         "sync_error": null,
+         "per_url": {
+          "http://127.0.0.1:49562/about": {
+           "requests": 266,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:49562/api/deployment": {
+           "requests": 266,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:49563/health": {
+           "requests": 266,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:49563/me/boards": {
+           "requests": 266,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          }
+         }
+        },
+        "attempt": {
+         "outcome": "error",
+         "failure": {
+          "code": "interrupted",
+          "phase": "sync"
+         },
+         "rollback": "not_attempted",
+         "running": {
+          "release": null,
+          "state": "unverified"
+         },
+         "sha": null
+        },
+        "recover_error": null,
+        "worker_detail": "",
+        "killed": true,
+        "cleanup": {
+         "containers_removed": 8,
+         "volumes_removed": 2,
+         "network_removed": 1,
+         "errors": []
+        }
+       },
+       {
+        "phase": "smoke",
+        "status": "PASS",
+        "criteria": [
+         {
+          "name": "killed_at_phase",
+          "pass": true,
+          "detail": "killed"
+         },
+         {
+          "name": "journal_at_kill",
+          "pass": true,
+          "detail": "phase=smoke"
+         },
+         {
+          "name": "recorded_outcome",
+          "pass": true,
+          "detail": "outcome=error"
+         },
+         {
+          "name": "active_cleared",
+          "pass": true,
+          "detail": "active=None"
+         },
+         {
+          "name": "record_matches_reality",
+          "pass": true,
+          "detail": ""
+         },
+         {
+          "name": "http_continued",
+          "pass": true,
+          "detail": "http_failures=0 longest=0"
+         },
+         {
+          "name": "lossless",
+          "pass": true,
+          "detail": "written=55 missing=0 err=None"
+         }
+        ],
+        "metrics": {
+         "http_requests": 1088,
+         "http_failures": 0,
+         "longest_failure_ms": 0,
+         "sync_gap_ms": 1032,
+         "sync_gaps_ms": [
+          1032
+         ],
+         "sync_written": 55,
+         "sync_missing": 0,
+         "http_error": null,
+         "sync_error": null,
+         "per_url": {
+          "http://127.0.0.1:50133/about": {
+           "requests": 272,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:50133/api/deployment": {
+           "requests": 272,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:50134/health": {
+           "requests": 272,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          },
+          "http://127.0.0.1:50134/me/boards": {
+           "requests": 272,
+           "failures": 0,
+           "longest_failure_ms": 0,
+           "failed": []
+          }
+         }
+        },
+        "attempt": {
+         "outcome": "error",
+         "failure": {
+          "code": "interrupted",
+          "phase": "smoke"
+         },
+         "rollback": "not_attempted",
+         "running": {
+          "release": null,
+          "state": "unverified"
+         },
+         "sha": null
+        },
+        "recover_error": null,
+        "worker_detail": "",
+        "killed": true,
+        "cleanup": {
+         "containers_removed": 8,
+         "volumes_removed": 2,
+         "network_removed": 1,
+         "errors": []
+        }
+       }
+      ],
+      "aggregate_metrics": {
+       "http_requests": 3568,
+       "http_failures": 0,
+       "longest_failure_ms": 0,
+       "sync_gap_ms": 1032,
+       "sync_written": 180,
+       "sync_missing": 0
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 12 with --only 12.",
+     "metrics": {
+      "http_requests": 0,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": null,
+      "sync_written": null,
+      "sync_missing": null
+     },
+     "smoke_calls": [],
+     "cleanup": {
+      "containers_removed": 0,
+      "volumes_removed": 2,
+      "network_removed": 0,
+      "errors": []
+     },
+     "duration_ms": 129876
+    },
+    {
+     "id": 13,
+     "name": "sync-phase crash + slot/proxy restart + recover/restore/reconcile",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "killed_at_sync_phase",
+       "pass": true,
+       "detail": "killed"
+      },
+      {
+       "name": "journal_at_kill",
+       "pass": true,
+       "detail": "phase=sync"
+      },
+      {
+       "name": "reboot_restarted",
+       "pass": true,
+       "detail": "not killed"
+      },
+      {
+       "name": "recover_ran",
+       "pass": true,
+       "detail": "not killed"
+      },
+      {
+       "name": "restore_current_ran",
+       "pass": true,
+       "detail": "not killed"
+      },
+      {
+       "name": "reconcile_ran",
+       "pass": true,
+       "detail": "reconciled=True"
+      },
+      {
+       "name": "old_serving",
+       "pass": true,
+       "detail": "current=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa serving=True"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=107 missing=0 err=None"
+      }
+     ],
+     "detail": {
+      "killed": true,
+      "worker_detail": "",
+      "reboot_error": null,
+      "recover_error": null,
+      "restore_error": null,
+      "reconcile_error": null,
+      "attempt": {
+       "outcome": "error",
+       "failure": {
+        "code": "interrupted",
+        "phase": "sync"
+       },
+       "rollback": "not_attempted",
+       "reconciled": {
+        "basis": "current",
+        "migrations_sha256": "719bc05dd745e1cb6dac2f0d0aa2e25496e14a5fa628b09b46b22604920aef96",
+        "running": {
+         "images": {
+          "server": "ghcr.io/dong-park/moss-deploy-server@sha256:2a87957c3a11acdb04c38753d749d715d000d0fa0470267b3a2a15f6ce0d93e2",
+          "sync": "ghcr.io/dong-park/moss-deploy-sync@sha256:db59b65473d8b3aa712d11fa0c9ab4398544bc8962cb7c3eec2897a0c5ca0597",
+          "web": "ghcr.io/dong-park/moss-deploy-web@sha256:58276537059a15244fc28e5576e1a5774091401492f36183dcc827ea85c2effb"
+         },
+         "release": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "state": "serving"
+        },
+        "time": 1798347121
+       }
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 13 with --only 13.",
+     "metrics": {
+      "http_requests": 2136,
+      "http_failures": 66,
+      "longest_failure_ms": 2824,
+      "sync_gap_ms": 3499,
+      "sync_gaps_ms": [
+       3499,
+       1056
+      ],
+      "sync_written": 107,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:50722/about": {
+        "requests": 534,
+        "failures": 5,
+        "longest_failure_ms": 401,
+        "failed": [
+         {
+          "at": 1798347094783,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798347097408,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798347097408,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:50722/api/deployment": {
+        "requests": 534,
+        "failures": 5,
+        "longest_failure_ms": 401,
+        "failed": [
+         {
+          "at": 1798347094783,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798347097408,
+          "mode": "fresh",
+          "reason": "ECONNRESET"
+         },
+         {
+          "at": 1798347097408,
+          "mode": "reused",
+          "reason": "ECONNRESET"
+         }
+        ]
+       },
+       "http://127.0.0.1:50723/health": {
+        "requests": 534,
+        "failures": 28,
+        "longest_failure_ms": 2824,
+        "failed": [
+         {
+          "at": 1798347094985,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798347094985,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798347095185,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       },
+       "http://127.0.0.1:50723/me/boards": {
+        "requests": 534,
+        "failures": 28,
+        "longest_failure_ms": 2824,
+        "failed": [
+         {
+          "at": 1798347094985,
+          "mode": "fresh",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798347094986,
+          "mode": "reused",
+          "reason": "status 502"
+         },
+         {
+          "at": 1798347095186,
+          "mode": "fresh",
+          "reason": "status 502"
+         }
+        ]
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 63613
+    },
+    {
+     "id": 14,
+     "name": "rollback-previous from new returns to old",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "rollback_completed",
+       "pass": true,
+       "detail": "rollback returned no identity"
+      },
+      {
+       "name": "old_serving",
+       "pass": true,
+       "detail": "current=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa active={'web': 'b', 'server': 'b', 'sync': 'b'} serving=True"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0 longest=0"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "written=55 missing=0 err=None"
+      }
+     ],
+     "detail": {
+      "error": null,
+      "active_slots": {
+       "web": "b",
+       "server": "b",
+       "sync": "b"
+      },
+      "attempt": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "succeeded",
+       "phases": {
+        "backup": 1798347133.357883,
+        "candidates": 1798347133.654759,
+        "prepare": 1798347133.356883,
+        "retire": 1798347158.0751512,
+        "smoke": 1798347153.0213819,
+        "switch": 1798347151.550061,
+        "sync": 1798347152.329428
+       }
+      },
+      "migration_evidence": {
+       "migration_mode": "none",
+       "migration_versions": [],
+       "baseline_version": 14,
+       "candidate_history_length": 13
+      },
+      "current_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 14 with --only 14.",
+     "metrics": {
+      "http_requests": 1104,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1022,
+      "sync_gaps_ms": [
+       1022
+      ],
+      "sync_written": 55,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:52017/about": {
+        "requests": 276,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:52017/api/deployment": {
+        "requests": 276,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:52018/health": {
+        "requests": 276,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:52018/me/boards": {
+        "requests": 276,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 37874
+    },
+    {
+     "id": 15,
+     "name": "attachment upload/delete churn during old->new rotation",
+     "status": "PASS",
+     "criteria": [
+      {
+       "name": "outcome_success",
+       "pass": true,
+       "detail": "outcome=success failure=None"
+      },
+      {
+       "name": "http_failures_zero",
+       "pass": true,
+       "detail": "http failures=0"
+      },
+      {
+       "name": "lossless",
+       "pass": true,
+       "detail": "missing=0 err=None"
+      },
+      {
+       "name": "attachment_requests_ok",
+       "pass": true,
+       "detail": "uploads=384 deletes=384 failures=0 errors=[]"
+      },
+      {
+       "name": "backup_succeeded",
+       "pass": true,
+       "detail": "files={'database.dump': True, 'files.tar.gz': True, 'metadata.json': True} failed_phase=None"
+      }
+     ],
+     "detail": {
+      "churn": {
+       "uploads": 384,
+       "deletes": 384,
+       "failures": 0,
+       "errors": []
+      },
+      "backup_files": {
+       "database.dump": true,
+       "files.tar.gz": true,
+       "metadata.json": true
+      },
+      "deleted_during_backup": [],
+      "deploy_attempt": {
+       "outcome": "success",
+       "failure": null,
+       "rollback": "not_attempted"
+      }
+     },
+     "exception": null,
+     "failure_reason": null,
+     "reproduction": "Run test 15 with --only 15.",
+     "metrics": {
+      "http_requests": 1304,
+      "http_failures": 0,
+      "longest_failure_ms": 0,
+      "sync_gap_ms": 1025,
+      "sync_gaps_ms": [
+       1025
+      ],
+      "sync_written": 66,
+      "sync_missing": 0,
+      "http_error": null,
+      "sync_error": null,
+      "per_url": {
+       "http://127.0.0.1:52618/about": {
+        "requests": 326,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:52618/api/deployment": {
+        "requests": 326,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:52619/health": {
+        "requests": 326,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       },
+       "http://127.0.0.1:52619/me/boards": {
+        "requests": 326,
+        "failures": 0,
+        "longest_failure_ms": 0,
+        "failed": []
+       }
+      }
+     },
+     "smoke_calls": [
+      {
+       "manifest_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "web_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "ok": true,
+       "injected": false
+      },
+      {
+       "manifest_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "web_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ok": true,
+       "injected": false
+      }
+     ],
+     "cleanup": {
+      "containers_removed": 5,
+      "volumes_removed": 2,
+      "network_removed": 1,
+      "errors": []
+     },
+     "duration_ms": 41915
+    }
+   ]
+  }
+ ],
+ "moss_volumes": {
+  "before": {
+   "moss_pgdata": "2026-09-30T22:30:13Z",
+   "moss_filedata": "2026-09-30T22:30:13Z"
+  },
+  "after": {
+   "moss_pgdata": "2026-09-30T22:30:13Z",
+   "moss_filedata": "2026-09-30T22:30:13Z"
+  },
+  "unchanged": true
+ },
+ "finished_at": "2026-12-27T13:53:23+0900",
+ "leftovers": {
+  "containers": [],
+  "volumes": [],
+  "networks": []
+ },
+ "leftovers_removed": {
+  "containers": [],
+  "volumes": [],
+  "networks": []
+ },
+ "note": "주소마다 실패 기록은 앞 3건만 남겼다. 실패 수는 전체다."
+}

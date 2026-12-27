@@ -4,6 +4,7 @@ import https from 'node:https';
 const DEFAULT_INTERVAL_MS = 200;
 const DEFAULT_DURATION_MS = 20000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 5000;
+const FAILED_LIMIT = 50;
 
 function createAgents(url) {
   const lib = url.protocol === 'https:' ? https : http;
@@ -20,20 +21,20 @@ function send(url, mode, agent, { token, timeoutMs, onResult }) {
   let settled = false;
   const request = lib.request(url, { method: 'GET', agent, headers }, response => {
     response.resume();
-    response.on('end', () => settle(response.complete && response.statusCode < 500));
-    response.on('close', () => settle(false));
+    response.on('end', () => settle(response.complete && response.statusCode < 500, `status ${response.statusCode}`));
+    response.on('close', () => settle(false, `closed after status ${response.statusCode}`));
   });
   const timer = setTimeout(() => {
-    settle(false);
+    settle(false, `no response in ${timeoutMs}ms`);
     request.destroy();
   }, timeoutMs);
-  function settle(ok) {
+  function settle(ok, reason) {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    onResult(ok);
+    onResult(ok, reason);
   }
-  request.on('error', () => settle(false));
+  request.on('error', error => settle(false, error.code ?? error.message));
   request.end();
 }
 
@@ -73,7 +74,7 @@ export async function probeHttp({
   const startAt = Date.now();
   const endAt = startAt + durationMs;
   const run = (target, mode) => {
-    const attempt = { startedAt: Date.now(), ok: false };
+    const attempt = { startedAt: Date.now(), ok: false, mode };
     target.attempts.push(attempt);
     target.modeAttempts ??= {};
     target.modeAttempts[mode] ??= [];
@@ -84,8 +85,9 @@ export async function probeHttp({
     send(target.url, mode, target.agents[mode], {
       token,
       timeoutMs: requestTimeoutMs,
-      onResult(ok) {
+      onResult(ok, reason) {
         attempt.ok = ok;
+        attempt.reason = reason;
         target.pending.delete(promise);
         settle();
       },
@@ -118,6 +120,8 @@ export async function probeHttp({
       longest_failure_ms,
       fresh: { requests: fresh.requests, failures: fresh.failures },
       reused: { requests: reused.requests, failures: reused.failures },
+      failed: target.attempts.filter(attempt => !attempt.ok).slice(0, FAILED_LIMIT)
+        .map(({ startedAt, mode, reason }) => ({ at: startedAt, mode, reason })),
     };
     target.agents.fresh.destroy();
     target.agents.reused.destroy();
