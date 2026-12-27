@@ -399,7 +399,8 @@ class Runtime:
                 and server['MOSS_TERMS_VERSION']==public['terms_version']
                 and rendered['services']['sync']['environment']['PUBLIC_BASE_URL']==public['api_url'],
                 'server/sync public configuration differs from immutable web build')
-    def backup(self,attempt):
+    def backup(self,attempt,online=False):
+        if online: return self._backup_online(attempt)
         # Separate helper operates on stopped-app volumes; existing online cron remains separate.
         require(all(not self.inspect(s)['state']['Running'] for s in SERVICES),'writers must be stopped')
         backup_dir=Path(self.config['backup_dir'])/str(int(attempt)); backup_dir.mkdir(mode=0o700,parents=True,exist_ok=False)
@@ -429,6 +430,125 @@ class Runtime:
         directory=os.open(backup_dir,os.O_DIRECTORY)
         try: os.fsync(directory)
         finally: os.close(directory)
+    def _backup_online(self,attempt):
+        # Writers stay running: dump the database first, then the files, and account for rows deleted meanwhile.
+        backup_dir=Path(self.config['backup_dir'])/str(int(attempt)); backup_dir.mkdir(mode=0o700,parents=True,exist_ok=False)
+        release=self.current
+        with (backup_dir/'database.dump').open('xb') as output:
+            proc=subprocess.run(['docker','exec',self.container('postgres'),'sh','-c',
+                 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom'],
+                 stdout=output,stderr=subprocess.PIPE,env=self.env,timeout=600)
+            require(proc.returncode==0,'database backup failed')
+        rows=self._dump_file_rows(backup_dir/'database.dump')
+        volume=self.config['file_volume']
+        with (backup_dir/'files.tar.gz').open('xb') as output:
+            proc=subprocess.run(['docker','run','--rm','--network','none','--read-only',
+                '--entrypoint','tar','--mount',f'type=volume,src={volume},dst=/source,readonly',
+                release['images']['server'],'-C','/source','-czf','-',
+                '--exclude=./upload-*.tmp','--ignore-failed-read','.'],
+                stdout=output,stderr=subprocess.PIPE,env=self.env,timeout=600)
+            require(proc.returncode in (0,1),'attachment backup failed')
+            vanished={b'File removed before we read it',b'file changed as we read it',
+                      b'Directory renamed before its status could be extracted',
+                      b'Cannot stat: No such file or directory',b'Cannot open: No such file or directory'}
+            saw_vanished=False
+            for line in proc.stderr.splitlines():
+                if not line.strip(): continue
+                if not line.startswith(b'tar: '): raise Rejected('attachment backup failed')
+                rest=line[5:].partition(b': ')[2]
+                if rest.startswith(b'Warning: '): rest=rest[9:]
+                require(rest in vanished,'attachment backup failed')
+                saw_vanished=True
+            require(proc.returncode==0 or saw_vanished,'attachment backup failed')
+        import tarfile
+        try:
+            with tarfile.open(backup_dir/'files.tar.gz','r|gz') as archive:
+                entries={member.name:(member.isfile(),member.size) for member in archive}
+        except (tarfile.TarError,OSError): raise Rejected('attachment backup unreadable') from None
+        missing=[]
+        for row in rows:
+            expected=f"./{row['board_id']}/{row['id']}"
+            if expected in entries:
+                regular,size=entries[expected]
+                require(regular and size==row['size'],'backup attachment mismatch')
+            elif expected+'/' in entries:
+                raise Rejected('backup attachment mismatch')
+            else: missing.append(row)
+        deleted=[]
+        if missing:
+            pending=[row['id'] for row in missing]
+            current=self._current_file_ids()
+            deadline=time.monotonic()+10
+            while any(ident in current for ident in pending):
+                require(time.monotonic()<deadline,'backup attachment missing')
+                time.sleep(1)
+                current=self._current_file_ids()
+            deleted=sorted(pending)
+        require(all((backup_dir/name).stat().st_size>0 for name in ('database.dump','files.tar.gz')),'empty backup')
+        (backup_dir/'metadata.json').write_bytes(canonical({'deployment_id':attempt,'baseline':release,
+            'migrations':self.before,'created':int(time.time()),'deleted_during_backup':deleted}))
+        for path in backup_dir.iterdir():
+            path.chmod(0o600)
+            with path.open('rb') as backup_file: os.fsync(backup_file.fileno())
+        directory=os.open(backup_dir,os.O_DIRECTORY)
+        try: os.fsync(directory)
+        finally: os.close(directory)
+    def _dump_file_rows(self,archive):
+        def copy_text(raw):
+            if raw==b'\\N': return None
+            out=bytearray(); i=0
+            simple={ord('b'):8,ord('f'):12,ord('n'):10,ord('r'):13,ord('t'):9,ord('v'):11}
+            while i<len(raw):
+                byte=raw[i]; i+=1
+                if byte!=0x5c: out.append(byte); continue
+                if i>=len(raw): out.append(0x5c); break
+                escaped=raw[i]; i+=1
+                if escaped in simple: out.append(simple[escaped])
+                elif 0x30<=escaped<=0x37:
+                    digits=bytes([escaped])
+                    while i<len(raw) and len(digits)<3 and 0x30<=raw[i]<=0x37:
+                        digits+=bytes([raw[i]]); i+=1
+                    out.append(int(digits,8)&0xff)
+                elif escaped==ord('x'):
+                    digits=b''
+                    while i<len(raw) and len(digits)<2 and chr(raw[i]) in '0123456789abcdefABCDEF':
+                        digits+=bytes([raw[i]]); i+=1
+                    out.append(int(digits,16)&0xff if digits else ord('x'))
+                else: out.append(escaped)
+            return out.decode('utf-8')
+        with Path(archive).open('rb') as source:
+            proc=subprocess.run(['docker','exec','-i',self.container('postgres'),'sh','-c',
+                 'pg_restore -a -t files -f -'],stdin=source,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                 env=self.env,timeout=600)
+        require(proc.returncode==0,'database dump unreadable')
+        columns=None; rows=[]; blocks=0; inside=False
+        for line in proc.stdout.split(b'\n'):
+            if not inside:
+                if line.startswith(b'COPY ') and b'files (' in line and line.endswith(b' FROM stdin;'):
+                    opening=line.find(b'('); closing=line.rfind(b') FROM stdin;')
+                    require(opening!=-1 and closing>opening,'attachment list unreadable')
+                    columns=[name.strip() for name in line[opening+1:closing].split(b',')]
+                    require(all(name in columns for name in (b'id',b'board_id',b'size')),'attachment list unreadable')
+                    id_index=columns.index(b'id'); board_index=columns.index(b'board_id'); size_index=columns.index(b'size')
+                    blocks+=1; inside=True
+                continue
+            if line==b'\\.': inside=False; continue
+            fields=line.split(b'\t')
+            require(len(fields)==len(columns),'attachment list unreadable')
+            ident=copy_text(fields[id_index]); board=copy_text(fields[board_index]); size=copy_text(fields[size_index])
+            require(ident is not None and board is not None and ident and board,'attachment list unreadable')
+            require(size is not None and size.isdigit(),'attachment list unreadable')
+            rows.append({'id':ident,'board_id':board,'size':int(size)})
+        require(blocks==1 and not inside,'attachment list unreadable')
+        return rows
+    def _current_file_ids(self):
+        result=command(['docker','exec','-i',self.container('postgres'),'sh','-c',
+                        'exec psql -X -q -A -t -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
+                       input=b"SELECT coalesce(json_agg(id), '[]'::json) FROM files;\n",env=self.env)
+        try: value=json.loads(result)
+        except ValueError: raise Rejected('current attachment rows unreadable') from None
+        require(isinstance(value,list) and all(isinstance(item,str) for item in value),'current attachment rows unreadable')
+        return set(value)
     def start_server(self,m):
         self.selected=m
         self.compose('up','-d','--no-build','--no-deps','--pull','never','--wait','--wait-timeout',

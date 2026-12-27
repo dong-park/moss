@@ -14,8 +14,9 @@ for binary in python3 docker openssl; do command -v "$binary" >/dev/null; done
 install -d -m 0700 /opt/moss-deploy /opt/moss-deploy/deploy /opt/moss-deploy/scripts /opt/moss-deploy/scripts/deploy
 python3 "$source_dir/scripts/deploy/install-tools.py" --install /opt/moss-deploy/bin
 install -m 0600 "$source_dir/deploy/compose.runtime.yml" /opt/moss-deploy/deploy/
+install -m 0600 "$source_dir/deploy/compose.slots.yml" /opt/moss-deploy/deploy/
 install -m 0600 "$source_dir/deploy/release.schema.json" /opt/moss-deploy/deploy/
-for script in agent.py release.py runtime.py control.py; do
+for script in agent.py release.py runtime.py control.py slots.py proxy.py migrations.py; do
   install -m 0600 "$source_dir/scripts/deploy/$script" /opt/moss-deploy/scripts/deploy/
 done
 # The archive is produced by smoke.package.mjs; validate fixed members and bytes before extraction.

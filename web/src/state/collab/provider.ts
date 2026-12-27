@@ -1,4 +1,8 @@
-import { HocuspocusProvider, WebSocketStatus } from "@hocuspocus/provider";
+import {
+  HocuspocusProvider,
+  HocuspocusProviderWebsocket,
+  WebSocketStatus,
+} from "@hocuspocus/provider";
 import type * as Y from "yjs";
 
 /**
@@ -86,10 +90,39 @@ export function isRejectingClose(code: number): boolean {
   );
 }
 
+/** spec §7: 재연결은 1초에서 시작해 최대 3초, 무작위 지연을 섞는다. */
+const RECONNECT_DELAY_MS = 1000;
+const RECONNECT_MAX_DELAY_MS = 3000;
+
+/** destroy() 뒤에도 남는 재연결 타이머가 새 소켓을 열지 못하게 막는다. */
+class BoundedWebsocket extends HocuspocusProviderWebsocket {
+  private destroyed = false;
+
+  override connect(): Promise<unknown> {
+    if (this.destroyed) return Promise.resolve();
+    return super.connect();
+  }
+
+  override destroy(): void {
+    this.destroyed = true;
+    super.destroy();
+  }
+}
+
 export const realProviderFactory: CollabProviderFactory = {
   create(config) {
-    const provider = new HocuspocusProvider({
+    // url만 주면 지연 옵션을 못 주고 provider.destroy()가 소켓을 함께 정리하지 않는다.
+    const websocket = new BoundedWebsocket({
       url: config.url,
+      delay: RECONNECT_DELAY_MS,
+      minDelay: RECONNECT_DELAY_MS,
+      maxDelay: RECONNECT_MAX_DELAY_MS,
+      factor: 2,
+      jitter: true,
+      autoConnect: false,
+    });
+    const provider = new HocuspocusProvider({
+      websocketProvider: websocket,
       name: config.name,
       document: config.document,
       token: config.token,
@@ -101,13 +134,17 @@ export const realProviderFactory: CollabProviderFactory = {
         if (number === 0) config.onAcknowledged?.();
       },
     });
+    provider.attach();
     return {
       awareness: (provider.awareness as unknown as CollabAwareness | null) ?? null,
       connect: () => {
-        void provider.connect();
+        void websocket.connect();
       },
-      disconnect: () => provider.disconnect(),
-      destroy: () => provider.destroy(),
+      disconnect: () => websocket.disconnect(),
+      destroy: () => {
+        provider.destroy();
+        websocket.destroy();
+      },
     };
   },
 };

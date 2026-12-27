@@ -82,7 +82,7 @@ def rollback(store,runtime,github):
 def parse(argv=None):
     parser=argparse.ArgumentParser()
     parser.add_argument('--config',default='/etc/moss-deploy/config.json')
-    parser.add_argument('command',choices=['retry','rollback-previous'])
+    parser.add_argument('command',choices=['retry','rollback-previous','adopt-slots','restore-current'])
     parser.add_argument('deployment_id',type=int,nargs='?')
     return parser.parse_args(argv)
 
@@ -90,13 +90,31 @@ def parse(argv=None):
 def main(args=None):
     args=args or parse(); config=load_config(Path(args.config)); store=Store(config['state_dir'])
     with store.lock():
-        github=GitHub(config); runtime=Runtime(config,github)
+        github=GitHub(config)
+        if args.command=='adopt-slots':
+            require(args.deployment_id is None,'adopt-slots takes no target')
+            from slots import SlotRuntime, adopt
+            print(adopt(store,SlotRuntime(config,github),args.config))
+            return
+        slots_layout=config.get('layout')=='slots'
+        if slots_layout:
+            from slots import SlotRuntime, rollback_slots
+            runtime=SlotRuntime(config,github)
+        else:
+            runtime=Runtime(config,github)
+        if args.command=='restore-current':
+            require(args.deployment_id is None,'restore-current takes no target')
+            require(slots_layout,'restore-current requires slots layout')
+            from slots import restore_current
+            restore_current(store,runtime,github)
+            print('Restored current release; automation remains paused')
+            return
         if args.command=='retry':
             require(args.deployment_id is not None,'retry requires an existing deployment ID')
             print(retry(store,github,args.deployment_id))
         else:
             require(args.deployment_id is None,'rollback takes no arbitrary target')
-            print(rollback(store,runtime,github))
+            print(rollback_slots(store,runtime,github) if slots_layout else rollback(store,runtime,github))
         require(deliver(store,github),'result recorded locally; GitHub delivery pending (see status)')
 
 def run(argv=None):

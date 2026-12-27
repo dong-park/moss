@@ -20,6 +20,7 @@ describe("internal close endpoint", () => {
   let sha: string | undefined;
   let built: string | undefined;
   let ready: boolean;
+  let standby: boolean;
   let dbFails: boolean;
 
   beforeEach(async () => {
@@ -29,6 +30,7 @@ describe("internal close endpoint", () => {
     sha = "a".repeat(40);
     built = sha;
     ready = true;
+    standby = false;
     dbFails = false;
     server = await startInternalServer({
       port: 0,
@@ -36,6 +38,7 @@ describe("internal close endpoint", () => {
         sha: () => sha,
         buildSha: () => built,
         ready: () => ready,
+        standby: () => standby,
         checkDatabase: async () => { if (dbFails) throw new Error("db down"); },
       },
       secret: TEST_INTERNAL_SECRET,
@@ -104,6 +107,29 @@ describe("internal close endpoint", () => {
     dbFails = false;
     ready = false;
     expect((await probe()).status).toBe(503);
+  });
+
+  test("standby reports its revision with 503 before leadership", async () => {
+    const probe = () => fetch(`${base}/deployment`, { headers: { [INTERNAL_SECRET_HEADER]: TEST_INTERNAL_SECRET } });
+    standby = true;
+    dbFails = true;
+    const response = await probe();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: "standby", sha });
+    standby = false;
+    dbFails = false;
+
+    sha = undefined;
+    built = undefined;
+    standby = true;
+    const unversioned = await probe();
+    expect(unversioned.status).toBe(503);
+    expect(await unversioned.json()).toEqual({ status: "standby", sha: null });
+
+    sha = "a".repeat(40);
+    built = sha;
+    standby = false;
+    expect((await probe()).status).toBe(200);
   });
 
   test("POST /internal/close/{boardId} revokes the board", async () => {

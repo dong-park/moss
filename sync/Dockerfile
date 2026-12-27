@@ -18,6 +18,6 @@ ENV NODE_ENV=production \
     INTERNAL_PORT=1235
 EXPOSE 1234
 HEALTHCHECK --interval=10s --timeout=7s --start-period=40s --retries=3 \
-  CMD bun -e 'const r=await fetch(`http://127.0.0.1:${process.env.INTERNAL_PORT||1235}/deployment`,{headers:{"x-moss-internal":process.env.SYNC_INTERNAL_SECRET||""},signal:AbortSignal.timeout(5000)});const b=await r.json();const w=process.env.RELEASE_SHA;if(!r.ok||(w?b.status!=="ready"||b.sha!==w:b.status!=="unversioned"))process.exit(1)'
+  CMD bun -e 'const r=await fetch(`http://127.0.0.1:${process.env.INTERNAL_PORT||1235}/deployment`,{headers:{"x-moss-internal":process.env.SYNC_INTERNAL_SECRET||""},signal:AbortSignal.timeout(5000)});const b=await r.json();const w=process.env.RELEASE_SHA;const identity=w?b.sha===w&&(b.status==="ready"||b.status==="standby"):b.status==="unversioned"||(b.status==="standby"&&b.sha===null);const status=(r.status===200&&(b.status==="ready"||b.status==="unversioned"))||(r.status===503&&b.status==="standby");if(!identity||!status)process.exit(1)'
 
 CMD ["bun", "run", "src/index.ts"]

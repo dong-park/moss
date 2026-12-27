@@ -3,11 +3,27 @@ import { tmpdir } from 'node:os';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { checkedFetch, cli, Evidence, fingerprint, rehearsalInput, sha256 } from './core.mjs';
 import { imageAssets } from './assets.mjs';
 import { docker, containerIdentity, imageIdentity, rpcWorker, migrationValidationFailed, removeOwned } from './docker.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const execFileAsync = promisify(execFile);
+export async function migrationMode(histories) {
+  try {
+    const versions = (histories ?? []).map(row => row?.version).filter(v => typeof v === 'string' && /^[0-9]+$/.test(v)).map(Number);
+    if (versions.length === 0) return 'offline';
+    const script = resolve(here, '../../scripts/deploy/migrations.py');
+    const directory = resolve(here, '../../server/src/main/resources/db/migration');
+    const { stdout } = await execFileAsync('python3', [script, '--directory', directory, '--after', String(Math.max(...versions))], { timeout: 30000 });
+    const parsed = JSON.parse(stdout.trim());
+    return parsed.mode === 'none' || parsed.mode === 'online' ? parsed.mode : 'offline';
+  } catch {
+    return 'offline';
+  }
+}
 export const checks = ['normal_auth', 'two_clients', 'graceful_persistence', 'reconnect', 'offline_edits', 'backup_restore', 'previous_new_previous', 'old_client', 'failed_rollout', 'migration_failure'];
 export function composeSpec({ images, secret, password, terms, restored = false, unhealthy = false, runId, releaseSha, googleClientId = '' }) {
   const database = restored ? 'restored' : 'postgres', files = restored ? 'restored_files' : 'files';
@@ -36,7 +52,7 @@ export async function run(argv) {
   const input = rehearsalInput(JSON.parse(await readFile(args['--input'], 'utf8')), { local });
   const candidate = input.images, baseline = input.baseline;
   const e = new Evidence('rehearsal', input.sha, `moss-rehearsal-${randomUUID()}`), runId = e.data.runId;
-  Object.assign(e.data, { sha: input.sha, images: candidate, baseline, baseline_sha: input.baseline_sha, legacy_baseline: input.legacy_baseline, config_sha256: input.config_sha256, local_only: local, attestation_eligible: !local, registry_kind: local ? 'local' : 'ghcr', checks: Object.fromEntries(checks.map(k => [k, false])), migrations: {} });
+  Object.assign(e.data, { sha: input.sha, images: candidate, baseline, baseline_sha: input.baseline_sha, legacy_baseline: input.legacy_baseline, config_sha256: input.config_sha256, local_only: local, attestation_eligible: !local, registry_kind: local ? 'local' : 'ghcr', checks: Object.fromEntries(checks.map(k => [k, false])), migrations: {}, migration_mode: 'offline' });
   const identities = { candidate: {}, baseline: {} };
   // Resolve all local images first; never build or pull implicitly, and use their immutable local IDs thereafter.
   for (const [kind, refs] of Object.entries({ candidate, baseline })) {
@@ -185,6 +201,7 @@ export async function run(argv) {
     await phase('old_client', async () => {
       await stopWriters(); await worker.call('close'); active = 'candidate'; await start();
       e.data.migrations.candidate = await migrations();
+      e.data.migration_mode = await migrationMode(e.data.migrations.baseline);
       const extracted = await imageAssets(identities.candidate.web.id, runId);
       e.data.asset_artifact = { image: extracted.identity, archive_sha256: extracted.archive_sha256, files: extracted.assets.length };
       e.data.public = await fingerprint(await hostURL('web', 3000), { revision: input.sha, assets: extracted.assets });
