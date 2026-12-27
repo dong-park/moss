@@ -80,3 +80,9 @@ This bundles the existing locked provider/Yjs packages using Bun, then creates a
 `node --test deploy/rehearsal/*.test.mjs` covers contract/fingerprint/legacy/local-mode guards, fixture isolation, release SHA propagation, and GNU/PAX/USTAR archive hashing (including links/corruption rejection). Syntax: `node --check` on new `.mjs` and `sh -n scripts/deploy/smoke`.
 
 RED: the original fingerprint accepted empty assets, and the initial config parser rejected the root's exact four-field public config. Each regression test failed before its fix and passes afterward. The archive was produced, extracted outside the checkout and executed without node_modules; it failed closed on absent dedicated credentials. These checks do not substitute for actual-image rehearsal, exact-head CI or production smoke with dedicated credentials.
+
+## 자리 배포 시험
+
+`python3 deploy/rehearsal/slots/run.py --images zd-n8 --output 결과.json --rounds 2`
+
+진짜 web·server·sync 이미지로 자리 배포를 15가지 상황에서 돌린다. 한 바퀴에 약 12분 걸린다. `--only 5,7`로 고를 수 있다. 이미지 `zd-n8-{web,server,sync}:{main,old,new}`와 `zd-n8-server:{online,offline,broken}`가 이 기기에 있어야 한다. 컨테이너·볼륨·네트워크는 모두 `zd-n8-`로 시작하고 끝나면 지운다. GitHub 통신, 이미지 받기와 서명 확인, smoke는 시험용이다. 마지막 결과는 `slots/results/two-rounds.json`에 있다.

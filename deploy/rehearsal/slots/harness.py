@@ -475,7 +475,23 @@ class LegacyRuntime(HarnessMixin, rtmod.Runtime):
 
 
 class HarnessSlotRuntime(HarnessMixin, slots.SlotRuntime):
-    pass
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.failed_starts = []
+
+    def start_slot(self, service, slot, *args, **kwargs):
+        try:
+            return super().start_slot(service, slot, *args, **kwargs)
+        except Exception:
+            for cid in self.slot_containers(service, slot):
+                done = subprocess.run(['docker', 'logs', cid], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                lines = done.stdout.decode('utf-8', 'replace').splitlines()
+                wanted = [line for line in lines if 'ERROR' in line or 'lock timeout' in line]
+                info = json.loads(docker(['inspect', cid]))[0]
+                self.failed_starts.append({'service': service, 'exit_code': info['State'].get('ExitCode'),
+                                           'restarts': info.get('RestartCount', 0),
+                                           'log': '\n'.join(wanted[-6:] or lines[-3:])[:900]})
+            raise
 
 
 class ProbeRun:
@@ -542,7 +558,7 @@ def summarize_probe(raw):
         'sync_missing': sync.get('missing') if isinstance(sync, dict) else None,
         'http_error': raw.get('http_error'),
         'sync_error': raw.get('sync_error'),
-        'per_url': {url: {k: entry.get(k) for k in ('requests', 'failures', 'longest_failure_ms')}
+        'per_url': {url: {k: entry.get(k) for k in ('requests', 'failures', 'longest_failure_ms', 'failed')}
                     for url, entry in http.items()},
     }
 
@@ -600,8 +616,6 @@ class Fixture:
             'topology': None,
             'minimum_free_bytes': 0,
             'file_volume': self.filevol,
-            'sync_ready_timeout_seconds': 8,
-            'recovery_wait_seconds': 20,
         }
         self.github = FakeGitHub()
         self.smoke_ctx = {

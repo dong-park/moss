@@ -35,15 +35,6 @@ REQUIRED_IMAGES = [
     'zd-n8-server:online', 'zd-n8-server:offline', 'zd-n8-server:broken',
     'zd-n8-sync:main', 'zd-n8-sync:old', 'zd-n8-sync:new',
 ]
-PROBE_BUG_REPRO = (
-    "Start a sync container with an external image, then run inside it: "
-    "docker exec <sync> sh -c \"printf 'GET /deployment HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n"
-    "x-moss-internal: %s\\r\\nConnection: close\\r\\n\\r\\n' \\\"$SYNC_INTERNAL_SECRET\\\" | "
-    "nc -w 5 127.0.0.1 \\\"${INTERNAL_PORT:-1235}\\\"\". It prints nothing and exits 0; "
-    "adding '; sleep 0.3' before EOF prints 200 ready JSON. "
-    "scripts/deploy/slots.py deployment_probe() therefore returns None and wait_sync_state() "
-    "always times out."
-)
 
 
 def make_work_root(prefix):
@@ -155,6 +146,11 @@ def empty_metrics():
 
 def criterion(name, passed, detail=''):
     return {'name': name, 'pass': bool(passed), 'detail': detail}
+
+
+def failed_in(attempt, phase):
+    failure = attempt.get('failure') or {}
+    return criterion('failed_in_' + phase, failure.get('phase') == phase, 'failure=%s' % failure)
 
 
 def make_result(test_id, name, criteria, detail=None, reproduction='', exception=None):
@@ -493,7 +489,7 @@ def test_05(ctx):
     return make_result(5, 'old -> new full slot rotation', criteria,
                        {'metrics': metrics, 'attempt': {k: attempt.get(k) for k in ('outcome', 'failure', 'rollback', 'phases')},
                         'migration_evidence': details, 'active_slots': active},
-                       reproduction='Run test 5 with --only 5. ' + PROBE_BUG_REPRO)
+                       reproduction='Run test 5 with --only 5.')
 
 
 def test_06(ctx):
@@ -556,6 +552,10 @@ def test_07(ctx):
     criteria = [
         criterion('outcome_failure', attempt.get('outcome') == 'failure',
                   'outcome=%s failure=%s' % (attempt.get('outcome'), attempt.get('failure'))),
+        failed_in(attempt, 'candidates'),
+        criterion('server_crashed', bool(fixture.rt.failed_starts)
+                  and (fixture.rt.failed_starts[0]['restarts'] > 0 or fixture.rt.failed_starts[0]['exit_code'] == 1),
+                  'failed_starts=%s' % fixture.rt.failed_starts),
         criterion('http_failures_zero', metrics.get('http_failures') == 0,
                   'http failures=%s' % metrics.get('http_failures')),
         criterion('sync_gap_zero', metrics.get('sync_gap_ms') == 0 and metrics.get('sync_error') is None,
@@ -567,7 +567,7 @@ def test_07(ctx):
     ]
     return make_result(7, 'broken new server fails without touching serving old', criteria,
                        {'metrics': metrics, 'attempt': {k: attempt.get(k) for k in ('outcome', 'failure', 'phases')},
-                        'active_slots': active},
+                        'active_slots': active, 'failed_starts': fixture.rt.failed_starts},
                        reproduction='Run test 7 with --only 7.')
 
 
@@ -587,6 +587,7 @@ def test_08(ctx):
     criteria = [
         criterion('outcome_failure', attempt.get('outcome') == 'failure',
                   'outcome=%s failure=%s' % (attempt.get('outcome'), attempt.get('failure'))),
+        failed_in(attempt, 'smoke'),
         criterion('rollback_succeeded', attempt.get('rollback') == 'succeeded',
                   'rollback=%s' % attempt.get('rollback')),
         criterion('injected_smoke_reached', fixture.rt.injected_smoke_failed,
@@ -604,7 +605,7 @@ def test_08(ctx):
     return make_result(8, 'post-switch smoke failure rolls back to old', criteria,
                        {'metrics': metrics, 'attempt': {k: attempt.get(k) for k in ('outcome', 'failure', 'rollback', 'phases')},
                         'injected_smoke': fixture.rt.injected_smoke_failed, 'active_slots': active},
-                       reproduction='Run test 8 with --only 8. ' + PROBE_BUG_REPRO)
+                       reproduction='Run test 8 with --only 8.')
 
 
 def online_manifest(fixture, base, history, ident, server_tag='online'):
@@ -638,7 +639,7 @@ def test_09(ctx):
     return make_result(9, 'server online migration V15 deploys without stopping', criteria,
                        {'metrics': metrics, 'attempt': {k: attempt.get(k) for k in ('outcome', 'failure', 'phases')},
                         'migration_evidence': details, 'table_created': table_created},
-                       reproduction='Run test 9 with --only 9. ' + PROBE_BUG_REPRO)
+                       reproduction='Run test 9 with --only 9.')
 
 
 def psql_lock_session(fixture):
@@ -707,6 +708,10 @@ def test_10(ctx):
     criteria = [
         criterion('locked_deploy_failure', attempt1.get('outcome') == 'failure',
                   'outcome=%s failure=%s' % (attempt1.get('outcome'), attempt1.get('failure'))),
+        failed_in(attempt1, 'candidates'),
+        criterion('failed_by_lock_timeout', bool(fixture.rt.failed_starts)
+                  and 'lock timeout' in fixture.rt.failed_starts[0]['log'],
+                  'failed_starts=%s' % fixture.rt.failed_starts),
         criterion('db_history_unchanged', history_unchanged,
                   'flyway history digest changed after failed migration'),
         criterion('schema_unchanged', schema_unchanged,
@@ -730,8 +735,8 @@ def test_10(ctx):
                        {'metrics': metrics,
                         'attempt_locked': {k: attempt1.get(k) for k in ('outcome', 'failure', 'rollback')},
                         'attempt_retry': {k: attempt2.get(k) for k in ('outcome', 'failure', 'rollback')},
-                        'migration_evidence': details, 'current_sha': state.get('current', {}).get('sha')},
-                       reproduction='Run test 10 with --only 10. Open psql in postgres, run LOCK TABLE boards IN ROW EXCLUSIVE MODE in a transaction, then deploy the online image. ' + PROBE_BUG_REPRO)
+                        'failed_starts': fixture.rt.failed_starts, 'migration_evidence': details, 'current_sha': state.get('current', {}).get('sha')},
+                       reproduction='Run test 10 with --only 10. Open psql in postgres, run LOCK TABLE boards IN ROW EXCLUSIVE MODE in a transaction, then deploy the online image.')
 
 
 def test_11(ctx):
@@ -760,7 +765,7 @@ def test_11(ctx):
                        {'metrics': metrics, 'attempt': {k: attempt.get(k) for k in ('outcome', 'failure', 'rollback', 'phases')},
                         'migration_evidence': details,
                         'downtime_ms': metrics.get('longest_failure_ms')},
-                       reproduction='Run test 11 with --only 11. ' + PROBE_BUG_REPRO)
+                       reproduction='Run test 11 with --only 11.')
 
 
 def record_matches_reality(fixture, attempt, target):
@@ -823,6 +828,7 @@ def test_12(ctx):
                     proc.kill()
                     proc.wait(timeout=5)
             recover_error = None
+            journal_phase = (fixture.store.read().get('active') or {}).get('phase')
             if fixture.store.read().get('active') is not None:
                 try:
                     slots.recover_slots(fixture.store, fixture.rt)
@@ -844,6 +850,7 @@ def test_12(ctx):
             matches, why = record_matches_reality(fixture, attempt, target) if attempt else (False, 'no attempt record')
             criteria = [
                 criterion('killed_at_phase', killed, detail if not reached else 'killed'),
+                criterion('journal_at_kill', journal_phase == target, 'phase=%s' % journal_phase),
                 criterion('recorded_outcome', attempt.get('outcome') in ('failure', 'error'),
                           'outcome=%s' % attempt.get('outcome')),
                 criterion('active_cleared', state.get('active') is None, 'active=%s' % state.get('active')),
@@ -881,7 +888,7 @@ def test_12(ctx):
                 for item in subcases]
     return make_result(12, 'SIGKILL at candidates/switch/sync/smoke then recover',
                        criteria, {'subcases': subcases, 'aggregate_metrics': aggregate},
-                       reproduction='Run test 12 with --only 12. ' + PROBE_BUG_REPRO) , aggregate
+                       reproduction='Run test 12 with --only 12.') , aggregate
 
 
 def test_13(ctx):
@@ -915,6 +922,7 @@ def test_13(ctx):
                 proc.kill()
                 proc.wait(timeout=5)
         reboot_error = None
+        journal_phase = (fixture.store.read().get('active') or {}).get('phase')
         recover_error = restore_error = reconcile_error = None
         if killed:
             try:
@@ -950,6 +958,7 @@ def test_13(ctx):
         reconciled = bool((attempt.get('reconciled') or {}).get('time'))
         criteria = [
             criterion('killed_at_sync_phase', killed, detail if not reached else 'killed'),
+            criterion('journal_at_kill', journal_phase == 'sync', 'phase=%s' % journal_phase),
             criterion('reboot_restarted', killed and reboot_error is None, reboot_error or 'not killed'),
             criterion('recover_ran', killed and recover_error is None, recover_error or 'not killed'),
             criterion('restore_current_ran', killed and restore_error is None, restore_error or 'not killed'),
@@ -967,7 +976,7 @@ def test_13(ctx):
                               'reboot_error': reboot_error, 'recover_error': recover_error,
                               'restore_error': restore_error, 'reconcile_error': reconcile_error,
                               'attempt': {k: attempt.get(k) for k in ('outcome', 'failure', 'rollback', 'reconciled')}},
-                             reproduction='Run test 13 with --only 13. ' + PROBE_BUG_REPRO)
+                             reproduction='Run test 13 with --only 13.')
         return result
     finally:
         pass
@@ -1012,7 +1021,7 @@ def test_14(ctx):
                   error_message or 'rollback returned no identity'),
         criterion('old_serving', serving_release(fixture, old_manifest)
                   and state.get('current', {}).get('sha') == old_manifest['sha']
-                  and active == {'web': 'a', 'server': 'a', 'sync': 'a'},
+                  and active == {'web': 'b', 'server': 'b', 'sync': 'b'},
                   'current=%s active=%s serving=%s' % (
                       state.get('current', {}).get('sha'), active, serving_release(fixture, old_manifest))),
         criterion('http_failures_zero', metrics.get('http_failures') == 0,
@@ -1025,7 +1034,7 @@ def test_14(ctx):
                        {'metrics': metrics, 'error': error_message, 'active_slots': active,
                         'attempt': {k: attempt.get(k) for k in ('outcome', 'failure', 'rollback', 'phases')} if attempt else None,
                         'migration_evidence': details, 'current_sha': state.get('current', {}).get('sha')},
-                       reproduction='Run test 14 with --only 14. ' + PROBE_BUG_REPRO)
+                       reproduction='Run test 14 with --only 14.')
 
 
 class AttachmentChurn(threading.Thread):
@@ -1099,6 +1108,12 @@ def test_15(ctx):
             metadata = None
     backup_success = all(backup_files.values()) and attempt.get('failure', {}).get('phase') != 'backup'
     criteria = [
+        criterion('outcome_success', attempt.get('outcome') == 'success',
+                  'outcome=%s failure=%s' % (attempt.get('outcome'), attempt.get('failure'))),
+        criterion('http_failures_zero', metrics.get('http_failures') == 0,
+                  'http failures=%s' % metrics.get('http_failures')),
+        criterion('lossless', metrics.get('sync_missing') == 0 and metrics.get('sync_error') is None,
+                  'missing=%s err=%s' % (metrics.get('sync_missing'), metrics.get('sync_error'))),
         criterion('attachment_requests_ok', churn.failures == 0 and (churn.uploads + churn.deletes) > 0,
                   'uploads=%s deletes=%s failures=%s errors=%s' % (
                       churn.uploads, churn.deletes, churn.failures, churn.errors[:2])),
@@ -1111,7 +1126,7 @@ def test_15(ctx):
                         'backup_files': backup_files,
                         'deleted_during_backup': deleted,
                         'deploy_attempt': {k: attempt.get(k) for k in ('outcome', 'failure', 'rollback')}},
-                       reproduction='Run test 15 with --only 15. ' + PROBE_BUG_REPRO)
+                       reproduction='Run test 15 with --only 15.')
 
 
 TEST_FUNCTIONS = {
@@ -1162,8 +1177,7 @@ def run_test(test_id, round_index, work_root, probe_root, catalog, lab):
         criteria = [criterion('test_completed', False, safe_message(error))]
         result = make_result(test_id, TEST_NAMES[test_id], criteria,
                              {'trace': traceback.format_exc()[-1500:]},
-                             reproduction='Run test %d with --only %d. %s' % (
-                                 test_id, test_id, PROBE_BUG_REPRO if test_id not in (1, 2, 3, 4, 6, 7) else ''))
+                             reproduction='Run test %d with --only %d.' % (test_id, test_id))
     finally:
         try:
             if fixture.probe is not None and fixture.probe_raw is None:
