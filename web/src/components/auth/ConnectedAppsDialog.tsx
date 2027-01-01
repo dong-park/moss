@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { useT } from "@/i18n/Provider";
 import { disconnectApp, listConnectedApps, type ConnectedApp } from "@/state/connectedApps";
 
@@ -40,16 +41,17 @@ export function ConnectedAppsDialog({ onClose }: { onClose: () => void }) {
 
   const fmt = (ms: number) => new Date(ms).toLocaleDateString();
 
+  // 여는 곳(상단 막대)에 backdrop-filter가 있어 그 안의 fixed는 막대를 기준으로 잡힌다 — body에 그린다.
   return (
-    <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center">
-      <div aria-hidden className="absolute inset-0 backdrop-blur-md" style={{ background: "rgba(239,240,242,.35)" }} onClick={onClose} />
-      <div
-        role="dialog"
-        aria-label={t("collab.apps.title")}
-        className="relative w-[360px] rounded-[18px] bg-white/90 p-[26px_24px_20px] shadow-[0_12px_40px_rgba(0,0,0,.08),0_0_0_.5px_rgba(0,0,0,.05)]"
-      >
-        <h3 className="mb-1 text-center text-[17px] font-semibold">{t("collab.apps.title")}</h3>
-        <p className="text-center text-[12px] text-[var(--color-text-muted)]">{t("collab.apps.body")}</p>
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay
+          className="fixed inset-0 z-[var(--z-modal)] backdrop-blur-md"
+          style={{ background: "rgba(239,240,242,.35)" }}
+        />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[var(--z-modal)] max-h-[calc(100dvh-32px)] w-[min(360px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[18px] bg-white/90 p-[26px_24px_20px] shadow-[0_12px_40px_rgba(0,0,0,.08),0_0_0_.5px_rgba(0,0,0,.05)] focus:outline-none">
+        <Dialog.Title className="mb-1 text-center text-[17px] font-semibold">{t("collab.apps.title")}</Dialog.Title>
+        <Dialog.Description className="text-center text-[12px] text-[var(--color-text-muted)]">{t("collab.apps.body")}</Dialog.Description>
         {apps && apps.length === 0 ? (
           <p className="mt-4 text-center text-[13px] text-[var(--color-text-muted)]">{t("collab.apps.empty")}</p>
         ) : null}
@@ -68,7 +70,7 @@ export function ConnectedAppsDialog({ onClose }: { onClose: () => void }) {
                 aria-label={t("collab.apps.disconnectNamed", { name: app.clientName })}
                 disabled={busyId === app.id}
                 onClick={() => void disconnect(app.id)}
-                className="cursor-pointer rounded-lg border border-border px-2.5 py-1 text-[12px] disabled:opacity-60"
+                className="cursor-pointer rounded-lg border border-border px-2.5 py-1 text-[12px] disabled:opacity-60 pointer-coarse:min-h-[44px] pointer-coarse:px-4"
               >
                 {t("collab.apps.disconnect")}
               </button>
@@ -83,11 +85,12 @@ export function ConnectedAppsDialog({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           onClick={onClose}
-          className="mt-4 flex w-full cursor-pointer items-center justify-center px-4 py-2 text-[12px] text-[var(--color-text-muted)]"
+          className="mt-4 flex w-full cursor-pointer items-center justify-center px-4 py-2 text-[12px] pointer-coarse:min-h-[44px] text-[var(--color-text-muted)]"
         >
           {t("collab.apps.close")}
         </button>
-      </div>
-    </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
