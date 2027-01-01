@@ -25,6 +25,14 @@ describe("spec 020 · 크기 조절 칸이 떠 있으면 연결점 칸과 겹치
         }
       }
     });
+
+    it(`${w}×${h} 카드 · 밖으로 낸 왼쪽 연결점`, () => {
+      const dot = dotHitBox("left", w, h, true);
+      expect(dot.left + dot.width).toBeLessThanOrEqual(0);
+      for (const dir of DIRS) {
+        expect(boxesOverlap(dot, resolveHitStyle(resizeHitStyle(dir), w, h)), `${dir} 크기 조절`).toBe(false);
+      }
+    });
   }
 
   it("연결점 칸은 변 가운데에서 카드 안쪽에 있다", () => {
