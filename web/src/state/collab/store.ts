@@ -10,6 +10,7 @@
  * 네트워크 없이 상태 전이를 검증하고, 실경로는 기본 deps가 실제 구현을 탄다.
  */
 import { create } from "zustand";
+import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import type * as Y from "yjs";
 import { t } from "@/i18n";
 import { useAuth } from "@/state/auth";
@@ -354,6 +355,8 @@ async function syncOnce(
   boardId: string,
   accessToken: string,
   confirmOn: "synced" | "acknowledged",
+  /** 이 기기 문서 대신 맞출 문서. */
+  copy?: Y.Doc,
 ): Promise<UploadOutcome> {
   const handle = getOrOpenBoardDoc(boardId);
   try {
@@ -392,7 +395,7 @@ async function syncOnce(
         url: deps.syncUrl(),
         // moss/160: 문서 이름은 서버 id 다 — 기본 캔버스는 계정 기본 캔버스로 붙는다.
         name: toServerBoardId(boardId),
-        document: handle.doc,
+        document: copy ?? handle.doc,
         token: async () => cached.value,
         onStatus: (status) => {
           if (confirmed && status === "connected") armIdle();
@@ -433,6 +436,27 @@ async function syncOnce(
 export async function uploadBoardDoc(boardId: string, accessToken: string): Promise<void> {
   if (active?.boardId === boardId || isActiveBoard(boardId)) return;
   await syncOnce(boardId, accessToken, "synced");
+}
+
+/**
+ * 서버의 보드 문서를 한 번 받는다. 받기 전과 받은 뒤의 문서를 read로 읽어 돌려준다.
+ * 받은 내용은 메모리 사본에만 있다. 이 기기 문서에는 부르는 쪽이 쓸 일을 끝낸 뒤 update를 적용한다 —
+ * 먼저 저장하면 도중에 탭이 닫혔을 때 새로 온 메모를 전부터 있던 것과 가를 수 없다.
+ * 받았는지 확인하지 못하면 `UploadNotConfirmedError`를 던진다 — 부르는 쪽은 서버 사본을 지우지 않는다.
+ */
+export async function pullBoardDoc<T>(
+  boardId: string,
+  accessToken: string,
+  read: (doc: Y.Doc) => T,
+): Promise<{ before: T; after: T; update: Uint8Array }> {
+  const handle = getOrOpenBoardDoc(boardId);
+  await handle.whenLoaded;
+  const before = read(handle.doc);
+  const copy = new Doc();
+  applyUpdate(copy, encodeStateAsUpdate(handle.doc));
+  const outcome = await syncOnce(boardId, accessToken, "synced", copy);
+  if (outcome !== "confirmed") throw new UploadNotConfirmedError(outcome);
+  return { before, after: read(copy), update: encodeStateAsUpdate(copy) };
 }
 
 /**

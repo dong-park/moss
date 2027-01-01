@@ -4,6 +4,7 @@ export {
   UPLOAD_SYNC_TIMEOUT_MS,
   UploadNotConfirmedError,
   configureCollab,
+  pullBoardDoc,
   resetCollabStore,
   uploadBoardDoc,
   uploadBoardDocConfirmed,

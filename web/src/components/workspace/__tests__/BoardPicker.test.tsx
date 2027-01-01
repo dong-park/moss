@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
+import { BoardDeleteDialog } from "@/components/workspace/BoardDeleteDialog";
+import { BoardUndoToast } from "@/components/workspace/BoardUndoToast";
 import { BoardPicker } from "@/components/workspace/BoardPicker";
 import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
 import { useStorage } from "@/state/storage";
@@ -51,6 +53,9 @@ function mount() {
   return render(
     <I18nProvider locale="ko">
       <BoardPicker />
+      {/* 앱에서는 WorkspaceShell이 둔다. */}
+      <BoardDeleteDialog />
+      <BoardUndoToast />
     </I18nProvider>,
   );
 }
@@ -270,7 +275,8 @@ describe("FEAT-boards · BoardPicker", () => {
     expect(useWorkspace.getState().pendingBoardUndo?.affectedNoteIds).toContain(
       cardId,
     );
-    // 메모는 boardId=null로 이관됨
+    // 메모는 휴지통으로 간다
+    expect(await getDB().trash.get(cardId)).toBeDefined();
     expect(useWorkspace.getState().currentBoardId).toBe(SYSTEM_BOARD_ID);
 
     // 3) Undo 클릭
@@ -283,5 +289,7 @@ describe("FEAT-boards · BoardPicker", () => {
     const restored = useWorkspace.getState().boards.find((b) => b.id === id);
     expect(restored).toBeDefined();
     expect(restored?.name).toBe("target");
+    expect((await getDB().notes.get(cardId))?.boardId).toBe(id);
+    expect(await getDB().trash.get(cardId)).toBeUndefined();
   });
 });

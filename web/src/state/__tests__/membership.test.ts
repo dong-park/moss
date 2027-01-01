@@ -142,6 +142,8 @@ beforeEach(async () => {
       await deleteBoardDoc(boardId);
     },
     uploadDoc: vi.fn(async () => {}),
+    // 실제 받기는 boardTrash.server.test.ts가 본다.
+    rescueDoc: vi.fn(async () => {}),
     notify: (message) => notified.push(message),
   });
   useAuth.setState({

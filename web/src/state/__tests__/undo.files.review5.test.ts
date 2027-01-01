@@ -130,19 +130,27 @@ describe("W5-1 폴더 삭제 5초 되돌리기 동안 그 안 캔버스의 사�
     expect(await getBlob(R)).not.toBeNull();
   });
 
-  it("4: 토스트를 닫아 삭제가 확정되면 아무도 안 가리키는 파일을 지운다(누수 없음)", async () => {
-    const { folder, R } = await photoInFolder("p4.png");
+  it("4: 삭제가 확정돼도 휴지통 메모의 파일은 남고, 영구 삭제하면 지운다(누수 없음)", async () => {
+    const { folder, R, p } = await photoInFolder("p4.png");
     await deleteFolder(folder);
     await settle();
     expect(await getBlob(R)).not.toBeNull();
     ws().clearFolderUndo();
     await settle();
+    expect(await getBlob(R)).not.toBeNull(); // 지운 보드의 메모는 휴지통에 있다
+    await useStorage.getState().purgeTrash([p]);
     expect(await getBlob(R)).toBeNull();
     expect(removed).toEqual([R]);
   });
 
-  it("5: 둘째 폴더를 지워 첫 스냅샷이 확정되면 첫 폴더 안 파일을 파일 규칙으로 청소한다", async () => {
-    const { folder, R } = await photoInFolder("p5.png");
+  it("5: 둘째 폴더를 지워 첫 스냅샷이 확정돼도 파일 규칙을 따른다 — 휴지통 사진은 남고 판 배경은 지운다", async () => {
+    const { v, s, folder, R, p } = await photoInFolder("p5.png");
+    const BG = await putBlob("bg5.png", new Blob(["bg"]));
+    await ws().setCurrentBoard(s);
+    await idle();
+    const f = frameWith(BG, 2000, 2000);
+    await waitFor(async () => (await mirror(f))?.attachmentRef === BG, "판 배경 mirror");
+    await ws().setCurrentBoard(v);
     const second = await ws().createFolder("F2");
     await deleteFolder(folder);
     await settle();
@@ -151,6 +159,9 @@ describe("W5-1 폴더 삭제 5초 되돌리기 동안 그 안 캔버스의 사�
     await ws().removeFolderWithUndo(second);
     expect(ws().pendingFolderUndo).not.toBe(first);
     await settle();
+    expect(await getBlob(BG)).toBeNull(); // 판은 휴지통에 가지 않는다
+    expect(await getBlob(R)).not.toBeNull();
+    await useStorage.getState().purgeTrash([p]);
     expect(await getBlob(R)).toBeNull();
   });
 });

@@ -14,6 +14,8 @@ import { ViewToggle } from "@/components/workspace/table/ViewToggle";
 import { CanvasTabs } from "@/components/workspace/CanvasTabs";
 import { loadTabs } from "@/state/canvasTabs";
 import { MemoExpandDialog } from "@/components/workspace/cards/MemoExpandDialog";
+import { BoardDeleteDialog } from "@/components/workspace/BoardDeleteDialog";
+import { BoardUndoToast } from "@/components/workspace/BoardUndoToast";
 import { MemberDeleteConfirmDialog } from "@/components/workspace/MemberDeleteConfirmDialog";
 import { Dock } from "@/components/workspace/Dock";
 import { SimpleModeToggle } from "@/components/workspace/SimpleModeToggle";
@@ -352,6 +354,9 @@ export function WorkspaceShell() {
             <SignalsPanel open={signalsOpen} onClose={() => setSignalsOpen(false)} />
             <MemoExpandDialog />
             <MemberDeleteConfirmDialog />
+            {/* 탭 줄은 backdrop-filter 때문에 fixed 기준이 된다 — 확인창과 알림은 그 밖에 둔다. */}
+            <BoardDeleteDialog />
+            <BoardUndoToast />
             <FolderUndoToast />
             <ExportModal />
             <ImportDialog />
