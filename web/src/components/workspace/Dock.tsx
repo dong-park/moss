@@ -42,6 +42,11 @@ import { useStickerPicker } from "./stickerPickerStore";
 
 /** 드래그로 인정하기 위한 최소 이동 거리 — 단순 클릭과 구분. */
 const DRAG_THRESHOLD = 4;
+/** 손가락·펜은 누르는 동안 떨린다 — 마우스보다 멀리 움직여야 끌기다. */
+const TOUCH_DRAG_THRESHOLD = 8;
+
+/** 지금 끄는 포인터. 한 번에 하나만 — 끄는 중 닿은 다른 포인터는 무시한다. */
+let activeDrag: { pointerId: number; pointerType: string; cancel: () => void } | null = null;
 
 /** FEAT-sticky-redesign §4: 캔버스 폭이 이보다 좁으면 독 확대를 끈다. */
 const MIN_MAGNIFY_CANVAS_WIDTH = 360;
@@ -85,7 +90,7 @@ type DockItem = {
   toolId: DockToolId;
   icon: string;
   labelKey: string;
-  /** true면 마우스로 끌어 캔버스에 생성 — 나머지(pen·signals)는 클릭 전용. */
+  /** true면 끌어 캔버스에 생성 — 나머지(pen·signals)는 클릭 전용. */
   draggable: boolean;
 };
 
@@ -136,8 +141,8 @@ type Centers = Partial<Record<MagnifyId, number>>;
  * 왼쪽 사이드바(Sidebar.tsx)를 대체 — tryDrop 좌표 변환·시스템 보드 토스트를
  * 이식했다. 순서: 메모판·메모·폴더(Finder) | 구분선 | 펜·시그널스 (spec §2).
  *
- * 독 드래그는 Sidebar.tsx와 동일하게 raw mouse event(mousedown/mousemove/mouseup)로
- * 구현한다 — HTML5 draggable/dataTransfer API를 쓰지 않으므로 Canvas.tsx의 OS 파일
+ * 독 드래그는 pointer event(pointerdown/move/up/cancel)로 구현해 마우스·손가락·펜이
+ * 같은 길을 탄다 — HTML5 draggable/dataTransfer API를 쓰지 않으므로 Canvas.tsx의 OS 파일
  * 드롭(dataTransfer.types에 "Files") 경로와 이벤트가 전혀 겹치지 않는다.
  */
 export function Dock({
@@ -347,7 +352,7 @@ export function Dock({
   };
 
   /**
-   * mouseup 위치가 캔버스 위면 그 위치에 카드/판/함을 만든다. 캔버스 밖(독 위 포함)이면 no-op.
+   * 놓은 위치가 캔버스 위면 그 위치에 카드/판/함을 만든다. 캔버스 밖(독 위 포함)이면 no-op.
    * Sidebar.tsx의 tryDrop을 그대로 이식 — 좌표 변환·시스템 보드 토스트 동일.
    */
   const tryDrop = useCallback(
@@ -722,17 +727,31 @@ function DockButton({
   const size = useMagnifiedSize(item.toolId, mouseX, centers, registerSize, reducedMotion);
   const iconScale = useIconScale(size);
 
+  /** 마우스로 누를 때 버튼이 포커스를 가져가거나 글자가 선택되지 않게 막는다. */
   const handleMouseDown = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (onDragStart && e.button === 0) e.preventDefault();
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!onDragStart || e.button !== 0) return;
-    e.preventDefault();
+    const { pointerId, pointerType } = e;
+    if (activeDrag) {
+      // 같은 포인터(또는 같은 종류의 새 첫 포인터)가 다시 눌렸으면 앞 끌기는 끝을 놓친 것이다.
+      const stale =
+        activeDrag.pointerId === pointerId || (e.isPrimary && activeDrag.pointerType === pointerType);
+      if (!stale) return;
+      activeDrag.cancel();
+    }
     const startX = e.clientX;
     const startY = e.clientY;
+    const threshold = pointerType === "touch" || pointerType === "pen" ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD;
     let started = false;
     draggedRef.current = false;
 
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       if (!started) {
-        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) <= DRAG_THRESHOLD) return;
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) <= threshold) return;
         started = true;
         draggedRef.current = true;
         onDragStart(ev.clientX, ev.clientY);
@@ -741,39 +760,52 @@ function DockButton({
     };
 
     const cleanup = () => {
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup", onUp);
+      activeDrag = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       document.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("blur", cancel);
     };
 
-    const onUp = (ev: MouseEvent) => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       cleanup();
       if (!started) return; // 단순 클릭 — onClick에 위임
       onDragEnd?.();
       onDrop?.(item.toolId, ev.clientX, ev.clientY);
     };
 
+    // 2단계 리뷰 P2: 창 밖에서 놓거나(blur) 브라우저가 포인터를 거두면(pointercancel)
+    // pointerup이 오지 않아 드래그 상태가 영구히 남는다 — 생성 없이 정리.
+    const cancel = () => {
+      cleanup();
+      if (started) onDragEnd?.();
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) cancel();
+    };
+
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape") return;
       cleanup();
       onDragEnd?.();
-      // Esc로 취소했어도 mouseup이 바로 뒤따르면 click이 발화한다 — 흡수(생성 없음).
+      // Esc로 취소했어도 놓기가 바로 뒤따르면 click이 발화한다 — 흡수(생성 없음).
       draggedRef.current = true;
     };
 
-    // 2단계 리뷰 P2: 창 밖에서 마우스를 놓으면(blur — 다른 창/탭으로 포커스 이동)
-    // mouseup이 이 문서로 오지 않아 드래그 상태가 영구히 남는다 — 생성 없이 정리.
-    const onBlur = () => {
-      cleanup();
-      if (!started) return;
-      onDragEnd?.();
-    };
-
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
+    activeDrag = { pointerId, pointerType, cancel };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
     document.addEventListener("keydown", onKey);
-    window.addEventListener("blur", onBlur);
+    window.addEventListener("blur", cancel);
+  };
+
+  /** 손가락·펜 끌기 뒤에는 click이 오지 않는다 — 남은 흡수 표시가 키보드 실행을 삼키지 않게 지운다. */
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === "Enter" || e.key === " ") draggedRef.current = false;
   };
 
   const handleClick = () => {
@@ -789,6 +821,8 @@ function DockButton({
       type="button"
       data-dock-id={item.toolId}
       onMouseDown={handleMouseDown}
+      onPointerDown={handlePointerDown}
+      onKeyDown={handleKeyDown}
       onClick={handleClick}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
@@ -813,6 +847,8 @@ function DockButton({
         // transform은 레이아웃 폭에 영향이 없어 독 가운데 정렬을 흔들지 않는다.
         transform: dropTarget ? "scale(1.08)" : undefined,
         transition: "transform 120ms ease-out",
+        // 끌 수 있는 버튼은 브라우저가 손가락·펜 끌기를 스크롤로 가져가지 못하게 한다.
+        touchAction: onDragStart ? "none" : undefined,
       }}
     >
       {/* 아이콘은 확대 최대 크기로 한 번만 그리고 transform으로 줄인다. 크기를 매 프레임 바꾸면
