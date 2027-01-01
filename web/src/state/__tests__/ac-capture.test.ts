@@ -68,7 +68,8 @@ describe("AC-1: 단축키 진입 — addCardAtViewportCenter", () => {
     // n10 결함4 수정 이후: 그 자리에 이미 카드가 있으면 비켜 놓는다(아래 별도
     // describe에서 검증) — 이 테스트는 "겹치는 게 없을 때"의 순수 중앙 좌표
     // 계산만 보므로 seed 카드를 지우고 시작한다.
-    useWorkspace.setState({ cards: [] });
+    // 앞 테스트에서 화면이 새 카드를 따라갔을 수 있어 화면 자리도 원점으로 둔다.
+    useWorkspace.setState({ cards: [], viewport: { x: 0, y: 0, scale: 1 } });
     const id = useWorkspace.getState().addCardAtViewportCenter("text", {
       width: 1000,
       height: 600,

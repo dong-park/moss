@@ -61,10 +61,14 @@ export function resolveHitStyle(s: HitStyle, w: number, h: number): Box {
   return { left, top, width, height };
 }
 
-/** 변 가운데에서 카드 안쪽으로 DOT_INSET 들어온 연결점 칸 — 카드 기준 상자. */
-export function dotHitBox(side: ConnectionSide, w: number, h: number): Box {
+/**
+ * 변 가운데에서 카드 안쪽으로 DOT_INSET 들어온 연결점 칸 — 카드 기준 상자.
+ * leftOutside 면 왼쪽 칸만 카드 밖(모서리 크기 조절 칸 바깥)에 둔다 — 할 일의 체크 상자를 덮지 않는다.
+ */
+export function dotHitBox(side: ConnectionSide, w: number, h: number, leftOutside = false): Box {
   const half = DOT_HIT / 2;
-  const cx = side === "left" ? DOT_INSET : side === "right" ? w - DOT_INSET : w / 2;
+  const leftCx = leftOutside ? -(CORNER_OUTSET + half) : DOT_INSET;
+  const cx = side === "left" ? leftCx : side === "right" ? w - DOT_INSET : w / 2;
   const cy = side === "top" ? DOT_INSET : side === "bottom" ? h - DOT_INSET : h / 2;
   return { left: cx - half, top: cy - half, width: DOT_HIT, height: DOT_HIT };
 }
