@@ -39,6 +39,7 @@ import { MarkerTray } from "./MarkerTray";
 import { useFinder } from "@/components/finder/finderStore";
 import { StickerPicker } from "./StickerPicker";
 import { useStickerPicker } from "./stickerPickerStore";
+import { isCommitEnter } from "./ime";
 
 /** 드래그로 인정하기 위한 최소 이동 거리 — 단순 클릭과 구분. */
 const DRAG_THRESHOLD = 4;
@@ -805,7 +806,7 @@ function DockButton({
 
   /** 손가락·펜 끌기 뒤에는 click이 오지 않는다 — 남은 흡수 표시가 키보드 실행을 삼키지 않게 지운다. */
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === "Enter" || e.key === " ") draggedRef.current = false;
+    if (isCommitEnter(e) || e.key === " ") draggedRef.current = false;
   };
 
   const handleClick = () => {
