@@ -1,0 +1,303 @@
+diff --git a/web/src/components/workspace/Canvas.tsx b/web/src/components/workspace/Canvas.tsx
+index 1cb137e..c78383c 100644
+--- a/web/src/components/workspace/Canvas.tsx
++++ b/web/src/components/workspace/Canvas.tsx
+@@ -11,6 +11,7 @@ import {
+   paintOrder,
+ } from "@/state/workspace";
+ import { useToasts } from "@/state/notifications";
++import { perfFlag } from "@/perfFlags";
+ import { useT } from "@/i18n/Provider";
+ import { useTouchCanvas } from "./touchCanvas";
+ import { DraggableCard, frameMarqueeStarts } from "./DraggableCard";
+@@ -162,7 +163,29 @@ export function Canvas() {
+   const boardTransitioning = useWorkspace((s) => s.boardTransitioning);
+   const simpleMode = useWorkspace((s) => s.simpleMode);
+   const desktopMode = useWorkspace((s) => s.desktopMode);
+-  const viewport = useWorkspace((s) => s.viewport);
++  // split-viewport: 판을 밀거나 확대할 때 Canvas 를 다시 그리지 않고 transform 만 직접 쓴다.
++  const split = perfFlag("split-viewport");
++  const viewKey = useWorkspace((s) =>
++    split
++      ? `${Math.round(s.viewport.x / 100)}|${Math.round(s.viewport.y / 100)}|${Math.round(Math.log2(s.viewport.scale) * 4)}`
++      : s.viewport,
++  );
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  const viewport = useMemo(() => useWorkspace.getState().viewport, [viewKey]);
++  useEffect(() => {
++    if (!split) return;
++    return useWorkspace.subscribe((s, prev) => {
++      if (s.viewport === prev.viewport) return;
++      const el = canvasRef.current?.querySelector<HTMLElement>("[data-canvas-world]");
++      if (!el) return;
++      const v = s.viewport;
++      el.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.scale})`;
++      if (v.scale !== prev.viewport.scale && !perfFlag("freeze-zoominv")) {
++        el.style.setProperty("--zoom-inv", String(1 / v.scale));
++        el.dataset.zoomTier = zoomTier(v.scale);
++      }
++    });
++  }, [split]);
+   const selectedIds = useWorkspace((s) => s.selectedIds);
+   const editingId = useWorkspace((s) => s.editingId);
+   const draggingId = useWorkspace((s) => s.draggingId);
+@@ -216,6 +239,7 @@ export function Canvas() {
+   /* ─ FEAT-collab-auth n7: 로컬 선택·드래그를 Awareness로 발행 (D4) ─
+    * 좌표는 문서에 쓰지 않는다 — 원격 화면이 이 값으로 테두리·잔상을 그린다. */
+   useEffect(() => {
++    if (perfFlag("no-publish")) return;
+     const rects = cards
+       .filter((c) => selectedIds.includes(c.id))
+       .map((c) => ({
+@@ -230,6 +254,7 @@ export function Canvas() {
+   }, [cards, selectedIds, publishSelection]);
+ 
+   useEffect(() => {
++    if (perfFlag("no-publish")) return;
+     const dragged = draggingId ? cards.find((c) => c.id === draggingId) : undefined;
+     if (!dragged) {
+       publishDragging(null);
+@@ -575,6 +600,23 @@ export function Canvas() {
+   useEffect(() => {
+     const el = canvasRef.current;
+     if (!el) return;
++    // raf-input: 한 프레임에 여러 번 온 휠을 모아 한 번만 쓴다.
++    let raf = 0;
++    let pdx = 0;
++    let pdy = 0;
++    let zf = 1;
++    let zx = 0;
++    let zy = 0;
++    const later = () => {
++      raf ||= requestAnimationFrame(() => {
++        raf = 0;
++        if (zf !== 1) zoomAt(zf, zx, zy);
++        if (pdx || pdy) panBy(pdx, pdy);
++        zf = 1;
++        pdx = pdy = 0;
++      });
++    };
++    const batch = perfFlag("raf-input");
+     const onWheel = (e: WheelEvent) => {
+       if (desktopMode) {
+         if (e.ctrlKey) {
+@@ -591,6 +633,13 @@ export function Canvas() {
+         const dy = wheelPixels(e.deltaY, e.deltaMode);
+         const step = Math.sign(dy) * Math.min(Math.abs(dy), WHEEL_ZOOM_MAX_STEP);
+         const factor = Math.exp(-step / WHEEL_ZOOM_DIVISOR);
++        if (batch) {
++          zf *= factor;
++          zx = sx;
++          zy = sy;
++          later();
++          return;
++        }
+         zoomAt(factor, sx, sy);
+         return;
+       }
+@@ -599,6 +648,12 @@ export function Canvas() {
+       e.preventDefault();
+       // 두 손가락 쓸기·마우스 휠은 판 이동 — 트랙패드와 마우스를 가르지 않는다(주인 결정).
+       // 쓸어 올리면(deltaY>0) 판 아래쪽이 보이게 판을 위로 옮긴다. 배율은 그대로.
++      if (batch) {
++        pdx -= wheelPixels(e.deltaX, e.deltaMode);
++        pdy -= wheelPixels(e.deltaY, e.deltaMode);
++        later();
++        return;
++      }
+       panBy(-wheelPixels(e.deltaX, e.deltaMode), -wheelPixels(e.deltaY, e.deltaMode));
+     };
+     el.addEventListener("wheel", onWheel, { passive: false });
+@@ -848,6 +903,7 @@ export function Canvas() {
+     trashOpen;
+ 
+   const hitRegionDepsKey = useMemo(() => {
++    if (perfFlag("no-hitkey") && !desktopMode) return "";
+     const cardsSig = cards
+       .map(
+         (c) =>
+@@ -855,7 +911,7 @@ export function Canvas() {
+       )
+       .join("|");
+     return `${viewport.x.toFixed(1)},${viewport.y.toFixed(1)},${viewport.scale.toFixed(3)}|${cardsSig}`;
+-  }, [cards, viewport.x, viewport.y, viewport.scale]);
++  }, [cards, viewport.x, viewport.y, viewport.scale, desktopMode]);
+ 
+   useDesktopHitRegionSync({
+     enabled: desktopMode,
+@@ -1023,13 +1079,13 @@ export function Canvas() {
+       <div
+         data-canvas-world="true"
+         data-board-transitioning={boardTransitioning ? "true" : "false"}
+-        data-zoom-tier={zoomTier(viewport.scale)}
++        data-zoom-tier={perfFlag("freeze-zoominv") ? "near" : zoomTier(viewport.scale)}
+         className="absolute left-0 top-0 origin-top-left transition-opacity duration-200 ease-out"
+         style={{
+           transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
+           transformOrigin: "0 0",
+           // 화면 크기를 고정할 요소(판 선·이름표, 메모 제목)가 곱해 쓰는 줌의 역수.
+-          "--zoom-inv": 1 / viewport.scale,
++          "--zoom-inv": perfFlag("freeze-zoominv") ? 1 : 1 / viewport.scale,
+           willChange: "transform, opacity",
+           opacity: boardTransitioning ? 0 : 1,
+         } as CSSProperties}
+diff --git a/web/src/components/workspace/DraggableCard.tsx b/web/src/components/workspace/DraggableCard.tsx
+index a0d782d..043b40c 100644
+--- a/web/src/components/workspace/DraggableCard.tsx
++++ b/web/src/components/workspace/DraggableCard.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { perfFlag } from "@/perfFlags";
+ import { touchCardDrags, type TouchDrag } from "./touchCanvas";
+ import { useTouchControls } from "./useTouchControls";
+ import { useMobileCanvas } from "./mobileCanvas";
+@@ -8,7 +9,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
+ import { animate } from "motion/react";
+ import * as ContextMenu from "@radix-ui/react-context-menu";
+ import {
+-  useWorkspace,
++  useWorkspace as useWorkspaceStore,
+   cardCenter,
+   findOwningFrame,
+   type Card,
+@@ -104,7 +105,7 @@ const WOBBLE_MAX_MEMBERS = 30;
+  * 판이 겹치면 findOwningFrame의 배열 뒤 우선 규칙이 그대로 적용된다.
+  */
+ function computeDropTargetFrameId(cardId: string): string | null {
+-  const st = useWorkspace.getState();
++  const st = useWorkspaceStore.getState();
+   const dragged = st.cards.find((c) => c.id === cardId);
+   if (!dragged) return null;
+   const frames = st.cards.filter((c) => c.kind === "frame");
+@@ -140,7 +141,14 @@ function playSnap(el: HTMLElement, baseDeg: number) {
+ /** 이 배율보다 줄여 보면 폰에서 펼치기 단추를 숨긴다. */
+ const EXPAND_BUTTON_MIN_SCALE = 0.75;
+ 
++/** no-selectors: 끌지 않는 바깥 카드(측정판 id 가 c 로 시작)는 스토어를 구독하지 않는다. */
++const readOnce = Object.assign(
++  <T,>(selector: (s: ReturnType<typeof useWorkspaceStore.getState>) => T): T => selector(useWorkspaceStore.getState()),
++  { getState: useWorkspaceStore.getState },
++);
++
+ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card }) {
++  const useWorkspace = (perfFlag("no-selectors") && card.id.startsWith("c") ? readOnce : useWorkspaceStore) as typeof useWorkspaceStore;
+   const t = useT();
+   const moveCard = useWorkspace((s) => s.moveCard);
+   const moveSelectedBy = useWorkspace((s) => s.moveSelectedBy);
+@@ -751,13 +759,14 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card
+       const s = getScale();
+       // FEAT-trash-drag: 휴지통 탐지는 세 드래그 모드 공통으로 분기 앞에서 돈다.
+       // 휴지통 위면 판 강조를 끄고 휴지통 강조만 켠다(AC-6).
+-      const trash = findTrashUnder(ev.clientX, ev.clientY);
++      const noHit = perfFlag("no-droptargets");
++      const trash = noHit ? false : findTrashUnder(ev.clientX, ev.clientY);
+       if (trash !== hoveredTrash) {
+         hoveredTrash = trash;
+         setDropTargetTrash(trash);
+       }
+       // finder-folders N8: 탭·Finder 캔버스 탐지도 세 드래그 모드 공통. 휴지통이 먼저다.
+-      const canvasHit = trash ? null : findCanvasUnder(ev.clientX, ev.clientY);
++      const canvasHit = trash || noHit ? null : findCanvasUnder(ev.clientX, ev.clientY);
+       const canvasId = canvasHit?.editable ? canvasHit.id : null;
+       hoveredBlockedCanvas = canvasHit !== null && !canvasHit.editable;
+       if (canvasId !== hoveredCanvasId) {
+@@ -787,7 +796,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card
+         moveCard(card.id, d.originX + dx / s, d.originY + dy / s);
+         // FEAT-frame-feel T2(AC-3·4): 놓으면 속하게 될 판을 매 이동 계산한다(소속 판정과
+         // 같은 함수). 휴지통·탭·Finder 캔버스 위면 강조를 끈다. D2: 메모 한 장만.
+-        const overOther = trash || canvasId !== null;
++        const overOther = trash || canvasId !== null || noHit;
+         const nextFrameId = overOther ? null : computeDropTargetFrameId(card.id);
+         if (nextFrameId !== hoveredFrameId) {
+           hoveredFrameId = nextFrameId;
+diff --git a/web/src/components/workspace/useVirtualizedCards.ts b/web/src/components/workspace/useVirtualizedCards.ts
+index 3b7552e..892fde1 100644
+--- a/web/src/components/workspace/useVirtualizedCards.ts
++++ b/web/src/components/workspace/useVirtualizedCards.ts
+@@ -1,6 +1,7 @@
+ "use client";
+ 
+ import { useMemo } from "react";
++import { perfFlag } from "@/perfFlags";
+ import type { Card, Viewport } from "@/state/workspace";
+ 
+ /**
+@@ -13,7 +14,7 @@ import type { Card, Viewport } from "@/state/workspace";
+ const ESTIMATED_CARD_HEIGHT = 800;
+ 
+ /** screen 단위 over-render padding. world 단위로 환산해 viewport rect 확장. */
+-const OVERSCAN_SCREEN_PX = 200;
++const OVERSCAN_SCREEN_PX = perfFlag("overscan-0") ? 0 : perfFlag("overscan-1000") ? 1000 : perfFlag("no-cull") ? 1e6 : 200;
+ 
+ interface Args {
+   cards: Card[];
+diff --git a/web/src/perfFlags.ts b/web/src/perfFlags.ts
+new file mode 100644
+index 0000000..d0a4a55
+--- /dev/null
++++ b/web/src/perfFlags.ts
+@@ -0,0 +1,5 @@
++/** 측정 전용 스위치(scripts/perf/experiments.patch). 앱 코드에는 들어가지 않는다. */
++const on = new Set(
++  typeof localStorage === "undefined" ? [] : (localStorage.getItem("moss:perfFlags") ?? "").split(","),
++);
++export const perfFlag = (name: string): boolean => on.has(name);
+diff --git a/web/src/state/cardPersist.ts b/web/src/state/cardPersist.ts
+index 98533ab..11f2fec 100644
+--- a/web/src/state/cardPersist.ts
++++ b/web/src/state/cardPersist.ts
+@@ -8,7 +8,12 @@
+  * beforeunload에서 호출해 디바운스 창 안의 마지막 편집 유실을 막는다.
+  * ───────────────────────────────────────────────────────────── */
+ 
+-import { beginSave, forgetSaveResource } from "./saveFeedback";
++import { beginSave as beginSaveReal, forgetSaveResource } from "./saveFeedback";
++import { perfFlag } from "@/perfFlags";
++
++/** no-savefeedback: 끄는 동안 카드마다 "저장 중" 상태를 쓰지 않는다. */
++const beginSave: typeof beginSaveReal = (...a) =>
++  perfFlag("no-savefeedback") ? { success: () => {}, failure: () => {}, cancel: () => {} } : beginSaveReal(...a);
+ 
+ type PersistRun = () => Promise<void>;
+ 
+diff --git a/web/src/state/workspace.ts b/web/src/state/workspace.ts
+index 6a5b836..ff0e0f0 100644
+--- a/web/src/state/workspace.ts
++++ b/web/src/state/workspace.ts
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { perfFlag } from "@/perfFlags";
+ import { canvasControlInsets } from "@/design/canvasControls";
+ import { memoFace } from "./memoFace";
+ import { INDEX_CONTENT, INDEX_HEIGHT, INDEX_WIDTH } from "./indexContent";
+@@ -3959,7 +3960,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
+       }),
+     }));
+     const boardId = get().currentBoardId;
+-    for (const card of moved) persistCardDebounced(card, boardId, { doc: false });
++    if (!perfFlag("no-persist")) for (const card of moved) persistCardDebounced(card, boardId, { doc: false });
+   },
+ 
+   moveSelectedBy: (dx, dy) => {
+@@ -3991,7 +3992,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
+       }),
+     }));
+     const boardId = get().currentBoardId;
+-    for (const card of moved) persistCardDebounced(card, boardId);
++    if (!perfFlag("no-persist")) {
++      for (const card of moved) persistCardDebounced(card, boardId, perfFlag("no-docwrite") ? { doc: false } : undefined);
++    }
+     // 함께 고른 벽 획과 옮긴 판에 속한 획도 같은 만큼 — 화면만, 문서는 놓을 때(commitStrokeMoves).
+     const frameSet = new Set(selectedFrameIds);
+     const strokeIds = new Set(state.selectedWallStrokeIds);
+@@ -4265,7 +4268,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
+         .catch((err) => console.warn("[moss] 메모판 이동 저장 실패", err));
+     };
+     const persistGroup = () => (group ??= writeGroup());
+-    for (const id of groupIds) schedulePersist(id, persistGroup, boardId);
++    if (!perfFlag("no-persist")) for (const id of groupIds) schedulePersist(id, persistGroup, boardId);
+     // n3 D4: 좌표는 드롭 시점(commitMove)에만 문서에 쓴다 — 드래그 중 쓰기 없음.
+   },
+ 
