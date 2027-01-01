@@ -436,6 +436,23 @@ export async function uploadBoardDoc(boardId: string, accessToken: string): Prom
 }
 
 /**
+ * 서버의 보드 문서를 이 기기에 한 번 받는다. 서버 내용을 받기 전과 받은 뒤의 문서를 read로 읽어 돌려준다.
+ * 받았는지 확인하지 못하면 `UploadNotConfirmedError`를 던진다 — 부르는 쪽은 서버 사본을 지우지 않는다.
+ */
+export async function pullBoardDoc<T>(
+  boardId: string,
+  accessToken: string,
+  read: (doc: Y.Doc) => T,
+): Promise<{ before: T; after: T }> {
+  const handle = getOrOpenBoardDoc(boardId);
+  await handle.whenLoaded;
+  const before = read(handle.doc);
+  const outcome = await syncOnce(boardId, accessToken, "synced");
+  if (outcome !== "confirmed") throw new UploadNotConfirmedError(outcome);
+  return { before, after: read(handle.doc) };
+}
+
+/**
  * 벽 공유 시작용 업로드 — 서버가 내용을 받았다고 답해야 끝난다. 아니면
  * `UploadNotConfirmedError`를 던진다(시간 초과·연결 끊김·인증 실패).
  *

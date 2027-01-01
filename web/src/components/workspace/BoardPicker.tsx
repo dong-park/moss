@@ -9,7 +9,6 @@ import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import type { Board } from "@/state/db/schema";
 import { TemplatePicker } from "./TemplatePicker";
 import { BoardDeleteDialog } from "./BoardDeleteDialog";
-import { BoardUndoToast } from "./BoardUndoToast";
 import { useExportStore } from "@/state/exportStore";
 import { DataTransferMenu } from "@/components/export/DataTransferMenu";
 import { isCommitEnter, useImeSafeBlur } from "./ime";
@@ -244,7 +243,6 @@ export function BoardPicker({
         onOpenChange={setTemplatePickerOpen}
       />
       <BoardDeleteDialog />
-      <BoardUndoToast />
     </DropdownMenu.Root>
   );
 }

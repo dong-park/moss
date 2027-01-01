@@ -31,7 +31,7 @@ import { AuthRequestError, useAuth } from "@/state/auth";
 import { getBlob, getBlobUrl, putBlob } from "@/state/db/opfs";
 import { useToasts } from "@/state/notifications";
 import { getActiveBoardDoc, getOrOpenBoardDoc } from "@/state/ydoc/activeDoc";
-import { filesMap, readDocFile, readNotes, setDocFile } from "@/state/ydoc/model";
+import { filesMap, readDocFile, readNotes, setDocFile, type SharedNote } from "@/state/ydoc/model";
 import { transactLocal, UNTRACKED_ORIGIN } from "@/state/ydoc/origin";
 import { writeToBoardDoc } from "@/state/ydoc/writeThrough";
 import { useCollab } from "@/state/collab";
@@ -212,8 +212,13 @@ const ATTACHMENT_MD_RE = /opfs:\/\/([^\s)"']+)/g;
  * 사진이 올라가지 않는다(성공 기준 13).
  */
 export function collectLocalRefs(doc: Y.Doc): string[] {
+  return localRefsOf(readNotes(doc));
+}
+
+/** 메모들이 가리키는 로컬 첨부 참조. */
+export function localRefsOf(notes: readonly SharedNote[]): string[] {
   const refs = new Set<string>();
-  for (const note of readNotes(doc)) {
+  for (const note of notes) {
     if (typeof note.attachmentRef === "string" && note.attachmentRef.startsWith(OPFS_PREFIX)) {
       refs.add(note.attachmentRef);
     }
@@ -238,6 +243,31 @@ export async function backfillBoardAttachments(boardId: string): Promise<void> {
     const blob = await getBlob(ref).catch(() => null);
     if (!blob) continue; // 이 기기에 없는 참조는 올릴 것이 없다.
     await uploadAttachment(boardId, ref, blob, ref.slice(OPFS_PREFIX.length));
+  }
+}
+
+/**
+ * 지울 보드의 첨부를 보드와 상관없는 이 기기 이름으로 남긴다. 받은 사진은 보드별 캐시 이름이라
+ * 메모가 다른 보드로 가면 못 찾고, 아직 안 받은 사진은 서버 사본과 함께 사라진다.
+ * 서버에서 못 받으면 던진다 — 부르는 쪽은 서버 사본을 지우지 않고 다음에 다시 한다.
+ */
+export async function keepBoardAttachments(
+  boardId: string,
+  files: ReadonlyMap<string, string | undefined>,
+  accessToken: string,
+): Promise<void> {
+  for (const [ref, fileId] of files) {
+    if (await getBlob(ref)) continue;
+    let blob = await getBlob(attachmentCacheRef(boardId, ref));
+    if (!blob && fileId) {
+      try {
+        blob = await deps.files.download(boardId, fileId, accessToken);
+      } catch (err) {
+        // 서버에도 없는 파일은 기다려도 오지 않는다.
+        if (!(err instanceof AuthRequestError && err.status === 404)) throw err;
+      }
+    }
+    if (blob) await putBlob(ref.slice(OPFS_PREFIX.length), blob);
   }
 }
 

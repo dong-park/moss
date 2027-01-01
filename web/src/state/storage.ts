@@ -26,6 +26,7 @@ import {
   deleteConnectionRecord,
   writeConnectionRecord,
   writeToBoardDoc,
+  type BoardContents,
 } from "@/state/ydoc/writeThrough";
 import {
   deleteConnection as deleteConnectionDoc,
@@ -141,7 +142,33 @@ interface StorageState {
 
   loadBoards: () => Promise<Board[]>;
   saveBoard: (patch: Partial<Board> & { id: string }) => Promise<void>;
-  removeBoard: (id: string) => Promise<void>;
+  /**
+   * 보드 행을 지우고 안의 메모를 한 트랜잭션에서 휴지통으로 옮긴다. contents는 지우기 직전 보드 문서
+   * 내용이다 — 안 주면 미러에 있는 메모만 옮긴다.
+   * @returns 걷어 낸 행. 되돌리기가 restoreRemovedBoards에 넘긴다.
+   */
+  removeBoard: (id: string, contents?: BoardContents | null) => Promise<RemovedBoardRows | void>;
+  /**
+   * 지운 보드(와 폴더)를 되돌린다. 그사이 휴지통에서 되살렸거나 영구 삭제한 메모는 그대로 두고
+   * id를 돌려준다 — 부르는 쪽이 보드 문서에서도 뺀다.
+   */
+  restoreRemovedBoards: (
+    boards: readonly Board[],
+    rows: RemovedBoardRows,
+    folders?: readonly Folder[],
+  ) => Promise<string[]>;
+  /**
+   * 서버에서 마지막으로 받은 지운 보드 내용을 휴지통에 더한다. knownIds는 지울 때 이미 이 기기에 있던
+   * 메모다 — 그 메모는 아직 휴지통에 있고 서버 글이 더 새로울 때만 고친다.
+   * @returns 지금 휴지통이나 다른 보드에 있는 메모 id.
+   */
+  trashLateNotes: (
+    boardId: string,
+    knownIds: ReadonlySet<string>,
+    contents: BoardContents,
+  ) => Promise<string[]>;
+  /** 지운 보드가 서버에서 다시 들어왔다 — 그 보드 문서에 있는 메모의 휴지통 행을 미러로 돌려놓는다. */
+  reclaimBoardNotes: (boardId: string, docNoteIds: readonly string[]) => Promise<void>;
   /** P1 AC-8: 지운 보드 id를 settings.deletedBoardIds에 남긴다(최근 200개). */
   rememberDeletedBoards: (ids: string[]) => Promise<void>;
   /** P1 AC-8: 휴지통 복원으로 보드가 돌아오면 목록에서 뺀다. */
@@ -157,17 +184,15 @@ interface StorageState {
   liftOrphans: () => Promise<boolean>;
   /**
    * finder-folders N1: 폴더와 그 아래 폴더·캔버스·메모·연결선·임베딩 행을 함께 지운다.
+   * 메모는 removeBoard와 같이 휴지통으로 간다. contents는 캔버스별 문서 내용이다.
    * 기본 캔버스(SYSTEM_BOARD_ID)는 지우지 않고 root로 돌려놓는다. OPFS 첨부는 남긴다 —
    * 되돌리기 기간이 끝날 때 부르는 쪽이 치운다.
    * @returns 지운 행 스냅샷(되돌리기 때 그대로 다시 넣는다).
    */
-  removeFolderCascade: (folderId: string) => Promise<{
-    folders: Folder[];
-    boards: Board[];
-    notes: Note[];
-    connections: Connection[];
-    embeddings: EmbeddingCacheEntry[];
-  }>;
+  removeFolderCascade: (
+    folderId: string,
+    contents?: ReadonlyMap<string, BoardContents>,
+  ) => Promise<RemovedBoardRows & { folders: Folder[]; boards: Board[] }>;
   /** FEAT-subcanvas: undo 만료/확정 시 노트들의 OPFS 첨부 blob을 실제 삭제. */
   purgeAttachments: (notes: Note[]) => Promise<void>;
 
@@ -305,6 +330,123 @@ async function requestPersistIfNeeded(
   } catch {
     return settings;
   }
+}
+
+/** 보드를 지우며 함께 걷어 낸 행. 되돌리기가 그대로 다시 넣는다. */
+export interface RemovedBoardRows {
+  notes: Note[];
+  connections: Connection[];
+  embeddings: EmbeddingCacheEntry[];
+}
+
+const noRows = (): RemovedBoardRows => ({ notes: [], connections: [], embeddings: [] });
+
+/**
+ * 지운 보드에서 휴지통에 남길 메모인가. 메모판은 휴지통 대상이 아니다(FEAT-trash §2).
+ * 옛 파일함 카드와 빈 글상자는 보드를 열어도 보이지 않는 행이라 남기지 않는다.
+ */
+function keepsInTrash(note: Note): boolean {
+  if (note.kind === "frame" || note.kind === "board") return false;
+  return !(note.kind === "textbox" && note.content.trim() === "");
+}
+
+const BOARD_ROW_TABLES = (db: MossDB) => [
+  db.boards,
+  db.notes,
+  db.connections,
+  db.embeddings,
+  db.trash,
+  db.trashConnections,
+];
+
+/**
+ * 보드들을 지우고 안의 메모를 휴지통으로 옮긴다. 부르는 쪽의 트랜잭션 안에서 돈다 — 보드만 사라지고
+ * 메모는 아직 안 옮겨진 순간이 없어서, 도중에 탭을 닫아도 메모는 보드나 휴지통에 있다.
+ *
+ * 메모 내용은 보드 문서 값이다(미러는 0.3초 늦다). 문서에 없는 옛 행은 미러로 채운다.
+ * 다른 보드에 살아 있는 메모는 건드리지 않는다. 이미 휴지통에 있는 메모는 더 새 글만 남긴다.
+ */
+async function moveBoardsToTrash(
+  db: MossDB,
+  boards: readonly Board[],
+  contents: ReadonlyMap<string, BoardContents>,
+): Promise<RemovedBoardRows> {
+  const out = noRows();
+  const deletedAt = Date.now();
+  const lines = new Map<string, Connection>();
+  const trashed = new Set<string>();
+  const stale: string[] = [];
+  for (const board of boards) {
+    const notes = new Map(
+      (await db.notes.where("boardId").equals(board.id).toArray()).map((n) => [n.id, n] as const),
+    );
+    for (const shared of contents.get(board.id)?.notes ?? []) {
+      const local = notes.get(shared.id);
+      if (!local && (await db.notes.get(shared.id))) continue;
+      notes.set(shared.id, {
+        ...local,
+        ...shared,
+        boardId: board.id,
+        lastVisitedAt: local?.lastVisitedAt ?? shared.updatedAt,
+      });
+    }
+    for (const c of contents.get(board.id)?.connections ?? []) lines.set(c.id, c);
+    for (const note of notes.values()) {
+      if (keepsInTrash(note)) {
+        const prev = await db.trash.get(note.id);
+        if (prev && prev.note.updatedAt >= note.updatedAt) {
+          stale.push(note.id);
+          continue;
+        }
+        await db.trash.put({ id: note.id, note, boardName: board.name, deletedAt });
+        trashed.add(note.id);
+      }
+      out.notes.push(note);
+    }
+  }
+  const ids = out.notes.map((n) => n.id);
+  const gone = new Set(ids);
+  for (const c of await db.connections
+    .where("sourceNoteId")
+    .anyOf(ids)
+    .or("targetNoteId")
+    .anyOf(ids)
+    .toArray()) {
+    if (!lines.has(c.id)) lines.set(c.id, c);
+  }
+  out.connections = [...lines.values()].filter(
+    (c) => gone.has(c.sourceNoteId) || gone.has(c.targetNoteId),
+  );
+  out.embeddings = (await db.embeddings.bulkGet(ids)).filter((e): e is EmbeddingCacheEntry => !!e);
+  await db.trashConnections.bulkPut(
+    out.connections.filter((c) => trashed.has(c.sourceNoteId) || trashed.has(c.targetNoteId)),
+  );
+  await db.connections.bulkDelete(out.connections.map((c) => c.id));
+  await db.embeddings.bulkDelete(ids);
+  await db.notes.bulkDelete([...ids, ...stale]);
+  await db.boards.bulkDelete(boards.map((b) => b.id));
+  return out;
+}
+
+/** 지우기 전에 그 보드들의 미러 쓰기를 멈춘다 — 늦은 쓰기가 지운 행을 되살리지 않게. */
+async function settleBoardWrites(
+  db: MossDB,
+  boardIds: readonly string[],
+  contents: ReadonlyMap<string, BoardContents>,
+): Promise<void> {
+  const ids = new Set(
+    (await db.notes.where("boardId").anyOf([...boardIds]).primaryKeys()) as string[],
+  );
+  for (const id of boardIds) for (const n of contents.get(id)?.notes ?? []) ids.add(n.id);
+  await persistSettled(ids);
+  for (const id of ids) {
+    // 다른 보드로 옮겨 간 메모의 예약 쓰기는 버리지 않는다.
+    const row = await db.notes.get(id);
+    if (row && !boardIds.includes(row.boardId ?? "")) continue;
+    failedMirrorPatch.delete(id);
+    cancelPersist(id);
+  }
+  await connectionMirrorSettled();
 }
 
 /** 모든 벽 검색이 읽는 노트 종류. `kind` 인덱스를 종류별 한 범위씩 읽는다. */
@@ -687,18 +829,110 @@ export const useStorage = create<StorageState>((set, get) => ({
     await db.boards.put(next);
   },
 
-  removeBoard: async (id) => {
+  removeBoard: async (id, contents) => {
     const db = getDB();
-    await db.transaction("rw", db.boards, db.notes, async () => {
-      // n1: 보드 삭제 후 메모는 시스템 보드로 옮긴다. 이제 그 id는 UUID다.
-      await db.notes
-        .where("boardId")
-        .equals(id)
-        .modify({ boardId: SYSTEM_BOARD_ID });
-      await db.boards.delete(id);
+    const docs = new Map(contents ? [[id, contents] as const] : []);
+    await settleBoardWrites(db, [id], docs);
+    const rows = await db.transaction("rw", BOARD_ROW_TABLES(db), async () => {
+      const board = await db.boards.get(id);
+      return board ? moveBoardsToTrash(db, [board], docs) : noRows();
     });
     // P1 AC-8: 지운 사실을 남겨 `/b/<id>` 재진입이 "찾을 수 없는 보드예요"가 되게 한다.
     await get().rememberDeletedBoards([id]);
+    return rows;
+  },
+
+  restoreRemovedBoards: async (boards, rows, folders = []) => {
+    const db = getDB();
+    const missing: string[] = [];
+    await db.transaction("rw", [...BOARD_ROW_TABLES(db), db.folders], async () => {
+      if (folders.length > 0) await db.folders.bulkPut([...folders]);
+      await db.boards.bulkPut([...boards]);
+      for (const note of rows.notes) {
+        if (keepsInTrash(note)) {
+          const entry = await db.trash.get(note.id);
+          if (!entry || entry.note.boardId !== note.boardId) {
+            missing.push(note.id);
+            continue;
+          }
+          // W4-7: 휴지통 행을 먼저 지우고 미러를 쓴다.
+          await db.trash.delete(note.id);
+        }
+        await db.notes.put(note);
+      }
+      const gone = new Set(missing);
+      await db.trashConnections.bulkDelete(rows.connections.map((c) => c.id));
+      await db.connections.bulkPut(
+        rows.connections.filter((c) => !gone.has(c.sourceNoteId) && !gone.has(c.targetNoteId)),
+      );
+      await db.embeddings.bulkPut(rows.embeddings.filter((e) => !gone.has(e.noteId)));
+    });
+    await get().forgetDeletedBoards(boards.map((b) => b.id));
+    return missing;
+  },
+
+  trashLateNotes: async (boardId, knownIds, contents) => {
+    const db = getDB();
+    const held: string[] = [];
+    await db.transaction("rw", BOARD_ROW_TABLES(db), async () => {
+      // 그사이 보드가 되살아났으면 할 일이 없다.
+      if (await db.boards.get(boardId)) return;
+      const siblings = await db.trash.filter((e) => e.note.boardId === boardId).first();
+      const deletedAt = Date.now();
+      for (const shared of contents.notes) {
+        const note: Note = { ...shared, boardId, lastVisitedAt: shared.updatedAt };
+        if (!keepsInTrash(note)) continue;
+        const row = await db.notes.get(note.id);
+        if (row && row.boardId !== boardId) {
+          held.push(note.id);
+          continue;
+        }
+        const entry = await db.trash.get(note.id);
+        if (!entry && !row && knownIds.has(note.id)) continue; // 사용자가 영구 삭제했다.
+        held.push(note.id);
+        if (entry && (entry.note.boardId !== boardId || entry.note.updatedAt >= note.updatedAt)) continue;
+        await db.trash.put({
+          id: note.id,
+          note,
+          boardName: entry?.boardName ?? siblings?.boardName ?? null,
+          deletedAt: entry?.deletedAt ?? deletedAt,
+        });
+        await db.notes.delete(note.id);
+      }
+      for (const c of contents.connections) {
+        if (await db.connections.get(c.id)) continue;
+        const ends = await db.trash.bulkGet([c.sourceNoteId, c.targetNoteId]);
+        if (ends.some((e) => e?.note.boardId === boardId)) await db.trashConnections.put(c);
+      }
+    });
+    return held;
+  },
+
+  reclaimBoardNotes: async (boardId, docNoteIds) => {
+    const db = getDB();
+    await db.transaction("rw", BOARD_ROW_TABLES(db), async () => {
+      const back = (await db.trash.bulkGet([...docNoteIds])).filter(
+        (e): e is TrashEntry => e?.note.boardId === boardId,
+      );
+      if (back.length === 0) return;
+      const ids = back.map((e) => e.id);
+      await db.trash.bulkDelete(ids);
+      await db.notes.bulkPut(back.map((e) => e.note));
+      const parked = await db.trashConnections
+        .where("sourceNoteId")
+        .anyOf(ids)
+        .or("targetNoteId")
+        .anyOf(ids)
+        .toArray();
+      const live = new Set(
+        (
+          await db.notes.bulkGet(parked.flatMap((c) => [c.sourceNoteId, c.targetNoteId]))
+        ).flatMap((n) => (n ? [n.id] : [])),
+      );
+      const whole = parked.filter((c) => live.has(c.sourceNoteId) && live.has(c.targetNoteId));
+      await db.connections.bulkPut(whole);
+      await db.trashConnections.bulkDelete(whole.map((c) => c.id));
+    });
   },
 
   rememberDeletedBoards: async (ids) => {
@@ -756,20 +990,19 @@ export const useStorage = create<StorageState>((set, get) => ({
     });
   },
 
-  removeFolderCascade: async (folderId) => {
+  removeFolderCascade: async (folderId, contents = new Map()) => {
     const db = getDB();
+    await settleBoardWrites(db, [...contents.keys()], contents);
     const snapshot = {
       folders: [] as Folder[],
       boards: [] as Board[],
-      notes: [] as Note[],
-      connections: [] as Connection[],
-      embeddings: [] as EmbeddingCacheEntry[],
+      ...noRows(),
     };
     // 한 트랜잭션에서 읽고 지운다 — 도중에 실패하면 아무것도 지우지 않는다(되돌리기 스냅샷 없이
     // 일부 캔버스만 사라지지 않게).
     await db.transaction(
       "rw",
-      [db.folders, db.boards, db.notes, db.connections, db.embeddings],
+      [db.folders, ...BOARD_ROW_TABLES(db)],
       async () => {
         const allFolders = await db.folders.toArray();
         const folderIds = folderSubtreeIds(allFolders, [folderId]);
@@ -789,27 +1022,7 @@ export const useStorage = create<StorageState>((set, get) => ({
           }
           snapshot.boards.push(b);
         }
-        const boardIds = snapshot.boards.map((b) => b.id);
-        const notes = await db.notes.where("boardId").anyOf(boardIds).toArray();
-        const noteIds = notes.map((n) => n.id);
-        const incident = noteIds.length
-          ? await db.connections
-              .where("sourceNoteId")
-              .anyOf(noteIds)
-              .or("targetNoteId")
-              .anyOf(noteIds)
-              .toArray()
-          : [];
-        const embs = (await db.embeddings.bulkGet(noteIds)).filter(
-          (e): e is EmbeddingCacheEntry => !!e,
-        );
-        snapshot.notes = notes;
-        snapshot.connections = incident;
-        snapshot.embeddings = embs;
-        await db.connections.bulkDelete(incident.map((c) => c.id));
-        await db.embeddings.bulkDelete(noteIds);
-        await db.notes.bulkDelete(noteIds);
-        await db.boards.bulkDelete(boardIds);
+        Object.assign(snapshot, await moveBoardsToTrash(db, snapshot.boards, contents));
         await db.folders.bulkDelete(folderIds);
       },
     );

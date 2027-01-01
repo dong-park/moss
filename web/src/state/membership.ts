@@ -13,7 +13,7 @@
  */
 import { t } from "@/i18n";
 import { AuthRequestError, useAuth } from "./auth";
-import { uploadBoardDoc } from "./collab";
+import { pullBoardDoc, uploadBoardDoc } from "./collab";
 import type { AuthSession, BoardSummary, FolderSummary } from "./auth/types";
 import { getDB, type Board, type Folder, type FolderShare, type ServerDeleteMark } from "./db/schema";
 import {
@@ -33,6 +33,8 @@ import { useStorage } from "./storage";
 import { systemBoardName } from "./systemBoardName";
 import { SYSTEM_BOARD_ID, useWorkspace } from "./workspace";
 import { deleteBoardDoc } from "./ydoc/activeDoc";
+import { readConnections, readDocFile, readNotes } from "./ydoc/model";
+import { readBoardContents } from "./ydoc/writeThrough";
 import { trackUsage } from "@/state/usage";
 
 export interface MembershipDeps {
@@ -46,6 +48,11 @@ export interface MembershipDeps {
    * 다른 멤버가 내용을 본다 (spec/share-subboards.md).
    */
   uploadDoc: (boardId: string, accessToken: string) => Promise<void>;
+  /**
+   * 지운 보드의 서버 사본을 지우기 직전에 부른다. 이 기기에 없던 메모(다른 멤버가 썼거나 열어 본 적
+   * 없는 보드)와 첨부를 받아 휴지통에 남긴다. 던지면 서버 사본을 지우지 않는다.
+   */
+  rescueDoc: (boardId: string, accessToken: string) => Promise<void>;
   notify: (message: string) => void;
   /**
    * D9: 다른 멤버가 있는 보드를 지우기 전에 묻는다. `others`는 소유자 말고 멤버 수,
@@ -59,6 +66,7 @@ const defaultDeps: MembershipDeps = {
   folderApi: realFolderApi,
   deleteDoc: (boardId) => deleteBoardDoc(boardId),
   uploadDoc: (boardId, accessToken) => uploadBoardDoc(boardId, accessToken),
+  rescueDoc: (boardId, accessToken) => rescueBoardToTrash(boardId, accessToken),
   notify: (message) => {
     useToasts.getState().push({ tone: "calm", title: message });
   },
@@ -710,6 +718,31 @@ async function saveRemoteBoard(summary: BoardSummary): Promise<void> {
     remote: true,
     folderId: summary.folderId ?? null,
   });
+  // 지웠던 보드가 서버에서 다시 들어왔으면 그 메모는 보드에 있다 — 휴지통에도 남겨 두지 않는다.
+  if (await getDB().trash.filter((e) => e.note.boardId === summary.id).first()) {
+    const contents = await readBoardContents(summary.id);
+    if (contents) {
+      await useStorage.getState().reclaimBoardNotes(summary.id, contents.notes.map((n) => n.id));
+      await useWorkspace.getState().refreshTrashCount();
+    }
+  }
+}
+
+/** 지운 보드의 마지막 서버 내용을 휴지통에, 첨부를 이 기기에 남긴다. */
+async function rescueBoardToTrash(boardId: string, accessToken: string): Promise<void> {
+  const { before, after } = await pullBoardDoc(boardId, accessToken, (doc) => {
+    const notes = readNotes(doc);
+    return { notes, connections: readConnections(doc), fileOf: (ref: string) => readDocFile(doc, ref) };
+  });
+  const held = new Set(
+    await useStorage
+      .getState()
+      .trashLateNotes(boardId, new Set(before.notes.map((n) => n.id)), after),
+  );
+  await useWorkspace.getState().refreshTrashCount();
+  const { keepBoardAttachments, localRefsOf } = await import("./share/attachments");
+  const refs = localRefsOf(after.notes.filter((n) => held.has(n.id)));
+  await keepBoardAttachments(boardId, new Map(refs.map((r) => [r, after.fileOf(r)])), accessToken);
 }
 
 /**
@@ -821,6 +854,12 @@ async function deleteServerCopy(
   boardId: string,
   session: { accessToken: string; user: { id: string } },
 ): Promise<"deleted" | "normal" | "retry"> {
+  try {
+    await deps.rescueDoc(boardId, session.accessToken);
+  } catch (err) {
+    console.warn("[moss] 지운 보드의 서버 내용을 받지 못해 서버 지우기를 미룬다", boardId, statusOf(err));
+    return "retry";
+  }
   try {
     await deps.api.unshare(boardId, session.accessToken);
   } catch (err) {
