@@ -3,7 +3,7 @@ import type { Hocuspocus } from "@hocuspocus/server";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import * as Y from "yjs";
-import { z, type ZodRawShape, type ZodTypeAny } from "zod";
+import { z, type ZodRawShape } from "zod";
 import { isBoardId, isUuid } from "./auth.ts";
 import { McpLimiter, McpRateLimitError, Semaphore, SnapshotBudget, type McpLimits } from "./mcpLimits.ts";
 import type { MembershipChecker } from "./membership.ts";
@@ -161,7 +161,7 @@ export function defineTool<Shape extends ZodRawShape>(tool: {
   name: string;
   description: string;
   inputSchema: Shape;
-  call(args: z.objectOutputType<Shape, ZodTypeAny>, context: McpWriteContext): Promise<string>;
+  call(args: z.output<z.ZodObject<Shape>>, context: McpWriteContext): Promise<string>;
 }): McpTool {
   return tool as unknown as McpTool;
 }
@@ -171,7 +171,7 @@ export function defineReadTool<Shape extends ZodRawShape>(tool: {
   name: string;
   description: string;
   inputSchema: Shape;
-  call(args: z.objectOutputType<Shape, ZodTypeAny>, context: McpReadContext): Promise<string>;
+  call(args: z.output<z.ZodObject<Shape>>, context: McpReadContext): Promise<string>;
 }): McpTool {
   return { ...tool, readOnly: true } as unknown as McpTool;
 }

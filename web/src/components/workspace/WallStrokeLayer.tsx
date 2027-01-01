@@ -276,6 +276,24 @@ function rectsOverlap(a: BoardRect, b: BoardRect): boolean {
 }
 
 /**
+ * 화면에 걸친 획만 남긴다. 판정 구역이 바뀔 때만 다시 거른다. 고른 획은 화면 밖이어도 남긴다.
+ */
+function useVisibleStrokes(
+  strokes: readonly WallStroke[],
+  selectedSet: ReadonlySet<string>,
+): readonly WallStroke[] {
+  const cullKey = useWorkspace((s) => cullKeySelector(s));
+  return useMemo(() => {
+    const region = cullRegion(cullKey);
+    return strokes.filter((s) => {
+      if (selectedSet.has(s.id)) return true;
+      const b = cachedBounds(s);
+      return b !== null && rectsOverlap(b, region);
+    });
+  }, [strokes, selectedSet, cullKey]);
+}
+
+/**
  * 정적 획 목록. 그리는 중 미리보기·묶음 테두리는 이 컴포넌트 밖이라 그 갱신이 여기로 오지 않는다.
  * 팬·줌은 화면 밖 판정 구역이 바뀔 때만 이 목록을 다시 만든다. 고른 획은 화면 밖이어도 남긴다.
  */
@@ -293,15 +311,7 @@ const WallStrokeList = memo(function WallStrokeList({
   /** 늘이는 중 미리보기 배율. */
   scale: StrokeScale | null;
 }) {
-  const cullKey = useWorkspace((s) => cullKeySelector(s));
-  const visible = useMemo(() => {
-    const region = cullRegion(cullKey);
-    return strokes.filter((s) => {
-      if (selectedSet.has(s.id)) return true;
-      const b = cachedBounds(s);
-      return b !== null && rectsOverlap(b, region);
-    });
-  }, [strokes, selectedSet, cullKey]);
+  const visible = useVisibleStrokes(strokes, selectedSet);
   const runs = useMemo(() => buildRuns(visible, selectedSet), [visible, selectedSet]);
   return (
     <>
@@ -321,6 +331,51 @@ const WallStrokeList = memo(function WallStrokeList({
     </>
   );
 });
+
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * 벽 획을 그리는 svg 한 겹. 모든 겹이 같은 zIndex라 DOM 순서가 곧 쌓임 순서다.
+ * 메모판(z auto)보다 위, 연결선(z 5)·카드(z 10)보다 아래.
+ */
+function WallSvg({ children, ...rest }: React.ComponentProps<"svg">) {
+  return (
+    <svg
+      {...rest}
+      aria-hidden
+      width={1}
+      height={1}
+      className="absolute left-0 top-0"
+      style={{ overflow: "visible", zIndex: 1, pointerEvents: "none" }}
+    >
+      {children}
+    </svg>
+  );
+}
+
+/**
+ * 방금 그은 획 — 획마다 svg를 따로 둔다. 확정 획의 svg에 넣으면 WebKit이 획을 끝내는 순간
+ * 획 전체를 둘러싼 범위와 그 안의 메모까지 다시 칠해 화면이 멈칫한다.
+ */
+const RecentStrokes = memo(function RecentStrokes({ strokes }: { strokes: readonly WallStroke[] }) {
+  const visible = useVisibleStrokes(strokes, NO_IDS);
+  return (
+    <>
+      {visible.map((s) => (
+        <WallSvg key={s.id} data-wall-recent="true">
+          <WallStrokePath stroke={s} selected={false} />
+        </WallSvg>
+      ))}
+    </>
+  );
+});
+
+/** 방금 그은 획이 맨 위에 이어진 구간의 시작 자리. 그 아래에 낀 획은 쌓임을 지키려고 나누지 않는다. */
+function recentStart(strokes: readonly WallStroke[], recentIds: ReadonlySet<string>): number {
+  let i = strokes.length;
+  while (i > 0 && recentIds.has(strokes[i - 1].id)) i--;
+  return i;
+}
 
 export const WallStrokeLayer = memo(function WallStrokeLayer({
   ref,
@@ -346,6 +401,8 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
   /** 방금 천으로 지운 획 — 흐려지는 효과가 끝날 때까지만 겹쳐 그린다. */
   const [erasedGhosts, setErasedGhosts] = useState<{ key: number; strokes: WallStroke[] }[]>([]);
   const ghostKeyRef = useRef(0);
+  /** 이 화면에서 그은 획의 id. */
+  const [recentIds, setRecentIds] = useState<ReadonlySet<string>>(NO_IDS);
   const moveRef = useRef<MoveSession | null>(null);
   /** 늘이는 중의 미리보기 배율. null이면 늘이는 중이 아니다. */
   const [resizePreview, setResizePreview] = useState<StrokeScale | null>(null);
@@ -383,7 +440,9 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
       color: stroke.color,
       width: stroke.width,
     });
-    if (added) ws.recordMarkerEdit({ kind: "wall", before: [], after: [added] });
+    if (!added) return;
+    ws.recordMarkerEdit({ kind: "wall", before: [], after: [added] });
+    setRecentIds((ids) => new Set(ids).add(added.id));
   };
 
   const onErase = (result: EraseResult) => {
@@ -693,7 +752,11 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
 
   // 쌓임 순서(createdAt, id)는 스토어의 wallStrokes가 이미 지킨다 — 문서 읽기·원격 반영·쓰기가
   // 모두 같은 비교자(compareStrokeOrder)로 정렬해 둔다. 여기서 다시 정렬하지 않는다.
-  const ordered = wallStrokes;
+  // 고른 묶음이 있으면 나누지 않는다 — 묶음 상자가 모든 획 위에 보여야 한다.
+  const [settled, recent] = useMemo(() => {
+    const at = selectedSet.size > 0 ? wallStrokes.length : recentStart(wallStrokes, recentIds);
+    return [wallStrokes.slice(0, at), wallStrokes.slice(at)];
+  }, [wallStrokes, recentIds, selectedSet]);
 
   // 그리는 중 획만 미리 보인다 — 천의 draft는 문지른 경로일 뿐 획이 아니다.
   const draftPoints = !cloth && drawing.draft.length >= 1 ? drawing.draft : null;
@@ -701,108 +764,108 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
   const wipePoints = cloth && drawing.draft.length >= 1 ? drawing.draft : null;
 
   return (
-    <svg
-      ref={svgRef}
-      data-wall-stroke-layer="true"
-      aria-hidden
-      width={1}
-      height={1}
-      className="absolute left-0 top-0"
-      // 메모판(z auto)보다 위, 연결선(z 5)·카드(z 10)보다 아래.
-      style={{ overflow: "visible", zIndex: 1, pointerEvents: "none" }}
-    >
-      {erasedGhosts.map((ghost) => (
-        <g
-          key={ghost.key}
-          data-wall-erase-ghost="true"
-          className="moss-erase-ghost"
-          onAnimationEnd={() => setErasedGhosts((g) => g.filter((x) => x.key !== ghost.key))}
-        >
-          {ghost.strokes.map((s) => (
-            <polyline
-              key={s.id}
-              points={pointsAttr(s)}
-              fill="none"
-              stroke={markerColorValue(s.color)}
-              strokeWidth={markerWidthUnits(s.width)}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ))}
-        </g>
-      ))}
-      <WallStrokeList strokes={ordered} selectedSet={selectedSet} delta={moveDelta} scale={resizePreview} />
-      {wipePoints && (
-        <polyline
-          data-wall-wipe="true"
-          points={wipePoints.map((p) => `${p.x},${p.y}`).join(" ")}
-          fill="none"
-          stroke="rgba(120, 120, 120, 0.16)"
-          strokeWidth={(WALL_CLOTH_RADIUS_PX * 2) / scale}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )}
-      {selectionBox && (
-        <rect
-          data-wall-selection="true"
-          data-count={selectedStrokes.length}
-          data-moving={moveDelta ? "true" : undefined}
-          data-resizing={resizePreview ? "true" : undefined}
-          x={selectionBox.x}
-          y={selectionBox.y}
-          width={selectionBox.w}
-          height={selectionBox.h}
-          rx={3}
-          fill="rgba(47, 107, 224, 0.05)"
-          stroke="rgba(47, 107, 224, 0.8)"
-          strokeWidth={1}
-          strokeDasharray="5 3"
-          vectorEffect="non-scaling-stroke"
-          // 레이어는 포인터를 안 받지만 묶음 상자만은 받는다 — 상자 안을 잡고 끌어 옮긴다.
-          style={{ pointerEvents: "all", cursor: "move", touchAction: "none" }}
-          onPointerDown={onSelectionPointerDown}
-          onPointerMove={onSelectionPointerMove}
-          onPointerUp={onSelectionPointerUp}
-          onPointerCancel={onSelectionPointerCancel}
-        />
-      )}
-      {showHandles &&
-        RESIZE_HANDLES.map((h) => {
-          const cx = selectionBox.x + (h.includes("w") ? 0 : h.includes("e") ? selectionBox.w : selectionBox.w / 2);
-          const cy = selectionBox.y + (h.includes("n") ? 0 : h.includes("s") ? selectionBox.h : selectionBox.h / 2);
-          return (
-            <rect
-              key={h}
-              data-wall-resize-handle={h}
-              x={cx - handleSize / 2}
-              y={cy - handleSize / 2}
-              width={handleSize}
-              height={handleSize}
-              rx={handleSize / 4}
-              fill="white"
-              stroke="rgba(47, 107, 224, 0.9)"
-              strokeWidth={1}
-              vectorEffect="non-scaling-stroke"
-              style={{ pointerEvents: "all", cursor: HANDLE_CURSOR[h], touchAction: "none" }}
-              onPointerDown={onHandlePointerDown(h)}
-              onPointerMove={onHandlePointerMove}
-              onPointerUp={onHandlePointerUp}
-              onPointerCancel={onHandlePointerCancel}
-            />
-          );
-        })}
-      {draftPoints && (
-        <polyline
-          data-wall-draft="true"
-          points={draftPoints.map((p) => `${p.x},${p.y}`).join(" ")}
-          fill="none"
-          stroke={markerColorValue(color)}
-          strokeWidth={markerWidthUnits(markerWidth)}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )}
-    </svg>
+    <>
+      <WallSvg ref={svgRef} data-wall-stroke-layer="true">
+        {erasedGhosts.map((ghost) => (
+          <g
+            key={ghost.key}
+            data-wall-erase-ghost="true"
+            className="moss-erase-ghost"
+            onAnimationEnd={() => setErasedGhosts((g) => g.filter((x) => x.key !== ghost.key))}
+          >
+            {ghost.strokes.map((s) => (
+              <polyline
+                key={s.id}
+                points={pointsAttr(s)}
+                fill="none"
+                stroke={markerColorValue(s.color)}
+                strokeWidth={markerWidthUnits(s.width)}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
+          </g>
+        ))}
+        <WallStrokeList strokes={settled} selectedSet={selectedSet} delta={moveDelta} scale={resizePreview} />
+        {selectionBox && (
+          <rect
+            data-wall-selection="true"
+            data-count={selectedStrokes.length}
+            data-moving={moveDelta ? "true" : undefined}
+            data-resizing={resizePreview ? "true" : undefined}
+            x={selectionBox.x}
+            y={selectionBox.y}
+            width={selectionBox.w}
+            height={selectionBox.h}
+            rx={3}
+            fill="rgba(47, 107, 224, 0.05)"
+            stroke="rgba(47, 107, 224, 0.8)"
+            strokeWidth={1}
+            strokeDasharray="5 3"
+            vectorEffect="non-scaling-stroke"
+            // 레이어는 포인터를 안 받지만 묶음 상자만은 받는다 — 상자 안을 잡고 끌어 옮긴다.
+            style={{ pointerEvents: "all", cursor: "move", touchAction: "none" }}
+            onPointerDown={onSelectionPointerDown}
+            onPointerMove={onSelectionPointerMove}
+            onPointerUp={onSelectionPointerUp}
+            onPointerCancel={onSelectionPointerCancel}
+          />
+        )}
+        {showHandles &&
+          RESIZE_HANDLES.map((h) => {
+            const cx = selectionBox.x + (h.includes("w") ? 0 : h.includes("e") ? selectionBox.w : selectionBox.w / 2);
+            const cy = selectionBox.y + (h.includes("n") ? 0 : h.includes("s") ? selectionBox.h : selectionBox.h / 2);
+            return (
+              <rect
+                key={h}
+                data-wall-resize-handle={h}
+                x={cx - handleSize / 2}
+                y={cy - handleSize / 2}
+                width={handleSize}
+                height={handleSize}
+                rx={handleSize / 4}
+                fill="white"
+                stroke="rgba(47, 107, 224, 0.9)"
+                strokeWidth={1}
+                vectorEffect="non-scaling-stroke"
+                style={{ pointerEvents: "all", cursor: HANDLE_CURSOR[h], touchAction: "none" }}
+                onPointerDown={onHandlePointerDown(h)}
+                onPointerMove={onHandlePointerMove}
+                onPointerUp={onHandlePointerUp}
+                onPointerCancel={onHandlePointerCancel}
+              />
+            );
+          })}
+      </WallSvg>
+      <RecentStrokes strokes={recent} />
+      {/*
+        포인터 이동마다 바뀌는 것(쓰는 중인 선·천 자국)은 확정 획과 다른 svg에 그린다. 같은 svg에 두면
+        WebKit이 선이 늘 때마다 획 전체를 둘러싼 범위와 그 안의 메모까지 다시 칠한다.
+      */}
+      <WallSvg data-wall-draft-layer="true">
+        {wipePoints && (
+          <polyline
+            data-wall-wipe="true"
+            points={wipePoints.map((p) => `${p.x},${p.y}`).join(" ")}
+            fill="none"
+            stroke="rgba(120, 120, 120, 0.16)"
+            strokeWidth={(WALL_CLOTH_RADIUS_PX * 2) / scale}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+        {draftPoints && (
+          <polyline
+            data-wall-draft="true"
+            points={draftPoints.map((p) => `${p.x},${p.y}`).join(" ")}
+            fill="none"
+            stroke={markerColorValue(color)}
+            strokeWidth={markerWidthUnits(markerWidth)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+      </WallSvg>
+    </>
   );
 });
