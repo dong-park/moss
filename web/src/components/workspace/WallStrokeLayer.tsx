@@ -709,7 +709,8 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
       height={1}
       className="absolute left-0 top-0"
       // 메모판(z auto)보다 위, 연결선(z 5)·카드(z 10)보다 아래.
-      style={{ overflow: "visible", zIndex: 1, pointerEvents: "none" }}
+      // willChange: 연결선 층과 같이 따로 합성한다.
+      style={{ overflow: "visible", zIndex: 1, pointerEvents: "none", willChange: "transform" }}
     >
       {erasedGhosts.map((ghost) => (
         <g
