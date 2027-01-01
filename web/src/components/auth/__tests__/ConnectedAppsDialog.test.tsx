@@ -26,6 +26,22 @@ afterEach(() => {
 });
 
 describe("ConnectedAppsDialog", () => {
+  it("fixed 기준을 바꾸는 상단 막대 밖(body)에 그리고 Esc로 닫는다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json([app])));
+    const onClose = vi.fn();
+    render(
+      <I18nProvider locale="ko">
+        <div data-testid="bar" style={{ backdropFilter: "blur(12px)" }}>
+          <ConnectedAppsDialog onClose={onClose} />
+        </div>
+      </I18nProvider>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "연결된 앱" });
+    expect(screen.getByTestId("bar").contains(dialog)).toBe(false);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("목록을 보이고 해제하면 DELETE를 보낸 뒤 줄이 사라진다", async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
       init?.method === "DELETE" ? new Response(null, { status: 204 }) : json([app]),

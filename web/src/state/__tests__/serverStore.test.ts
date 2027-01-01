@@ -104,7 +104,14 @@ async function seedSharedFolder(): Promise<void> {
 
 function install(api: ShareApi) {
   configureShare({ api, onBoardShared: vi.fn() });
-  configureMembership({ api, folderApi, uploadDoc, notify: (m) => notified.push(m) });
+  configureMembership({
+    api,
+    folderApi,
+    uploadDoc,
+    // 실제 받기는 boardTrash.server.test.ts가 본다.
+    rescueDoc: async () => undefined,
+    notify: (m) => notified.push(m),
+  });
 }
 
 beforeEach(async () => {
@@ -763,6 +770,31 @@ describe("D9 — 다른 멤버가 있는 최상위 보드를 소유자가 지운
     await syncMyBoards();
     expect(unshare).not.toHaveBeenCalled();
     expect(onServer.has("together")).toBe(true);
+  });
+
+  it("실행 취소하는 도중 sync가 끼어도 서버 사본을 지우지 않고 보드와 메모가 돌아온다", async () => {
+    setup(true);
+    await getDB().boards.put(makeBoard("together"));
+    await useStorage.getState().saveNote({ id: "n1", boardId: "together", content: "글" });
+    await useWorkspace.getState().removeBoardWithUndo("together");
+    const original = useStorage.getState().restoreRemovedBoards;
+    useStorage.setState({
+      restoreRemovedBoards: async (...args) => {
+        await syncMyBoards();
+        return original(...args);
+      },
+    });
+    try {
+      await useWorkspace.getState().undoBoardRemove();
+    } finally {
+      useStorage.setState({ restoreRemovedBoards: original });
+    }
+    expect(unshare).not.toHaveBeenCalled();
+    expect(await getDB().boards.get("together")).toBeDefined();
+    expect((await getDB().notes.get("n1"))?.boardId).toBe("together");
+    expect(await getDB().trash.count()).toBe(0);
+    expect(useWorkspace.getState().pendingBoardUndo).toBeNull();
+    expect(await storedMarks()).toEqual([]);
   });
 
   it("폴더를 지우는 도중 sync가 끼어도 서버 사본을 지우거나 되살리지 않는다", async () => {

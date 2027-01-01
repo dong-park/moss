@@ -777,6 +777,7 @@ describe("T20 자동 측정·수정 시각·파일 매핑·보드 이름·브리
       api: fakeShareApi([{ id: "s9", name: "공유", role: "editor", ownerName: "남" }]),
       deleteDoc: vi.fn(async () => {}),
       uploadDoc: vi.fn(async () => {}),
+      rescueDoc: vi.fn(async () => {}),
       notify: () => {},
     });
     fake();

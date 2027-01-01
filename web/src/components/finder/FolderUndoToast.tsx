@@ -37,6 +37,7 @@ export function FolderUndoToast() {
       <button
         type="button"
         onClick={() => void undo()}
+        disabled={pending.undoing}
         className="cursor-pointer rounded-md px-2 py-1 text-sm font-medium text-accent-lime transition-colors hover:bg-panel"
         data-folder-undo-button
       >
@@ -45,6 +46,7 @@ export function FolderUndoToast() {
       <button
         type="button"
         onClick={clear}
+        disabled={pending.undoing}
         aria-label="dismiss"
         className="cursor-pointer rounded-md px-2 py-1 text-xs text-text-soft transition-colors hover:bg-panel"
       >
