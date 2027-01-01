@@ -448,9 +448,9 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     const before = useWorkspace.getState().cards.length;
     const memoBtn = screen.getByLabelText("메모");
 
-    fireEvent.mouseDown(memoBtn, { clientX: 100, clientY: 700, button: 0 });
-    fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
-    fireEvent.mouseUp(document, { clientX: 300, clientY: 400 });
+    fireEvent.pointerDown(memoBtn, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 100, clientY: 600 });
+    fireEvent.pointerUp(document, { clientX: 300, clientY: 400 });
     await new Promise((r) => setTimeout(r, 10));
 
     const after = useWorkspace.getState().cards;
@@ -468,9 +468,9 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     renderDock();
     const btn = screen.getByLabelText("텍스트");
 
-    fireEvent.mouseDown(btn, { clientX: 100, clientY: 700, button: 0 });
-    fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
-    fireEvent.mouseUp(document, { clientX: 300, clientY: 400 });
+    fireEvent.pointerDown(btn, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 100, clientY: 600 });
+    fireEvent.pointerUp(document, { clientX: 300, clientY: 400 });
     await new Promise((r) => setTimeout(r, 10));
 
     const state = useWorkspace.getState();
@@ -489,9 +489,9 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     renderDock();
     const frameBtn = screen.getByLabelText("영역");
 
-    fireEvent.mouseDown(frameBtn, { clientX: 100, clientY: 700, button: 0 });
-    fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
-    fireEvent.mouseUp(document, { clientX: 300, clientY: 400 });
+    fireEvent.pointerDown(frameBtn, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 100, clientY: 600 });
+    fireEvent.pointerUp(document, { clientX: 300, clientY: 400 });
     await new Promise((r) => setTimeout(r, 10));
 
     const frame = useWorkspace
@@ -512,10 +512,10 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     const folderBtn = screen.getByLabelText("보드 목록");
     const cardsBefore = useWorkspace.getState().cards.length;
 
-    fireEvent.mouseDown(folderBtn, { clientX: 100, clientY: 700, button: 0 });
-    fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
+    fireEvent.pointerDown(folderBtn, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 100, clientY: 600 });
     expect(useWorkspace.getState().dockDrag).toBeNull();
-    fireEvent.mouseUp(document, { clientX: 300, clientY: 400 });
+    fireEvent.pointerUp(document, { clientX: 300, clientY: 400 });
     await new Promise((r) => setTimeout(r, 10));
     expect(useWorkspace.getState().cards).toHaveLength(cardsBefore);
 
@@ -551,9 +551,9 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     const before = useWorkspace.getState().cards.length;
     const memoBtn = screen.getByLabelText("메모");
 
-    fireEvent.mouseDown(memoBtn, { clientX: 100, clientY: 700, button: 0 });
-    fireEvent.mouseMove(document, { clientX: 100, clientY: 690 });
-    fireEvent.mouseUp(document, { clientX: 105, clientY: 695 });
+    fireEvent.pointerDown(memoBtn, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 100, clientY: 690 });
+    fireEvent.pointerUp(document, { clientX: 105, clientY: 695 });
     await new Promise((r) => setTimeout(r, 10));
 
     expect(useWorkspace.getState().cards.length).toBe(before);
@@ -570,10 +570,10 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     const before = useWorkspace.getState().cards.length;
     const memoBtn = screen.getByLabelText("메모");
 
-    fireEvent.mouseDown(memoBtn, { clientX: 100, clientY: 700, button: 0 });
-    fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
+    fireEvent.pointerDown(memoBtn, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 100, clientY: 600 });
     fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.mouseUp(document, { clientX: 300, clientY: 400 });
+    fireEvent.pointerUp(document, { clientX: 300, clientY: 400 });
     await new Promise((r) => setTimeout(r, 10));
 
     expect(useWorkspace.getState().cards.length).toBe(before);
@@ -587,8 +587,8 @@ describe("AC-3: 독에서 끌어 만들기", () => {
     renderDock();
     const memoBtn = screen.getByLabelText("메모");
 
-    fireEvent.mouseDown(memoBtn, { clientX: 100, clientY: 700, button: 0 });
-    fireEvent.mouseMove(document, { clientX: 130, clientY: 650 });
+    fireEvent.pointerDown(memoBtn, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 130, clientY: 650 });
 
     expect(useWorkspace.getState().dockDrag).toEqual({
       toolId: "text",
@@ -596,7 +596,7 @@ describe("AC-3: 독에서 끌어 만들기", () => {
       screenY: 650,
     });
 
-    fireEvent.mouseUp(document, { clientX: 130, clientY: 650 });
+    fireEvent.pointerUp(document, { clientX: 130, clientY: 650 });
   });
 });
 
@@ -750,10 +750,10 @@ describe("compact dock", () => {
     openFan();
     const before = useWorkspace.getState().cards.length;
     const memo = screen.getByLabelText("메모");
-    fireEvent.mouseDown(memo, { clientX: 100, clientY: 700, button: 0 });
-    fireEvent.mouseMove(document, { clientX: 100, clientY: 600 });
+    fireEvent.pointerDown(memo, { clientX: 100, clientY: 700, button: 0 });
+    fireEvent.pointerMove(document, { clientX: 100, clientY: 600 });
     expect(useWorkspace.getState().dockDrag?.toolId).toBe("text");
-    fireEvent.mouseUp(document, { clientX: 300, clientY: 400 });
+    fireEvent.pointerUp(document, { clientX: 300, clientY: 400 });
     fireEvent.click(memo);
     expect(useWorkspace.getState().dockDrag).toBeNull();
     expect(useWorkspace.getState().cards).toHaveLength(before + 1);

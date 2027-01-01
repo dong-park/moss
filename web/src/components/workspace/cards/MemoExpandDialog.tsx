@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { MilkdownProvider } from "@milkdown/react";
 import { useT } from "@/i18n/Provider";
 import { useWorkspace } from "@/state/workspace";
+import { usePalmGuard, usePenDevice } from "@/state/marker/penInput";
 import { ExpandedMarkdownEditor } from "./_shared/MarkdownEditor";
 import { DrawingLayer, type DrawingTool } from "./_shared/DrawingLayer";
 import { MemoExpandTitleSlot } from "./_shared/MemoExpandTitleSlot"; // FEAT-memo-title
@@ -88,6 +89,8 @@ export function MemoExpandDialog() {
   // 않게 한다(닫으면 보드는 그대로 텍스트 모드). 굵기는 store penWidth를 재사용.
   const [drawing, setDrawing] = useState(false);
   const [tool, setTool] = useState<DrawingTool>("pen");
+  usePalmGuard();
+  const penDevice = usePenDevice();
 
   // 종이 색은 창을 열 때 한 번 정해 고정한다 — 열린 동안 본문을 고쳐 앞면 판정이
   // 바뀌어도 종이가 갑자기 다른 색이 되지 않게.
@@ -262,6 +265,7 @@ export function MemoExpandDialog() {
               <ExpandedMarkdownEditor
                 key={card.id}
                 editable={editable}
+                fingerScroll={editable && drawing && penDevice}
                 initialFullSize={compact && editable && (drawing || parseHandwriting(card.overlay ?? "").paths.length > 0)}
                 autoFocus={!compact}
                 canonical={drawing || parseHandwriting(card.overlay ?? "").paths.length > 0}

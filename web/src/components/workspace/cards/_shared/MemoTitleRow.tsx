@@ -189,7 +189,7 @@ export function MemoTitleRow({
     return (
       <div
         className={[
-          `moss-md select-none overflow-hidden whitespace-nowrap text-ellipsis font-bold ${styles.title}`,
+          `moss-md overflow-hidden whitespace-nowrap text-ellipsis font-bold ${styles.title}`,
           title ? "text-text" : "text-text-faint",
         ].join(" ")}
         style={style}

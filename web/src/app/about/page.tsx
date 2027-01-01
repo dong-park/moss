@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function AboutPage() {
   return (
-    <main className="mx-auto max-w-2xl px-6 py-12 text-[15px] leading-7">
+    <main data-selectable className="mx-auto max-w-2xl px-6 py-12 text-[15px] leading-7">
       <h1 className="text-2xl font-medium">두다 메모</h1>
       <p className="mt-2 text-sm text-neutral-500">
         생각을 펼쳐두는 곳
