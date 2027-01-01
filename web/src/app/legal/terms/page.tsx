@@ -5,7 +5,7 @@ import { SITE_URL } from "@/app/site";
 
 export default function TermsPage() {
   return (
-    <main className="mx-auto max-w-2xl px-6 py-12 text-[15px] leading-7">
+    <main data-selectable className="mx-auto max-w-2xl px-6 py-12 text-[15px] leading-7">
       <h1 className="text-2xl font-medium">이용약관</h1>
       <p className="mt-2 text-sm text-neutral-500">시행일: 2026-12-24</p>
 

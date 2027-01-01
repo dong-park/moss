@@ -28,6 +28,7 @@ export function PhotoLightbox({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[var(--z-overlay)] bg-black/70" />
         <Dialog.Content
+          data-selectable
           aria-describedby={undefined}
           className="fixed left-1/2 top-1/2 z-[var(--z-modal)] flex max-h-[92vh] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col items-center focus:outline-none"
         >

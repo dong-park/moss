@@ -210,7 +210,6 @@
     pointer-events: auto !important;
     padding-left: revert;
     padding-right: revert;
-    border-width: revert;
   }
 
   .topBar > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
