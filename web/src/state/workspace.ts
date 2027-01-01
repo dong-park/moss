@@ -135,6 +135,7 @@ import {
   readFileStep,
   readTrashStep,
   registerUndoStepHooks,
+  splitUndoStep,
   trashActionFor,
   type TrashStepEntry,
   type UndoDirection,
@@ -180,8 +181,12 @@ import {
 // FEAT-memo-fulltext-search (W4): 본문 평문 검색 — 셀렉터/액션이 위임.
 import { searchMemos as searchMemosImpl } from "./memoSearch";
 import { normalizeTitle, normalizeTitleTyping } from "./memoTitle";
+import { applySpill, overflows, stepSpill, type SpillSession } from "./memoTitleOverflow";
+import { applyToLiveBody } from "./liveBody";
 import { getTemplate } from "@/templates";
-import type { Translator } from "@/i18n";
+import { t, type Translator } from "@/i18n";
+import { useToasts } from "./notifications";
+import { isIndexContent } from "./indexContent";
 import { canEditCanvas, notifyCanvasMoveFailed, notifyCanvasViewOnly } from "./canvasEdit";
 import {
   anchorPoint,
@@ -877,6 +882,16 @@ interface WorkspaceState {
   setContent: (id: string, content: string) => void;
   /** FEAT-memo-title: 제목 타이핑. normalizeTitleTyping만 적용 — 앞뒤 공백은 살려 둔다(AC-7). */
   setTitle: (id: string, title: string) => void;
+  /**
+   * 80자를 넘긴 제목 입력을 받아 넘친 글을 본문 첫머리로 옮긴다. 제목 칸에 둘 커서 자리를 돌려준다.
+   * 넘칠 것이 없으면 아무것도 안 하고 null — 부르는 쪽이 setTitle 로 쓴다.
+   * bulk: 붙여넣기. 기록 단계를 따로 열고 매번 알린다.
+   */
+  spillTitle: (id: string, raw: string, opts: { caret: number; bulk?: boolean }) => number | null;
+  /** 이 입력이 제목에서 넘치는가 — 한글 조합 중 자르기를 미룰지 정한다. */
+  titleOverflows: (id: string, raw: string, caret: number) => boolean;
+  /** 제목 칸의 ⌘Z·⇧⌘Z — 넘긴 글을 제목·본문 함께 되돌린다. 돌릴 것이 없으면 null. */
+  stepTitleSpill: (id: string, redo: boolean) => number | null;
   /** FEAT-memo-title-front-edit AC-7: 편집 종료 시 제목 확정 — 앞뒤 공백을 자르고 즉시 영속. */
   commitTitle: (id: string) => void;
 
@@ -4484,7 +4499,35 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  titleOverflows: (id, raw, caret) => {
+    const card = spillableCard(id);
+    return !!card && overflows(card, spillSession, raw, caret);
+  },
+
+  spillTitle: (id, raw, { caret, bulk = false }) => {
+    if (!get().titleOverflows(id, raw, caret)) return null;
+    // 열린 편집기에 아직 저장 안 된 본문이 있으면 먼저 받아, 그 앞에 붙인다.
+    runEditFlush();
+    const next = applySpill(spillableCard(id)!, spillSession, raw, caret, bulk);
+    if (!next) return null;
+    if (bulk) splitUndoStep();
+    writeSpill(id, next.session);
+    if (next.notify) notifyTitleSpill();
+    return next.session.state.caret;
+  },
+
+  stepTitleSpill: (id, redo) => {
+    if (spillSession?.cardId !== id) return null;
+    runEditFlush();
+    const card = spillableCard(id);
+    const next = card && stepSpill(card, spillSession, redo);
+    if (!next) return null;
+    writeSpill(id, next);
+    return next.state.caret;
+  },
+
   commitTitle: (id) => {
+    if (spillSession?.cardId === id) spillSession = null;
     const card = get().cards.find((c) => c.id === id);
     if (!card) return;
     const normalized = normalizeTitle(card.title ?? "");
@@ -6014,6 +6057,37 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 }));
 
+/* ─────────── 제목에서 넘친 글 → 본문 첫머리 ─────────── */
+
+/** 지금 제목 편집에서 넘긴 글. 편집을 끝내면(commitTitle) 버린다 — 다음 편집의 글은 새 문단이다. */
+let spillSession: SpillSession | null = null;
+
+/** 넘친 글을 받을 본문이 있는 메모. 인덱스 메모의 본문은 종류 표시라 받지 못한다. */
+function spillableCard(id: string): Card | undefined {
+  const card = useWorkspace.getState().cards.find((c) => c.id === id);
+  return card?.kind === "text" && !isIndexContent(card.content) ? card : undefined;
+}
+
+/** 제목과 본문을 한 번에 쓴다 — 기록 한 단계이고 다른 탭도 반쪽 상태를 보지 않는다. */
+function writeSpill(id: string, session: SpillSession): void {
+  spillSession = session;
+  const { title, content } = session.state;
+  const before = useWorkspace.getState().cards.find((c) => c.id === id);
+  if (!before) return;
+  const updated: Card = { ...before, title: title || undefined, content };
+  useWorkspace.setState((s) => ({ cards: s.cards.map((c) => (c.id === id ? updated : c)) }));
+  persistCardDebounced(updated, useWorkspace.getState().currentBoardId);
+  if (content !== before.content) applyToLiveBody(id, content);
+}
+
+const TITLE_SPILL_TOAST = "memo-title-spill";
+
+function notifyTitleSpill(): void {
+  const toasts = useToasts.getState();
+  if (toasts.toasts.some((x) => x.id === TITLE_SPILL_TOAST)) return;
+  toasts.push({ id: TITLE_SPILL_TOAST, tone: "calm", title: t("workspace.memo.title.spilled") });
+}
+
 /* cmd-z-undo n4: 단계를 여는 진입점 — 문서에 쓰는 사용자 동작 전부(구현 메모 「진입점 표」).
  * 카드를 만드는 액션은 열린 편집 묶음을 먼저 닫는다. 기록 안 하는 동작은 문맥으로 감싼다. */
 const CREATING_ACTIONS = [
@@ -6042,6 +6116,8 @@ const RECORDED_ACTIONS = [
   "deleteFrame",
   "setContent",
   "setTitle",
+  "spillTitle",
+  "stepTitleSpill",
   "commitTitle",
   "setMemoColor",
   "reorderCards",

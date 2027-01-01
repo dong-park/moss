@@ -5,6 +5,7 @@ import { blocksToMarkdown } from "@/state/cardContent";
 import { useWorkspace } from "@/state/workspace";
 import { MemoSaveGuard } from "../_shared/editor/MemoSaveGuard"; // W1 자동저장 유실 가드
 import { MemoTitleRow } from "../_shared/MemoTitleRow"; // FEAT-memo-title
+import { useTitleSpill } from "../_shared/useTitleSpill";
 import { isFocusInSameCard } from "../_shared/memoTitleFocus"; // FEAT-memo-title-front-edit
 import { useAutoFocusOnEdit } from "../_shared/useAutoFocusOnEdit"; // ponytail: 기존 파일 재사용, import 누락만 보강
 import { MemoFrontBadges } from "../_shared/MemoFrontBadges"; // FEAT-sticky-redesign n5
@@ -64,6 +65,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
   // FEAT-memo-title-front-edit: 제목 편집 — 타이핑은 setTitle, 확정은 commitTitle.
   const setTitle = useWorkspace((s) => s.setTitle);
   const commitTitle = useWorkspace((s) => s.commitTitle);
+  const spill = useTitleSpill(card.id);
 
   // 2026-09-22 사용자 결정: 앞면에서 고칠 수 있는 건 제목뿐이다. 본문은 언제나
   // 읽기 전용이고, 내용은 더블클릭으로 여는 메모 창에서 고친다. 한 번 클릭하면
@@ -199,6 +201,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
           placeholder=""
           inputRef={titleInputRef}
           onCommit={(title) => setTitle(card.id, title)}
+          spill={spill}
           onBlur={handleBlur}
           // 앞면은 제목만 고친다 — Enter는 본문으로 내려가지 않고 제목을 확정한다.
           onEnter={handleCommitEdit}

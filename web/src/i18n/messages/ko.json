@@ -15,7 +15,8 @@
       "scaleFit": "화면에 맞추기로 전환",
       "title": {
         "placeholder": "제목",
-        "label": "메모 제목"
+        "label": "메모 제목",
+        "spilled": "제목 80자를 넘은 글은 본문에 넣었어요"
       },
       "placeholder": {
         "hint": "무슨 생각이 드나요?"
