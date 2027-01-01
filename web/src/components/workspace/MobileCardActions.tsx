@@ -5,6 +5,7 @@ import { useWorkspace } from "@/state/workspace";
 import { useT } from "@/i18n/Provider";
 import { linkUrl, mobileBarCard, mobileBarHidden, useMobileCanvas } from "./mobileCanvas";
 import { useCompactControls } from "./useCompactControls";
+import { isPalmTouch } from "@/state/marker/penInput";
 import { touchCardDrags, type TouchDrag } from "./touchCanvas";
 import { MobileCardControls } from "./MobileCardControls";
 
@@ -54,7 +55,7 @@ export function MobileCardActions({ canvasRef }: { canvasRef: RefObject<HTMLDivE
           active?.end();
         }}
         onLostPointerCapture={() => { drag.current?.cancel(); drag.current = undefined; pointerId.current = null; }}
-        onPointerCancel={() => { drag.current?.cancel(); drag.current = undefined; pointerId.current = null; }}>
+        onPointerCancel={(event) => { drag.current?.cancel(isPalmTouch(event.pointerId)); drag.current = undefined; pointerId.current = null; }}>
         ↔ {t("workspace.memoEditor.move")}
       </button>
     </> : null} />

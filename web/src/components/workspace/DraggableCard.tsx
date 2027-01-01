@@ -923,7 +923,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
 
     let releaseField: (() => void) | undefined;
 
-    const onUp = (cancelled = false) => {
+    const onUp = (cancelled = false, restore = false) => {
       releaseField?.();
       touchDragRef.current = undefined;
       // Interruption retains the current position as one undoable move, but never
@@ -949,6 +949,24 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       }
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onMouseUp);
+
+      // 손바닥이 끈 것은 없던 일이다 — 끄는 동안 문서에는 쓰지 않았으니 화면만 되돌린다.
+      if (restore) {
+        if (d?.moved) {
+          const backX = d.originX - d.lastWX;
+          const backY = d.originY - d.lastWY;
+          if (d.multi) moveSelectedBy(backX, backY);
+          else if (card.kind === "frame") moveFrame(card.id, backX, backY);
+          else moveCard(card.id, d.originX, d.originY);
+          releaseLift();
+          if (willWobble) endWobble();
+        }
+        setDropTargetCanvas(null);
+        setDropTargetTrash(false);
+        setDropTargetFrame(null);
+        endUndoGroup(group);
+        return;
+      }
 
       // 다중선택 중 클릭만 했다면 단일 선택으로 환원 (Figma 스타일). lift 없었음.
       if (d && !d.moved && d.multi) {
@@ -1081,7 +1099,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       if (tiltRaf) cancelAnimationFrame(tiltRaf);
       if (wobbleRaf) cancelAnimationFrame(wobbleRaf);
     };
-    return { move: onMove, end: () => onUp(), cancel: () => onUp(true) };
+    return { move: onMove, end: () => onUp(), cancel: (restore) => onUp(true, restore) };
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {

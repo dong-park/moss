@@ -2,6 +2,7 @@
 
 import { useRef, useState, type RefObject } from "react";
 import type { HandwritingPoint } from "@/state/cardContent";
+import { canPointerDraw, isPalmTouch } from "@/state/marker/penInput";
 import {
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH,
@@ -479,6 +480,7 @@ export function useDrawing({
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const viaPen = !active && acceptPen && e.pointerType === "pen";
     if (!active && !viaPen) return;
+    if (!canPointerDraw(e.pointerType)) return; // 펜을 쓰는 기기의 손가락은 이동만 한다.
     // 마우스는 포인터가 하나뿐이다 — 놓친 pointerup이 쌓인 흔적은 지운다.
     // 그리던 획이 없으면 새 누름은 새 제스처다. 놓친 pointerup이 둘째 손가락으로 오인되지 않게.
     if (e.pointerType === "mouse" || drawingPointerRef.current === null) downPointersRef.current.clear();
@@ -547,6 +549,12 @@ export function useDrawing({
     if (drawingPointerRef.current !== e.pointerId) return;
     if (!active && !penStrokeRef.current) {
       reset();
+      return;
+    }
+    if (isPalmTouch(e.pointerId)) {
+      // 손가락으로 그리던 중에 펜이 닿았다 — 그 터치는 손바닥이니 획으로 남기지 않는다.
+      reset();
+      onCancel?.();
       return;
     }
     e.stopPropagation();

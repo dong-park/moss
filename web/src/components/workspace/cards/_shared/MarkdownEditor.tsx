@@ -43,6 +43,7 @@ import type { Node as ProseNode } from "@milkdown/prose/model";
 
 import styles from "./memoMobile.module.css";
 import { MEMO_CONTENT_WIDTH } from "./memoLayout";
+import { useFingerScroll } from "./useFingerScroll";
 import { editorPlugins, refreshBubble, setBubbleScrollEl } from "./editor/extensions";
 import { markdownPlaceholder } from "./markdownPlaceholder";
 import { BubbleMenuHost } from "./editor/BubbleMenuHost";
@@ -244,6 +245,7 @@ export function ExpandedMarkdownEditor({
   onChange,
   overlay,
   titleSlot,
+  fingerScroll = false,
   canonical = true,
   initialFullSize = false,
   editable = true,
@@ -259,10 +261,13 @@ export function ExpandedMarkdownEditor({
   autoFocus?: boolean;
   /** FEAT-memo-title: 본문 컬럼 위에 둘 제목 줄(스크롤 영역 안). */
   titleSlot?: ReactNode;
+  /** 펜으로 쓰는 중이라 손가락은 본문을 스크롤만 한다. */
+  fingerScroll?: boolean;
 }) {
   const t = useT();
   const isClient = useIsClient();
   const scrollRef = useRef<HTMLDivElement>(null);
+  useFingerScroll(scrollRef, fingerScroll);
   const [fitScale, setFitScale] = useState(1);
   const [fullSize, setFullSize] = useState(initialFullSize);
   const currentScale = fullSize ? 100 : Math.round(fitScale * 100);
@@ -318,7 +323,7 @@ export function ExpandedMarkdownEditor({
         </button>
       )}
       <div ref={scrollRef} className={`min-h-0 flex-1 overflow-auto ${styles.scroll}`}
-        style={{ maxWidth: MEMO_CONTENT_WIDTH + 24, padding: 0 }}
+        style={{ maxWidth: MEMO_CONTENT_WIDTH + 24, padding: 0, touchAction: fingerScroll ? "none" : undefined }}
         onScroll={() => { if (scrollRef.current) refreshBubble(scrollRef.current); }}>
         {/* Title is outside the scaled geometry so its touch target stays usable. */}
         {titleSlot}
