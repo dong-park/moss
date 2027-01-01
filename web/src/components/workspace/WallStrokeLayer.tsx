@@ -22,6 +22,7 @@ import {
   type EraseResult,
   type NewDrawingStroke,
 } from "./cards/_shared/useDrawing";
+import { markZoomGesture } from "./zoomGesture";
 import { strokeBounds, unionBounds, type BoardRect } from "./wallStrokeHit";
 import {
   pointBounds,
@@ -454,7 +455,10 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
     const rect = hostRef.current?.getBoundingClientRect();
     const left = rect?.left ?? 0;
     const top = rect?.top ?? 0;
-    if (prev.dist >= 1 && next.dist >= 1) ws.zoomAt(next.dist / prev.dist, next.cx - left, next.cy - top);
+    if (prev.dist >= 1 && next.dist >= 1) {
+      if (next.dist !== prev.dist) markZoomGesture();
+      ws.zoomAt(next.dist / prev.dist, next.cx - left, next.cy - top);
+    }
     ws.panBy(next.cx - prev.cx, next.cy - prev.cy);
   };
 

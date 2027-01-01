@@ -13,6 +13,7 @@ import {
 import { useToasts } from "@/state/notifications";
 import { useT } from "@/i18n/Provider";
 import { useTouchCanvas } from "./touchCanvas";
+import { markZoomGesture, useSettledScale } from "./zoomGesture";
 import { DraggableCard, frameMarqueeStarts } from "./DraggableCard";
 import { MobileCardActions } from "./MobileCardActions";
 import { MobileUndoButton } from "./MobileUndoButton";
@@ -163,6 +164,7 @@ export function Canvas() {
   const simpleMode = useWorkspace((s) => s.simpleMode);
   const desktopMode = useWorkspace((s) => s.desktopMode);
   const viewport = useWorkspace((s) => s.viewport);
+  const settledScale = useSettledScale(viewport.scale);
   const selectedIds = useWorkspace((s) => s.selectedIds);
   const editingId = useWorkspace((s) => s.editingId);
   const draggingId = useWorkspace((s) => s.draggingId);
@@ -591,6 +593,7 @@ export function Canvas() {
         const dy = wheelPixels(e.deltaY, e.deltaMode);
         const step = Math.sign(dy) * Math.min(Math.abs(dy), WHEEL_ZOOM_MAX_STEP);
         const factor = Math.exp(-step / WHEEL_ZOOM_DIVISOR);
+        markZoomGesture();
         zoomAt(factor, sx, sy);
         return;
       }
@@ -1023,13 +1026,14 @@ export function Canvas() {
       <div
         data-canvas-world="true"
         data-board-transitioning={boardTransitioning ? "true" : "false"}
-        data-zoom-tier={zoomTier(viewport.scale)}
+        data-zoom-tier={zoomTier(settledScale)}
         className="absolute left-0 top-0 origin-top-left transition-opacity duration-200 ease-out"
         style={{
           transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
           transformOrigin: "0 0",
           // 화면 크기를 고정할 요소(판 선·이름표, 메모 제목)가 곱해 쓰는 줌의 역수.
-          "--zoom-inv": 1 / viewport.scale,
+          // 확대 손짓 중에는 붙들어 둔다(zoomGesture).
+          "--zoom-inv": 1 / settledScale,
           willChange: "transform, opacity",
           opacity: boardTransitioning ? 0 : 1,
         } as CSSProperties}

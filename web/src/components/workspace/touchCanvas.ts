@@ -3,6 +3,7 @@ import { MIN_SCALE, MAX_SCALE, useWorkspace } from "@/state/workspace";
 
 import { activeResizePointerId, cancelActiveResize } from "./resizeSession";
 import { finishMobileConnection, useMobileCanvas } from "./mobileCanvas";
+import { markZoomGesture } from "./zoomGesture";
 
 type Point = { clientX: number; clientY: number };
 export type TouchDrag = { move: (point: Point) => void; end: () => void; cancel: () => void };
@@ -105,6 +106,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       const v = useWorkspace.getState().viewport;
       const scale = before.distance > 0 && after.distance > 0
         ? Math.max(pinchMin, Math.min(MAX_SCALE, v.scale * after.distance / before.distance)) : v.scale;
+      if (scale !== v.scale) markZoomGesture();
       useWorkspace.setState({ viewport: {
         scale,
         x: after.x - rect.left - (before.x - rect.left - v.x) * scale / v.scale,
