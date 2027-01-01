@@ -1355,6 +1355,32 @@ function visibleWorldRect(
   return { x: -v.x / v.scale, y: -v.y / v.scale, width: (sx * 2) / v.scale, height: (sy * 2) / v.scale };
 }
 
+/**
+ * 가운데에 만든 카드가 화면에 다 보이지 않으면 배율은 두고 화면만 옮긴다.
+ * 가려지지 않는 영역의 가운데로 데려오고, 그보다 큰 축은 왼쪽·위를 맞춘다.
+ */
+function revealNewCard(id: string, viewportSize?: { width: number; height: number }): string {
+  const s = useWorkspace.getState();
+  const card = s.cards.find((c) => c.id === id);
+  if (!card || s.desktopMode) return id;
+  const { sx, sy } = viewportCenterScreenPoint(viewportSize);
+  const v = s.viewport;
+  const inset = canvasControlInsets(sx * 2, sy * 2);
+  const axis = (offset: number, pos: number, size: number, start: number, end: number) => {
+    const from = offset + pos * v.scale;
+    const len = size * v.scale;
+    if (from >= start && from + len <= end) return offset;
+    return start + Math.max(0, (end - start - len) / 2) - pos * v.scale;
+  };
+  const x = axis(v.x, card.x, card.width, inset.left, sx * 2 - inset.right);
+  const y = axis(v.y, card.y, card.height ?? card.minHeight ?? card.width, inset.top, sy * 2 - inset.bottom);
+  if (x !== v.x || y !== v.y) {
+    s.markViewSettled(s.currentBoardId);
+    useWorkspace.setState({ viewport: { ...v, x, y } });
+  }
+  return id;
+}
+
 let counter = 1;
 const nextId = () => `c-${Date.now().toString(36)}-${counter++}`;
 let connCounter = 1;
@@ -3919,7 +3945,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const wx = (sx - v.x) / v.scale - INDEX_WIDTH / 2;
     const wy = (sy - v.y) / v.scale - INDEX_HEIGHT / 2;
     const { x, y } = avoidCenterOverlap(wx, wy, INDEX_WIDTH, INDEX_HEIGHT, get().cards, visibleWorldRect(v, sx, sy));
-    return get().addIndexAt(x, y);
+    return revealNewCard(get().addIndexAt(x, y), viewportSize);
   },
 
   addCardAtViewportCenter: (toolId, viewportSize) => {
@@ -3931,7 +3957,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const wx = (sx - v.x) / v.scale - cardW / 2;
     const wy = (sy - v.y) / v.scale - 20;
     const { x, y } = avoidCenterOverlap(wx, wy, cardW, cardH, get().cards, visibleWorldRect(v, sx, sy));
-    return get().addCardAt(toolId, x, y);
+    return revealNewCard(get().addCardAt(toolId, x, y), viewportSize);
   },
 
   moveCard: (id, x, y) => {
@@ -4148,7 +4174,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const wx = (sx - v.x) / v.scale - FRAME_DEFAULT_WIDTH / 2;
     const wy = (sy - v.y) / v.scale - 20;
     const { x, y } = avoidCenterOverlap(wx, wy, FRAME_DEFAULT_WIDTH, FRAME_DEFAULT_HEIGHT, get().cards, visibleWorldRect(v, sx, sy));
-    return get().addFrameAt(x, y);
+    return revealNewCard(get().addFrameAt(x, y), viewportSize);
   },
 
   resolveMembership: (cardIds, attachIds = cardIds) => {
