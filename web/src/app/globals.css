@@ -201,6 +201,28 @@ body {
   line-height: 1.6;
 }
 
+/* 글자 선택과 길게 누르기 메뉴는 기본으로 끈다. 아이패드에서 펜으로 쓸 때 줌 막대의 '−'나 탭 이름이
+ * 선택되고 복사 메뉴가 떴다. 메모판에만 걸면 선택이 가까운 다른 글자로 옮겨 가므로 body에 건다.
+ * 읽고 복사하는 곳(크게 연 메모, 약관·소개 본문)은 감싸는 요소에 data-selectable을 단다. */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* 할 일·링크 앞면의 `input { all: unset }`이 선택까지 되돌리므로 !important로 이긴다.
+ * 고치기 전의 할 일 입력칸(readonly)은 메모지 글자라 빼 둔다. */
+input:not([readonly]),
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+[data-selectable] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 /* macOS 데스크톱 오버레이 모드(?desktop=1):
  * --color-bg 자체는 유지해 카드·메뉴·다이얼로그·토스트가 불투명하게 남고,
  * html·body·캔버스 바탕만 투명하게 만들어 배경화면 위에 메모지만 띄운다. */

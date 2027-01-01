@@ -317,7 +317,7 @@ export function ExpandedMarkdownEditor({
           {currentScale}%
         </button>
       )}
-      <div ref={scrollRef} className={`min-h-0 flex-1 overflow-auto ${styles.scroll}`}
+      <div ref={scrollRef} data-selectable className={`min-h-0 flex-1 overflow-auto ${styles.scroll}`}
         style={{ maxWidth: MEMO_CONTENT_WIDTH + 24, padding: 0 }}
         onScroll={() => { if (scrollRef.current) refreshBubble(scrollRef.current); }}>
         {/* Title is outside the scaled geometry so its touch target stays usable. */}
