@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
+import { BoardDeleteDialog } from "@/components/workspace/BoardDeleteDialog";
 import { BoardUndoToast } from "@/components/workspace/BoardUndoToast";
 import { BoardPicker } from "@/components/workspace/BoardPicker";
 import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
@@ -53,6 +54,7 @@ function mount() {
     <I18nProvider locale="ko">
       <BoardPicker />
       {/* 앱에서는 WorkspaceShell이 둔다. */}
+      <BoardDeleteDialog />
       <BoardUndoToast />
     </I18nProvider>,
   );

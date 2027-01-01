@@ -8,7 +8,6 @@ import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
 import { systemBoardName, useAccountName } from "@/state/systemBoardName";
 import type { Board } from "@/state/db/schema";
 import { TemplatePicker } from "./TemplatePicker";
-import { BoardDeleteDialog } from "./BoardDeleteDialog";
 import { useExportStore } from "@/state/exportStore";
 import { DataTransferMenu } from "@/components/export/DataTransferMenu";
 import { isCommitEnter, useImeSafeBlur } from "./ime";
@@ -242,7 +241,6 @@ export function BoardPicker({
         open={templatePickerOpen}
         onOpenChange={setTemplatePickerOpen}
       />
-      <BoardDeleteDialog />
     </DropdownMenu.Root>
   );
 }
