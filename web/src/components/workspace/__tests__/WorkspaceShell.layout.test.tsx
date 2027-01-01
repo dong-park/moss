@@ -54,7 +54,7 @@ it.each([{ compact: false }, { compact: true }])(
     useWorkspace.setState({
       view: "canvas", bootstrapComplete: false, boards: [board], deleteDialogBoardId: "b1",
       pendingBoardUndo: {
-        board, affectedNoteIds: [], rows: { notes: [], connections: [], embeddings: [] },
+        board, affectedNoteIds: [], rows: { notes: [], connections: [], embeddings: [], deletedAt: 0 },
         expiresAt: Date.now() + 5000, ready: true,
       },
     });
@@ -66,7 +66,7 @@ it.each([{ compact: false }, { compact: true }])(
       expect(toasts).toHaveLength(1);
       expect(confirms).toHaveLength(1);
       for (const el of [toasts[0], confirms[0]]) expect(el.closest("[data-workspace-editor-header]")).toBeNull();
-      expect(screen.getByText("메모는 휴지통에 남아요. 보드와 펜 그림은 5초 안에만 되돌릴 수 있어요.")).toBeTruthy();
+      expect(screen.getByText("메모는 휴지통에 남아요. 보드, 영역, 펜 그림은 5초 안에만 되돌릴 수 있어요.")).toBeTruthy();
     } finally {
       cleanup();
       useWorkspace.setState({ boards: [], deleteDialogBoardId: null, pendingBoardUndo: null });

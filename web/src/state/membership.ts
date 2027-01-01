@@ -11,6 +11,7 @@
  *
  * 순수 로직은 deps 주입으로 테스트하고, 실경로는 기본 deps가 Ktor·Dexie·y-indexeddb를 탄다.
  */
+import { applyUpdate } from "yjs";
 import { t } from "@/i18n";
 import { AuthRequestError, useAuth } from "./auth";
 import { pullBoardDoc, uploadBoardDoc } from "./collab";
@@ -34,7 +35,7 @@ import { systemBoardName } from "./systemBoardName";
 import { SYSTEM_BOARD_ID, useWorkspace } from "./workspace";
 import { deleteBoardDoc } from "./ydoc/activeDoc";
 import { readConnections, readDocFile, readNotes } from "./ydoc/model";
-import { readBoardContents } from "./ydoc/writeThrough";
+import { readBoardContents, writeToBoardDoc } from "./ydoc/writeThrough";
 import { trackUsage } from "@/state/usage";
 
 export interface MembershipDeps {
@@ -730,7 +731,7 @@ async function saveRemoteBoard(summary: BoardSummary): Promise<void> {
 
 /** 지운 보드의 마지막 서버 내용을 휴지통에, 첨부를 이 기기에 남긴다. */
 async function rescueBoardToTrash(boardId: string, accessToken: string): Promise<void> {
-  const { before, after } = await pullBoardDoc(boardId, accessToken, (doc) => {
+  const { before, after, update } = await pullBoardDoc(boardId, accessToken, (doc) => {
     const notes = readNotes(doc);
     return { notes, connections: readConnections(doc), fileOf: (ref: string) => readDocFile(doc, ref) };
   });
@@ -739,6 +740,8 @@ async function rescueBoardToTrash(boardId: string, accessToken: string): Promise
       .getState()
       .trashLateNotes(boardId, new Set(before.notes.map((n) => n.id)), after),
   );
+  // 휴지통에 넣은 뒤에야 이 기기 문서에 적는다 — 다음 시도가 이 메모들을 전부터 있던 것으로 본다.
+  await writeToBoardDoc(boardId, (doc) => applyUpdate(doc, update));
   await useWorkspace.getState().refreshTrashCount();
   const { keepBoardAttachments, localRefsOf } = await import("./share/attachments");
   const refs = localRefsOf(after.notes.filter((n) => held.has(n.id)));

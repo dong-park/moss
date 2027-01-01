@@ -7,7 +7,7 @@ import { loadTextLook, saveTextLook, textLook, type TextLook } from "./textLook"
 import { awaitFirstContent, countFilledMemos, countReopenedMemo } from "./usage";
 import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
-import { useStorage, type RemovedBoardRows } from "./storage";
+import { noRows, useStorage, type RemovedBoardRows } from "./storage";
 import { SYSTEM_BOARD_ID, newBoardId } from "./boardIds";
 import {
   FolderOpError,
@@ -22,7 +22,6 @@ import {
   type Board,
   type Connection,
   type ConnectionSide,
-  type EmbeddingCacheEntry,
   type Folder,
   type Note,
   type NoteKind,
@@ -391,13 +390,12 @@ export const BOARD_UNDO_MS = 5000;
  * 행 전부다. 메모는 이미 휴지통에 있다. 만료되면 아무도 안 가리키는 파일을 파일 규칙으로 치우고
  * 공유 사본을 정리한다.
  */
-export interface PendingFolderUndo {
+export interface PendingFolderUndo extends RemovedBoardRows {
   folders: Folder[];
   boards: Board[];
-  notes: Note[];
-  connections: Connection[];
-  embeddings: EmbeddingCacheEntry[];
   expiresAt: number;
+  /** 되돌리는 중이다. 행이 돌아올 때까지 실행 취소 기간을 이어 두되 누르기와 만료는 받지 않는다. */
+  undoing?: boolean;
 }
 
 /** 새 벽 획 입력. id·보드·시각은 스토어가 채운다. */
@@ -2829,7 +2827,7 @@ async function removeBoardRows(id: string): Promise<RemovedBoardRows> {
   const doomed = await getDB().boards.get(id);
   if (doomed) (await markServerDeletes([doomed], false))();
   const contents = (await readDoomedBoards([id])).get(id);
-  const rows = (await storage.removeBoard(id, contents)) ?? { notes: [], connections: [], embeddings: [] };
+  const rows = (await storage.removeBoard(id, contents)) ?? noRows();
   notifyNoteChanges();
   const ws = useWorkspace.getState();
   void ws.refreshTrashCount();
@@ -2847,7 +2845,7 @@ async function removeBoardRows(id: string): Promise<RemovedBoardRows> {
 }
 
 /**
- * 지운 보드들을 되돌린다. 그사이 휴지통에서 되살렸거나 영구 삭제한 메모는 보드 문서에서도 뺀다 —
+ * 지운 보드들을 되돌린다. 그사이 다른 보드로 되살렸거나 영구 삭제한 메모는 보드 문서에서도 뺀다 —
  * 안 빼면 같은 메모가 두 보드에 보이거나 버린 메모가 돌아온다.
  */
 async function restoreBoardRows(
@@ -3588,7 +3586,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       pendingBoardUndo: {
         board,
         affectedNoteIds: [],
-        rows: { notes: [], connections: [], embeddings: [] },
+        rows: noRows(),
         expiresAt: Date.now() + BOARD_UNDO_MS,
         ready: false,
       },
@@ -5883,7 +5881,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       notifyNoteChanges();
       void get().refreshTrashCount();
       // 직전 되돌리기는 확정한다 — 스택은 하나만 둔다.
-      if (prev) {
+      if (prev && !prev.undoing) {
         unshareFinalizedBoards(prev.boards);
         sweepFiles(prev.notes.map((n) => n.attachmentRef));
       }
@@ -5906,11 +5904,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   undoFolderRemove: async () => {
     const pending = get().pendingFolderUndo;
-    if (!pending) return;
+    if (!pending || pending.undoing) return;
     // 미러 행을 다시 쓸 때까지 사진 파일을 쥐다 — 그 사이 청소가 지우지 않게.
     const holding = pending.notes.map((n) => n.attachmentRef);
     filesInFlight.add(holding);
-    set({ pendingFolderUndo: null });
+    // 보드 하나를 되돌릴 때와 같다 — 기간을 비우면 그 틈에 낀 sync가 서버 사본을 지운다.
+    const undoing = { ...pending, undoing: true };
+    set({ pendingFolderUndo: undoing });
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
     try {
@@ -5918,13 +5918,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       await cancelServerDeletes(pending.boards);
     } finally {
       filesInFlight.delete(holding);
+      if (get().pendingFolderUndo === undoing) set({ pendingFolderUndo: null });
     }
     set({ folders: await storage.loadFolders(), boards: await storage.loadBoards() });
   },
 
   clearFolderUndo: () => {
     const pending = get().pendingFolderUndo;
-    if (!pending) return;
+    if (!pending || pending.undoing) return;
     unshareFinalizedBoards(pending.boards);
     set({ pendingFolderUndo: null });
     sweepFiles(pending.notes.map((n) => n.attachmentRef));

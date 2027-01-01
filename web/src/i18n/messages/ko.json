@@ -112,7 +112,7 @@
       "rename": "이름 변경",
       "delete": "삭제",
       "deleteConfirm": "이 보드를 삭제할까요?",
-      "deleteDescription": "메모는 휴지통에 남아요. 보드와 펜 그림은 5초 안에만 되돌릴 수 있어요.",
+      "deleteDescription": "메모는 휴지통에 남아요. 보드, 영역, 펜 그림은 5초 안에만 되돌릴 수 있어요.",
       "deleteConfirmAction": "삭제",
       "deleteCancel": "취소",
       "deletedToast": "보드를 삭제했어요",

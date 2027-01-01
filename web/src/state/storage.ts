@@ -149,8 +149,9 @@ interface StorageState {
    */
   removeBoard: (id: string, contents?: BoardContents | null) => Promise<RemovedBoardRows | void>;
   /**
-   * 지운 보드(와 폴더)를 되돌린다. 그사이 휴지통에서 되살렸거나 영구 삭제한 메모는 그대로 두고
-   * id를 돌려준다 — 부르는 쪽이 보드 문서에서도 뺀다.
+   * 지운 보드(와 폴더)를 되돌린다. 그사이 다른 보드로 되살렸거나 영구 삭제한 메모는 그대로 두고
+   * id를 돌려준다 — 부르는 쪽이 보드 문서에서도 뺀다. 휴지통에 없어도 동기화가 이미 이 보드로
+   * 돌려놓은 메모(reclaimBoardNotes)는 살아 있는 것이다. 지금 행을 두고 id도 돌려주지 않는다.
    */
   restoreRemovedBoards: (
     boards: readonly Board[],
@@ -337,9 +338,11 @@ export interface RemovedBoardRows {
   notes: Note[];
   connections: Connection[];
   embeddings: EmbeddingCacheEntry[];
+  /** 이 삭제가 휴지통 행에 적은 시각. 되돌리기가 그 뒤에 따로 지운 메모와 가른다. */
+  deletedAt: number;
 }
 
-const noRows = (): RemovedBoardRows => ({ notes: [], connections: [], embeddings: [] });
+export const noRows = (): RemovedBoardRows => ({ notes: [], connections: [], embeddings: [], deletedAt: 0 });
 
 /**
  * 지운 보드에서 휴지통에 남길 메모인가. 메모판은 휴지통 대상이 아니다(FEAT-trash §2).
@@ -373,6 +376,7 @@ async function moveBoardsToTrash(
 ): Promise<RemovedBoardRows> {
   const out = noRows();
   const deletedAt = Date.now();
+  out.deletedAt = deletedAt;
   const lines = new Map<string, Connection>();
   const trashed = new Set<string>();
   const stale: string[] = [];
@@ -846,13 +850,22 @@ export const useStorage = create<StorageState>((set, get) => ({
     const db = getDB();
     const missing: string[] = [];
     await db.transaction("rw", [...BOARD_ROW_TABLES(db), db.folders], async () => {
+      const retrashed = new Set<string>();
       if (folders.length > 0) await db.folders.bulkPut([...folders]);
       await db.boards.bulkPut([...boards]);
       for (const note of rows.notes) {
+        const row = await db.notes.get(note.id);
+        // 동기화가 먼저 되살렸다. 그 뒤 더 새로워졌을 수 있어 지우기 전 값으로 덮지 않는다.
+        if (row && row.boardId === note.boardId) continue;
         if (keepsInTrash(note)) {
           const entry = await db.trash.get(note.id);
           if (!entry || entry.note.boardId !== note.boardId) {
             missing.push(note.id);
+            continue;
+          }
+          // 되살아난 보드에서 다시 지운 메모다 — 휴지통에 둔다.
+          if (entry.deletedAt !== rows.deletedAt) {
+            retrashed.add(note.id);
             continue;
           }
           // W4-7: 휴지통 행을 먼저 지우고 미러를 쓴다.
@@ -860,11 +873,16 @@ export const useStorage = create<StorageState>((set, get) => ({
         }
         await db.notes.put(note);
       }
-      const gone = new Set(missing);
-      await db.trashConnections.bulkDelete(rows.connections.map((c) => c.id));
-      await db.connections.bulkPut(
-        rows.connections.filter((c) => !gone.has(c.sourceNoteId) && !gone.has(c.targetNoteId)),
+      const gone = new Set([...missing, ...retrashed]);
+      const touches = (c: Connection, ids: ReadonlySet<string>) =>
+        ids.has(c.sourceNoteId) || ids.has(c.targetNoteId);
+      const live = new Set(
+        (await db.connections.bulkGet(rows.connections.map((c) => c.id))).flatMap((c) => (c ? [c.id] : [])),
       );
+      await db.trashConnections.bulkDelete(
+        rows.connections.filter((c) => !touches(c, retrashed)).map((c) => c.id),
+      );
+      await db.connections.bulkPut(rows.connections.filter((c) => !live.has(c.id) && !touches(c, gone)));
       await db.embeddings.bulkPut(rows.embeddings.filter((e) => !gone.has(e.noteId)));
     });
     await get().forgetDeletedBoards(boards.map((b) => b.id));
