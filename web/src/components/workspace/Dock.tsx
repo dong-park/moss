@@ -102,20 +102,20 @@ type DockItem = {
 };
 
 const DOCK_ITEMS: DockItem[] = [
-  // 2026-10-18 macOS 오마주 아이콘. sw.js가 /icons/를 SWR로 내주므로 mac/ 아래 새 이름을 쓴다.
-  { toolId: "frame", icon: "/icons/dock/mac/board.svg", labelKey: "workspace.tool.frame", draggable: true },
-  { toolId: "text", icon: "/icons/dock/mac/memo.svg", labelKey: "capture.tool.text", draggable: true },
-  { toolId: "todo", icon: "/icons/dock/mac/todo.svg", labelKey: "workspace.tool.todo", draggable: true },
-  { toolId: "linkMemo", icon: "/icons/dock/mac/link.svg", labelKey: "workspace.tool.link", draggable: true },
-  { toolId: "photo", icon: "/icons/dock/mac/photo.svg", labelKey: "workspace.tool.photo", draggable: true },
-  { toolId: "textbox", icon: "/icons/dock/mac/text.svg", labelKey: "workspace.tool.textbox", draggable: true },
+  // 2027-01-03 오려 붙인 색종이 한 벌. sw.js가 /icons/를 SWR로 내주므로 그림을 바꾸면 폴더 이름도 바꾼다.
+  { toolId: "frame", icon: "/icons/dock/paper/board.svg", labelKey: "workspace.tool.frame", draggable: true },
+  { toolId: "text", icon: "/icons/dock/paper/memo.svg", labelKey: "capture.tool.text", draggable: true },
+  { toolId: "todo", icon: "/icons/dock/paper/todo.svg", labelKey: "workspace.tool.todo", draggable: true },
+  { toolId: "linkMemo", icon: "/icons/dock/paper/link.svg", labelKey: "workspace.tool.link", draggable: true },
+  { toolId: "photo", icon: "/icons/dock/paper/photo.svg", labelKey: "workspace.tool.photo", draggable: true },
+  { toolId: "textbox", icon: "/icons/dock/paper/text.svg", labelKey: "workspace.tool.textbox", draggable: true },
   // moss/070: 인덱스 메모지 — 판을 구역으로 나누는 책갈피 색 메모지. 글자 키 I.
-  { toolId: "index", icon: "/icons/dock/mac/index.svg", labelKey: "workspace.tool.index", draggable: true },
+  { toolId: "index", icon: "/icons/dock/paper/index.svg", labelKey: "workspace.tool.index", draggable: true },
   // spec 210: 스티커 — 끌어 만들지 않고 누르면 고르기 창이 열린다. 글자 키 S.
-  { toolId: "sticker", icon: "/stickers/fluent/1f60a.svg", labelKey: "workspace.tool.sticker", draggable: false },
-  { toolId: "board", icon: "/icons/dock/mac/folder.svg", labelKey: "workspace.tool.board", draggable: true },
+  { toolId: "sticker", icon: "/icons/dock/paper/sticker.svg", labelKey: "workspace.tool.sticker", draggable: false },
+  { toolId: "board", icon: "/icons/dock/paper/folder.svg", labelKey: "workspace.tool.board", draggable: true },
   { toolId: "signals", icon: "/icons/sidebar/signals-v2.png", labelKey: "signals.sidebar.label", draggable: false },
-  { toolId: "trash", icon: "/icons/dock/mac/trash.svg", labelKey: "workspace.tool.trash", draggable: false },
+  { toolId: "trash", icon: "/icons/dock/paper/trash.svg", labelKey: "workspace.tool.trash", draggable: false },
 ];
 
 /**
