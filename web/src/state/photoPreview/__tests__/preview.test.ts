@@ -107,7 +107,7 @@ describe("미리보기 캐시", () => {
 });
 
 describe("만드는 순서", () => {
-  it("동시에 셋까지만, 화면에 보이는 것부터 만든다", async () => {
+  it("한 번에 한 장만, 화면에 보이는 것부터 만든다", async () => {
     const order: string[] = [];
     const finish: (() => void)[] = [];
     let running = 0, most = 0;
@@ -118,33 +118,31 @@ describe("만드는 순서", () => {
       running--;
       return made();
     });
-    for (const n of ["1", "2", "3", "4", "5", "6"]) await putBlob(`${n}.jpg`, new Blob([n]));
-    const asks = [ask("opfs:1.jpg"), ask("opfs:2.jpg"), ask("opfs:3.jpg"), ask("opfs:4.jpg", false), ask("opfs:5.jpg", false), ask("opfs:6.jpg")];
+    for (const n of ["1", "2", "3", "4"]) await putBlob(`${n}.jpg`, new Blob([n]));
+    const asks = [ask("opfs:1.jpg"), ask("opfs:2.jpg", false), ask("opfs:3.jpg", false), ask("opfs:4.jpg")];
     await tick();
-    expect(order.sort()).toEqual(["1", "2", "3"]);
-    finish.shift()!();
-    await tick();
-    expect(order[3]).toBe("6");
+    expect(order).toEqual(["1"]);
     while (finish.length) { finish.shift()!(); await tick(); }
     await Promise.all(asks);
-    expect(most).toBe(3);
+    expect(order).toEqual(["1", "4", "2", "3"]);
+    expect(most).toBe(1);
   });
 
   it("기다리던 카드가 사라지면 만들지 않는다", async () => {
     let free: () => void = () => {};
     maker.mockImplementation(() => new Promise((r) => { const prev = free; free = () => { prev(); r(made()); }; }));
-    for (const n of ["1", "2", "3", "4"]) await putBlob(`${n}.jpg`, new Blob([n]));
+    for (const n of ["1", "2"]) await putBlob(`${n}.jpg`, new Blob([n]));
     const gone = new AbortController();
-    const asks = [ask("opfs:1.jpg"), ask("opfs:2.jpg"), ask("opfs:3.jpg")];
+    const first = ask("opfs:1.jpg");
     await tick();
-    const fourth = ask("opfs:4.jpg", true, gone.signal);
+    const second = ask("opfs:2.jpg", true, gone.signal);
     await tick();
     gone.abort();
-    expect(await fourth).toBeNull();
+    expect(await second).toBeNull();
     free();
-    await Promise.all(asks);
+    await first;
     await tick();
-    expect(maker).toHaveBeenCalledTimes(3);
+    expect(maker).toHaveBeenCalledTimes(1);
   });
 });
 
