@@ -94,6 +94,8 @@ import {
 } from "./marker/tokens";
 import type { MarkerColor, MarkerWidth } from "./marker/tokens";
 import {
+  isMarkerHeld,
+  isClothHeld,
   isPhoneViewport,
   MARKER_HISTORY_LIMIT,
   type HeldTool,
@@ -1016,6 +1018,8 @@ interface WorkspaceState {
    * 든 것을 내려놓는다. 휴대폰 크기에서는 들 수 없다.
    */
   heldTool: HeldTool;
+  /** 천을 들기 직전에 들고 있던 것. */
+  heldBeforeCloth: HeldTool;
   /** 다음 획의 굵기 이름 — 패널에서 고른다. */
   markerWidth: MarkerWidth;
   /** 마지막으로 쓴 마카 색 — 마카를 안 들어도 태블릿 펜이 닿으면 이 색으로 그린다(D5=A). */
@@ -1045,6 +1049,8 @@ interface WorkspaceState {
   holdMarker: (color: MarkerColor) => void;
   /** 천을 집는다. 휴대폰이면 아무 일도 없다. */
   holdCloth: () => void;
+  /** 독의 지우개 단추: 천을 들거나, 들기 전 상태(마카 또는 안 든 상태)로 돌아간다. */
+  toggleCloth: () => void;
   /** 들고 있는 것을 내려놓는다. */
   releaseTool: () => void;
   setMarkerWidth: (width: MarkerWidth) => void;
@@ -3303,6 +3309,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   hoveredCardId: null,
   connectionDraft: null,
   heldTool: null,
+  heldBeforeCloth: null,
   markerWidth: DEFAULT_MARKER_WIDTH,
   lastMarkerColor: DEFAULT_MARKER_COLOR,
   markerUndoStack: [],
@@ -5118,7 +5125,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   holdCloth: () => {
     if (isPhoneViewport()) return;
-    set(enterMode({ enter: "cloth" }, get()));
+    const held = get().heldTool;
+    set({
+      ...enterMode({ enter: "cloth" }, get()),
+      ...(isClothHeld(held) ? null : { heldBeforeCloth: held }),
+    });
+  },
+  toggleCloth: () => {
+    const { heldTool, heldBeforeCloth, holdCloth, holdMarker, releaseTool } = get();
+    if (!isClothHeld(heldTool)) holdCloth();
+    else if (isMarkerHeld(heldBeforeCloth)) holdMarker(heldBeforeCloth.color);
+    else releaseTool();
   },
   releaseTool: () => {
     if (get().heldTool === null) return;
