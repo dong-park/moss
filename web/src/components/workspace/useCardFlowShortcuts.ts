@@ -5,6 +5,7 @@ import { continueUserAction, useWorkspace } from "@/state/workspace";
 import { undoTopMarker } from "@/state/ydoc/undo";
 import { isExpandable } from "./cards/_shared/expandable";
 import { isCommitEnter } from "./ime";
+import { windowOwnsKeys } from "./keyOwner";
 import { openLinkEdit } from "./linkMemo";
 import { memoFace } from "@/state/memoFace";
 
@@ -26,6 +27,7 @@ export function useCardFlowShortcuts(): void {
       !!el && (el as HTMLElement).matches?.("input, textarea, [contenteditable='true']");
 
     const onDown = (e: KeyboardEvent) => {
+      if (windowOwnsKeys(e)) return;
       const store = useWorkspace.getState();
       const target = e.target as Element | null;
       const typing = isTyping(target);

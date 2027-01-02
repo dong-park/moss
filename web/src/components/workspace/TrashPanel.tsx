@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "@/components/icons";
 import { clientToWorld } from "./desktopMode";
+import { useEscapeLayer } from "./keyOwner";
 import { useWorkspace } from "@/state/workspace";
 import { useStorage } from "@/state/storage";
 import { isSystemBoardNote } from "@/state/boardIds";
@@ -139,21 +140,20 @@ export function TrashPanel() {
     if (open && trashCount !== entries.length) void load();
   }, [open, trashCount, entries.length, load]);
 
-  // Esc·바깥 클릭으로 닫기(spec §7).
+  // Esc·바깥 클릭으로 닫기(spec §7). 끄는 중이면 끌기만 취소한다.
+  useEscapeLayer(open, panelRef, () => {
+    if (stopDragRef.current) stopDragRef.current();
+    else setTrashOpen(false);
+  });
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setTrashOpen(false);
-    };
     const onDown = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
         setTrashOpen(false);
       }
     };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("mousedown", onDown);
     return () => {
-      window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onDown);
     };
   }, [open, setTrashOpen]);

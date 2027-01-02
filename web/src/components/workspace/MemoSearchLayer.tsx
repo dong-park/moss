@@ -13,6 +13,7 @@ import {
 } from "@/state/memoSearchAllWalls";
 import { useT } from "@/i18n/Provider";
 import { isCommitEnter, isComposingKey } from "./ime";
+import { isModalOpen } from "./keyOwner";
 
 /**
  * 검색 창(⌘K / ⌘F) + 캔버스 강조/dim 오버레이.
@@ -123,6 +124,8 @@ export function MemoSearchLayer() {
       const isF = key === "f" || e.code === "KeyF";
       if (!isK && !isF) return;
       e.preventDefault();
+      // 다른 모달 뒤에서 열지 않는다. 글쓰기 창과 이미 열린 검색 창에서는 연다.
+      if (isModalOpen("[data-allows-search]")) return;
       setOpen(true);
       inputRef.current?.focus();
     };
@@ -292,6 +295,7 @@ export function MemoSearchLayer() {
         <div
           role="dialog"
           aria-modal="true"
+          data-allows-search
           aria-label={t("common.search")}
           className="pointer-events-auto absolute inset-0 z-[var(--z-overlay)]"
         >

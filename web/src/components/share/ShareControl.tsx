@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/Provider";
 import { useAuth } from "@/state/auth";
+import { useEscapeLayer } from "@/components/workspace/keyOwner";
 import {
   absoluteInviteUrl,
   buildInvitePath,
@@ -73,6 +74,7 @@ export function ShareControl({
   const invitePath =
     inviteToken && self ? buildInvitePath(inviteToken, boardName, self.name) : null;
 
+  useEscapeLayer(open, containerRef, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -83,14 +85,9 @@ export function ShareControl({
         setOpen(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
 
@@ -164,7 +161,7 @@ export function ShareControl({
   }, [boardId, onLeaveBoard]);
 
   return (
-    <div ref={containerRef} data-share-root="" className="relative flex items-center gap-2">
+    <div ref={containerRef} data-share-root="" data-holds-keys={open ? "" : undefined} className="relative flex items-center gap-2">
       {status === "shared" ? <MemberAvatarRow members={otherMembers} /> : null}
 
       <WallBadge

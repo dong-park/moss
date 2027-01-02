@@ -59,6 +59,7 @@ import { ConnectionHandlesLayer } from "./connectors/ConnectionHandles";
 import { isUrlOnly } from "@/state/cardContent";
 import { createLinkMemo, EMPTY_LINK_CONTENT } from "./linkMemo";
 import { handleUndoKeyDown, isTypingTarget, isUndoZKey } from "./undoKeys";
+import { windowOwnsKeys } from "./keyOwner";
 import { serializeBlock } from "@/state/blocks";
 import {
   DROP_STACK_OFFSET_PX,
@@ -312,6 +313,7 @@ export function Canvas() {
         : undefined;
 
     const onPaste = (e: ClipboardEvent) => {
+      if (windowOwnsKeys(e)) return;
       // 입력 중(카드 편집 input·textarea·contenteditable)이면 기본 붙여넣기에 양보.
       const active = document.activeElement as HTMLElement | null;
       if (active?.matches("input, textarea, [contenteditable='true']")) return;
@@ -367,6 +369,7 @@ export function Canvas() {
     };
     // ⌘C — 고른 카드의 글을 시스템 클립보드에 쓴다(남은 이미지가 다시 붙지 않게).
     const onCopy = (e: ClipboardEvent) => {
+      if (windowOwnsKeys(e)) return;
       const active = document.activeElement as HTMLElement | null;
       if (active?.matches("input, textarea, [contenteditable='true']")) return;
       handleCardCopy(e);
@@ -477,6 +480,7 @@ export function Canvas() {
     const isTyping = () => isTypingTarget(document.activeElement);
 
     const onDown = (e: KeyboardEvent) => {
+      if (windowOwnsKeys(e)) return;
       // 빈 캔버스 우클릭 메뉴가 열려 있으면 Escape는 메뉴 닫기만 수행한다.
       if (contextMenuOpen && e.key === "Escape") return;
       // FEAT-connectors: 연결 드래그 중이면 이 핸들러가 Escape를 먼저 잡아 부모 보드로
