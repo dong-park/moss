@@ -1138,7 +1138,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     setEditing(card.id);
   };
 
-  // 마카 획의 주인 규칙은 strokeOwner 한 곳이다 — 포스트잇만 자기 획 레이어를 단다(W9).
+  // 마카 획의 주인 규칙은 strokeOwner 한 곳이다 — 포스트잇과 사진만 자기 획 레이어를 단다(W9).
   const ownsStickyStrokes = strokeOwnerOfCard(card).kind === "sticky";
 
   const cardNode = (
@@ -1251,7 +1251,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         onCommitEdit={() => setEditing(null)}
       />
 
-      {/* wall-marker n5: 포스트잇 위 마카 획 — 옛 메모 펜 획도 여기서 보인다. */}
+      {/* wall-marker n5: 포스트잇·사진 위 마카 획 — 옛 메모 펜 획도 여기서 보인다. */}
       {ownsStickyStrokes && (
         <StickyStrokeLayer
           card={card}

@@ -15,8 +15,10 @@ import { drawingToolFor, isPhoneViewport } from "@/state/marker/heldTool";
 import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { MARKER_COLOR_VALUE } from "@/state/marker/tokens";
 import { DrawingLayer, type DrawingLayerHandle } from "./cards/_shared/DrawingLayer";
+import { ERASER_THRESHOLD } from "./cards/_shared/useDrawing";
 import { clientToCardLocal, scaleFromBounds } from "./cards/_shared/stickyGeometry";
 import { cardRotationDeg } from "./memoVariety";
+import { PHOTO_INK_WIDTH } from "./cards/photo/PhotoInk";
 
 /* ─────────────────────────────────────────────────────────────
  * wall-marker n5 — 포스트잇 위 마카 획.
@@ -27,6 +29,9 @@ import { cardRotationDeg } from "./memoVariety";
  *
  * 좌표: 포스트잇은 기울어 있다(D7=A). 화면 좌표에서 회전·줌을 풀어 포스트잇 자기 좌표로
  * 저장한다 — 그러면 옮기거나 열어도 같은 자리다. 포스트잇 가장자리에서 잘린다(D4=A).
+ *
+ * 사진 카드도 같은 레이어를 쓴다. 사진은 크기가 바뀌므로 폭을 [[PHOTO_INK_WIDTH]]로 본 좌표로
+ * 저장한다 — 사진을 늘이면 글씨 자리도 함께 늘고, 굵기는 벽 획을 늘일 때처럼 그대로다.
  *
  * 안 들었어도 태블릿 펜이 닿으면 마지막 마카로 그린다(D5=A). 이 레이어는 안 든 동안
  * pointer-events:none이라(손가락은 끌기·이동으로 통과) 펜의 pointerdown은 카드 껍데기가
@@ -39,7 +44,7 @@ export interface StickyStrokeHandle {
 }
 
 interface Props {
-  card: Pick<Card, "id" | "kind" | "width" | "height" | "overlay">;
+  card: Pick<Card, "id" | "kind" | "width" | "height" | "overlay" | "rotation" | "attachmentRef">;
   /** 카드 껍데기(회전·줌이 걸린 상자). 화면 좌표 → 자기 좌표 변환의 기준이다. */
   boxRef: RefObject<HTMLElement | null>;
   /** 포스트잇 높이. 정사각이 아닌 흰 앞면(링크·할 일)은 측정 전까지 없다. */
@@ -57,6 +62,7 @@ export const StickyStrokeLayer = memo(function StickyStrokeLayer({
   const lastMarkerColor = useWorkspace((s) => s.lastMarkerColor);
   const markerWidth = useWorkspace((s) => s.markerWidth);
   const setOverlay = useWorkspace((s) => s.setOverlay);
+  const unitPx = card.kind === "photo" ? card.width / PHOTO_INK_WIDTH : 1;
 
   const toLocal = useCallback(
     (clientX: number, clientY: number) => {
@@ -65,7 +71,7 @@ export const StickyStrokeLayer = memo(function StickyStrokeLayer({
         width: el?.offsetWidth || card.width,
         height: el?.offsetHeight || height || card.width,
       };
-      const deg = cardRotationDeg(card.id, card.kind);
+      const deg = card.rotation || cardRotationDeg(card.id, card.kind);
       const rect = el?.getBoundingClientRect();
       const scale = scaleFromBounds(
         rect?.width ?? 0,
@@ -76,9 +82,10 @@ export const StickyStrokeLayer = memo(function StickyStrokeLayer({
       const center = rect
         ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
         : { x: 0, y: 0 };
-      return clientToCardLocal({ x: clientX, y: clientY }, center, box, scale, deg);
+      const p = clientToCardLocal({ x: clientX, y: clientY }, center, box, scale, deg);
+      return unitPx === 1 ? p : { x: +(p.x / unitPx).toFixed(1), y: +(p.y / unitPx).toFixed(1) };
     },
-    [boxRef, card.id, card.kind, card.width, height],
+    [boxRef, card.id, card.kind, card.width, card.rotation, height, unitPx],
   );
 
   const onChange = useCallback(
@@ -98,7 +105,9 @@ export const StickyStrokeLayer = memo(function StickyStrokeLayer({
     (e: React.PointerEvent<Element>) => {
       const s = useWorkspace.getState();
       // 이 포스트잇의 획이 아니면(주인 규칙 한 곳: strokeOwner) 시작하지 않는다.
-      if (strokeOwnerOfCard({ id: card.id, kind: card.kind }).kind !== "sticky") return;
+      if (strokeOwnerOfCard(card).kind !== "sticky") return;
+      // 사진의 크기·돌리기 손잡이와 크게 보기 단추는 펜으로도 눌린다.
+      if (card.kind === "photo" && (e.target as Element).closest("[data-resize-handle],[data-sticker-rotate-handle],[data-card-expand]")) return;
       if (e.currentTarget.closest("[data-canvas-root]")?.getAttribute("data-space-pan") === "true") return;
       if (s.heldTool) return; // 든 동안은 레이어가 직접 받는다
       if (s.editingId === card.id) return;
@@ -109,14 +118,14 @@ export const StickyStrokeLayer = memo(function StickyStrokeLayer({
       if (!drawingHandleRef.current) flushSync(() => setPenEntered(true));
       drawingHandleRef.current?.onPointerDown(e);
     },
-    [card.id, card.kind, drawingHandleRef],
+    [card, drawingHandleRef],
   );
   useImperativeHandle(handleRef, () => ({ begin }), [begin]);
 
   const drawTool = drawingToolFor(heldTool, "pen", lastMarkerColor);
   const isCloth = drawTool?.kind === "cloth";
   const color = drawTool && drawTool.kind === "marker" ? drawTool.color : "black";
-  const clip = height !== undefined ? { width: card.width, height } : true;
+  const clip = height !== undefined ? { width: card.width / unitPx, height: height / unitPx } : true;
 
   const hasStrokes = (card.overlay ?? "") !== "";
   if (!hasStrokes && heldTool === null && !penEntered) return null;
@@ -138,6 +147,8 @@ export const StickyStrokeLayer = memo(function StickyStrokeLayer({
         // 종이 위 검정 잉크는 재질·테마와 상관없이 마카 검정이다.
         stroke={MARKER_COLOR_VALUE.black}
         toLocal={toLocal}
+        unitPx={unitPx}
+        eraserRadius={unitPx === 1 ? undefined : ERASER_THRESHOLD / unitPx}
         clip={clip}
         cursor={heldTool ? "inherit" : "default"}
         onChange={onChange}
