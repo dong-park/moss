@@ -36,6 +36,7 @@ import {
   type DockToolId,
 } from "./dockTools";
 import { MarkerTray } from "./MarkerTray";
+import { dockSlotRef } from "./dockSlot";
 import { useFinder } from "@/components/finder/finderStore";
 import { StickerPicker } from "./StickerPicker";
 import { useStickerPicker } from "./stickerPickerStore";
@@ -183,6 +184,10 @@ export function Dock({
   const fabRef = useRef<HTMLButtonElement>(null);
   const createdFromMenu = useRef(false);
   const dockRef = useRef<HTMLDivElement>(null);
+  const attachDock = useCallback((el: HTMLDivElement | null) => {
+    dockRef.current = el;
+    dockSlotRef(el);
+  }, []);
   const [canvasWidth, setCanvasWidth] = useState(FALLBACK_VIEWPORT_WIDTH);
   const [reducedMotion, setReducedMotion] = useState(false);
   // 이름표를 보여줄 아이콘 — 바뀔 때만 setState(렌더). 크기는 아래 MotionValue가 맡는다.
@@ -499,7 +504,7 @@ export function Dock({
     <StickerPicker />
     {fab}
     <motion.div
-      ref={dockRef}
+      ref={attachDock}
       data-canvas-control="dock"
       data-compact={compact}
       data-mobile-more-open={compact && moreOpen}

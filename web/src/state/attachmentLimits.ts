@@ -26,5 +26,9 @@ export const IMAGE_FORMATS = {
 export const SUPPORTED_IMAGE_TYPES = new Set(Object.keys(IMAGE_FORMATS));
 export const IMAGE_FORMAT_LABELS = Object.values(IMAGE_FORMATS).join(" · ");
 
+export function isAllowedImage(file: Blob): boolean {
+  return SUPPORTED_IMAGE_TYPES.has(file.type) && file.size <= MAX_IMAGE_BYTES;
+}
+
 /** File pickers use the same supported image types as validation. */
 export const IMAGE_ACCEPT = [...SUPPORTED_IMAGE_TYPES].join(",");

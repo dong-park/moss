@@ -2,7 +2,7 @@
 
 import { useRef, useState, type RefObject } from "react";
 import type { HandwritingPoint } from "@/state/cardContent";
-import { canPointerDraw, isPalmTouch } from "@/state/marker/penInput";
+import { canPointerDraw, isPalmTouch, muteFollowingMouse } from "@/state/marker/penInput";
 import {
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH,
@@ -631,6 +631,7 @@ export function useDrawing({
 
     e.stopPropagation();
     e.preventDefault();
+    if (e.pointerType === "pen") muteFollowingMouse();
     drawingPointerRef.current = e.pointerId;
     penStrokeRef.current = viaPen;
     svgRef.current?.setPointerCapture?.(e.pointerId);

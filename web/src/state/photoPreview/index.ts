@@ -13,8 +13,11 @@ interface Waiter {
   done: (preview: Blob | null) => void;
 }
 
-/** 1200만 화소 한 장을 풀면 약 50MB다. 한꺼번에 풀지 않는다. */
-const CONCURRENCY = 3;
+/**
+ * 1200만 화소 한 장을 풀면 약 50MB다. 여러 장을 겹쳐 풀면 사진이 많은 판을 처음 열 때
+ * 메모리가 크게 솟아, 메모리가 적은 아이패드에 부담이 된다. 늦게 뜨더라도 한 장씩 만든다.
+ */
+const CONCURRENCY = 1;
 const MAKE_TIMEOUT_MS = 15_000;
 const WORKER_IDLE_MS = 5_000;
 /** "이 사진은 원본을 쓴다"는 표시. 쓰다 만 빈 파일과 가르려고 한 글자를 둔다. */

@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import { MIN_SCALE, MAX_SCALE, useWorkspace } from "@/state/workspace";
 
-import { isPenDevice, isPalmTouch } from "@/state/marker/penInput";
+import { isAfterPenTouch, isPenDevice, isPalmTouch, muteFollowingMouse } from "@/state/marker/penInput";
 import { strokeOwnerOf } from "@/state/marker/strokeOwner";
 import { activeResizePointerId, cancelActiveResize } from "./resizeSession";
 import { finishMobileConnection, useMobileCanvas } from "./mobileCanvas";
@@ -95,7 +95,9 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       track(e);
       if (points.size > 1) { blankTap = false; cancelDrag(); return; }
       pinchMin = Math.min(useWorkspace.getState().viewport.scale, MIN_SCALE);
-      card = host;
+      const afterPen = !connecting && isAfterPenTouch(e.pointerId);
+      if (afterPen) muteFollowingMouse();
+      card = afterPen ? null : host;
       origin = { clientX: e.clientX, clientY: e.clientY };
       pending = !!card;
       blankTap = !card && !connecting;

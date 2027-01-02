@@ -6,6 +6,8 @@
  * 2. 펜이 닿아 있는 동안의 터치는 손바닥이다. window 캡처 단계에서 삼켜 어떤 화면도 못 보게 한다.
  *    펜보다 먼저 닿아 있던 터치는 pointercancel을 대신 보내 하던 일을 거두게 한 뒤 삼킨다.
  *    한 번 거른 터치는 펜을 뗀 뒤에도 그 손을 뗄 때까지 거른다.
+ * 3. 펜을 뗀 직후에 닿은 터치는 획 사이에 내려앉은 손바닥일 수 있다. 화면 이동만 하고 고르지 않는다.
+ * 4. 획이나 3의 터치 뒤에 브라우저가 이어 보내는 마우스 이벤트는 삼킨다 — 방금 쓴 획을 고르지 않게 한다.
  * ───────────────────────────────────────────────────────────── */
 
 import { useEffect, useSyncExternalStore } from "react";
@@ -60,6 +62,11 @@ const palms = new Set<number>();
 // TouchEvent의 identifier는 pointerId와 다른 번호라 따로 센다.
 const touchIds = new Set<number>();
 const palmTouchIds = new Set<number>();
+/** 펜을 뗀 직후에 닿은 터치(pointerId). */
+const afterPenTouches = new Set<number>();
+let lastPenUpAt = -Infinity;
+/** 마지막 누름에 이어 오는 마우스 이벤트를 삼킬까. 다음 누름에서 풀린다. */
+let muteMouse = false;
 let lastDownType = "";
 let cancelling = false;
 
@@ -69,6 +76,23 @@ let cancelling = false;
  */
 export function isPalmTouch(pointerId: number): boolean {
   return palms.has(pointerId);
+}
+
+/** 펜을 뗀 뒤 이 시간 안에 닿은 터치는 고르기로 읽지 않는다. */
+export const AFTER_PEN_MS = 800;
+
+export function isAfterPenTouch(pointerId: number): boolean {
+  return afterPenTouches.has(pointerId);
+}
+
+/** 이번 누름은 쓰기나 이동이다 — 이어 오는 mousedown·click을 아무도 못 보게 한다. */
+export function muteFollowingMouse(): void {
+  muteMouse = true;
+}
+
+function onMouse(e: MouseEvent): void {
+  // 키보드로 누른 버튼의 click은 detail이 0이고 포인터와 무관하다.
+  if (muteMouse && e.detail !== 0) swallow(e);
 }
 
 function swallow(e: Event): void {
@@ -103,6 +127,7 @@ function onPenDown(id: number): void {
 
 function onDown(e: PointerEvent): void {
   lastDownType = e.pointerType;
+  muteMouse = false;
   if (e.pointerType === "pen") {
     onPenDown(e.pointerId);
     return;
@@ -110,6 +135,8 @@ function onDown(e: PointerEvent): void {
   if (e.pointerType !== "touch") return;
   palms.delete(e.pointerId); // 놓친 pointerup 뒤 같은 번호로 새로 닿았다.
   touches.set(e.pointerId, e.target);
+  if (Date.now() - lastPenUpAt < AFTER_PEN_MS) afterPenTouches.add(e.pointerId);
+  else afterPenTouches.delete(e.pointerId);
   if (pens.size === 0) return;
   palms.add(e.pointerId);
   swallow(e);
@@ -126,7 +153,7 @@ function onEnd(e: PointerEvent): void {
   if (palms.has(e.pointerId)) swallow(e);
   // 포인터 캡처가 풀리거나 다른 요소로 옮겨 간 것은 뗀 것이 아니다.
   if (e.type === "lostpointercapture") return;
-  pens.delete(e.pointerId);
+  if (pens.delete(e.pointerId)) lastPenUpAt = Date.now();
   touches.delete(e.pointerId);
   palms.delete(e.pointerId);
 }
@@ -166,6 +193,9 @@ function reset(): void {
   palms.clear();
   touchIds.clear();
   palmTouchIds.clear();
+  afterPenTouches.clear();
+  lastPenUpAt = -Infinity;
+  muteMouse = false;
 }
 
 function onHidden(): void {
@@ -173,6 +203,7 @@ function onHidden(): void {
 }
 
 const ENDS = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+const MICE = ["mousedown", "mouseup", "click", "dblclick"] as const;
 const TOUCHES = ["touchstart", "touchmove", "touchend", "touchcancel"] as const;
 let installs = 0;
 
@@ -182,6 +213,7 @@ function install(): () => void {
     window.addEventListener("pointermove", onMove, { capture: true, passive: false });
     for (const type of ENDS) window.addEventListener(type, onEnd, true);
     for (const type of TOUCHES) window.addEventListener(type, onTouch, { capture: true, passive: false });
+    for (const type of MICE) window.addEventListener(type, onMouse, true);
     window.addEventListener("contextmenu", onContextMenu, true);
     window.addEventListener("blur", reset);
     document.addEventListener("visibilitychange", onHidden);
@@ -192,6 +224,7 @@ function install(): () => void {
     window.removeEventListener("pointermove", onMove, true);
     for (const type of ENDS) window.removeEventListener(type, onEnd, true);
     for (const type of TOUCHES) window.removeEventListener(type, onTouch, true);
+    for (const type of MICE) window.removeEventListener(type, onMouse, true);
     window.removeEventListener("contextmenu", onContextMenu, true);
     window.removeEventListener("blur", reset);
     document.removeEventListener("visibilitychange", onHidden);

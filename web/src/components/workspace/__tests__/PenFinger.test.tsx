@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/Provider";
-import { __resetPenInputForTest, isPenDevice, PEN_DEVICE_KEY } from "@/state/marker/penInput";
+import { AFTER_PEN_MS, __resetPenInputForTest, isPenDevice, PEN_DEVICE_KEY } from "@/state/marker/penInput";
 import { useWorkspace } from "@/state/workspace";
 import { Canvas } from "../Canvas";
 import { useMobileCanvas } from "../mobileCanvas";
@@ -148,11 +148,12 @@ describe("2. 펜을 쓴 기기의 손가락은 도구를 들고도 이동만 한
 
   it("도구를 안 들면 톡 쳐서 고르고 길게 눌러 옮긴다", () => {
     const { root, card } = mount();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     usedPen(root);
+    act(() => vi.advanceTimersByTime(AFTER_PEN_MS)); // 펜을 뗀 직후의 터치는 고르지 않는다(7번).
     point("touch", card, "down", 1, 150, 150);
     point("touch", card, "up", 1, 150, 150);
     expect(ws().selectedIds).toEqual([memo]);
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     point("touch", card, "down", 2, 150, 150);
     act(() => vi.advanceTimersByTime(450));
     point("touch", window, "move", 2, 200, 150);
@@ -342,4 +343,98 @@ it("6. 펜을 쓴 기기에서 도구를 안 들어도 펜은 벽과 메모에 �
   expect(inkOf()).toBe(1);
   fireEvent.mouseDown(root);
   expect(ws().heldTool).toBeNull();
+});
+
+describe("7. 펜으로 쓰는 동안 크기 조절과 메모 막대가 뜨지 않는다", () => {
+  /** 탭 뒤에 브라우저가 이어 보내는 마우스 이벤트. */
+  const mouseEcho = (target: Element, x: number, y: number) => {
+    for (const type of ["mouseDown", "mouseUp", "click"] as const) fireEvent[type](target, { button: 0, detail: 1, clientX: x, clientY: y });
+  };
+  const penOnMemo = (card: Element, ink: () => Element) => {
+    point("pen", card, "down", 9, 120, 120);
+    point("pen", ink(), "move", 9, 150, 150);
+    point("pen", ink(), "up", 9, 150, 150);
+  };
+  const wallHandles = (root: Element) => root.querySelectorAll("[data-wall-resize-handle]").length;
+
+  it("벽에 쓴 펜 뒤에 마우스 이벤트가 따라와도 방금 쓴 획을 고르지 않는다", () => {
+    const { root } = mount();
+    drag("pen", root, 9, [500, 500], [505, 505]);
+    mouseEcho(root, 505, 505);
+    expect(ws().wallStrokes).toHaveLength(1);
+    expect(ws().selectedWallStrokeIds).toEqual([]);
+    expect(wallHandles(root)).toBe(0);
+  });
+
+  it("메모에 쓴 펜 뒤에 마우스 이벤트가 따라와도 메모를 고르지 않는다", () => {
+    const { card, ink } = mount();
+    penOnMemo(card, ink);
+    mouseEcho(card, 150, 150);
+    expect(inkOf()).toBe(1);
+    expect(ws().selectedIds).toEqual([]);
+  });
+
+  it("펜을 뗀 직후 메모에 닿은 손바닥은 톡 쳐도 오래 얹혀도 메모를 고르지 않는다", () => {
+    const { card, ink } = mount();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    penOnMemo(card, ink);
+    act(() => vi.advanceTimersByTime(200));
+    point("touch", card, "down", 1, 180, 180);
+    point("touch", card, "up", 1, 180, 180);
+    mouseEcho(card, 180, 180);
+    expect(ws().selectedIds).toEqual([]);
+    point("touch", card, "down", 2, 180, 180);
+    act(() => vi.advanceTimersByTime(600));
+    expect(ws().draggingId).toBeNull();
+    point("touch", card, "up", 2, 180, 180);
+    expect(ws().selectedIds).toEqual([]);
+  });
+
+  it("펜을 뗀 직후에도 손가락으로 메모 위에서 화면을 옮긴다", () => {
+    const { card, ink } = mount();
+    penOnMemo(card, ink);
+    drag("touch", card, 1, [150, 150], [190, 180]);
+    expect(ws().viewport).toEqual({ x: 40, y: 30, scale: 1 });
+  });
+
+  it("펜을 떼고 잠시 지나면 손가락으로 메모를 고른다", () => {
+    const { card, ink } = mount();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    penOnMemo(card, ink);
+    act(() => vi.advanceTimersByTime(1000));
+    point("touch", card, "down", 1, 180, 180);
+    point("touch", card, "up", 1, 180, 180);
+    expect(ws().selectedIds).toEqual([memo]);
+  });
+
+  it("남아 있던 선택은 펜으로 벽이나 메모에 쓰면 풀린다", () => {
+    const { root, card } = mount();
+    drag("pen", root, 9, [500, 500], [540, 540]);
+    const id = ws().wallStrokes[0].id;
+    act(() => ws().selectWallStrokes([id]));
+    expect(wallHandles(root)).toBe(8);
+    drag("pen", root.querySelector("[data-wall-selection]")!, 9, [520, 520], [530, 530]);
+    expect(wallHandles(root)).toBe(0);
+    expect(ws().wallStrokes).toHaveLength(2);
+    act(() => ws().selectOne(memo));
+    point("pen", card, "down", 9, 120, 120);
+    expect(ws().selectedIds).toEqual([]);
+  });
+
+  it("펜을 쓴 뒤에도 마우스로 획을 고르고, 손가락으로 누른 버튼은 눌린다", () => {
+    const { root } = mount();
+    drag("pen", root, 9, [500, 500], [505, 505]);
+    const button = document.createElement("button");
+    const clicked = vi.fn();
+    button.addEventListener("click", clicked);
+    document.body.append(button);
+    point("touch", button, "down", 1, 10, 10);
+    point("touch", button, "up", 1, 10, 10);
+    mouseEcho(button, 10, 10);
+    button.remove();
+    expect(clicked).toHaveBeenCalledOnce();
+    point("mouse", root, "down", 2, 505, 505);
+    mouseEcho(root, 505, 505);
+    expect(ws().selectedWallStrokeIds).toHaveLength(1);
+  });
 });
