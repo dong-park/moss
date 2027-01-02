@@ -4,6 +4,29 @@
 export const PREVIEW_LONG_SIDE = 640;
 /** 긴 변이 이 이하인 원본은 줄여도 얻는 것이 적어 그대로 쓴다. */
 export const SMALL_ORIGINAL_SIDE = 960;
+
+/**
+ * 미리보기를 쓰는 자리마다 만드는 크기. `side`는 긴 변, 긴 변이 `keep` 이하인 원본은 그대로 쓴다.
+ * 배경은 판 전체에 크게 깔려 640px로는 흐리다. 확대해도 4096px(펼치면 약 50MB)을 넘기지 않는다.
+ */
+export const PREVIEW_SIZES = {
+  photo: { side: PREVIEW_LONG_SIDE, keep: SMALL_ORIGINAL_SIDE, quality: 0.85 },
+  // 2304px이면 판을 아이패드 화면(긴 변 2360px)에 꽉 채워도 흐리지 않아, 전체 보기에서 큰 그림을 만들지 않는다.
+  // 배경은 일정표처럼 작은 글씨가 많아 글자 둘레가 덜 뭉개지게 저장한다.
+  background: { side: 2304, keep: 2560, quality: 0.95 },
+  backgroundZoomed: { side: 4096, keep: 4096, quality: 0.95 },
+} as const;
+export type PreviewSize = keyof typeof PREVIEW_SIZES;
+
+/** 줄인 그림의 치수. 원본을 그대로 쓰는 것이 나으면 null이다. */
+export function previewDimensions(size: PreviewSize, w: number, h: number): { width: number; height: number } | null {
+  const { side, keep } = PREVIEW_SIZES[size];
+  const longSide = Math.max(w, h);
+  if (longSide <= keep) return null;
+  const ratio = side / longSide;
+  return { width: Math.max(1, Math.round(w * ratio)), height: Math.max(1, Math.round(h * ratio)) };
+}
+
 /** 이만큼까지 늘려 그리는 것은 눈에 띄지 않는다. */
 const STRETCH_LIMIT = 1.05;
 
@@ -31,6 +54,14 @@ export async function previewSource(blob: Blob): Promise<"jpeg" | "png" | "webp"
   return null;
 }
 
+/** PNG의 폭과 높이. 그림을 풀지 않고 맨 앞 조각(IHDR)에서 읽는다. */
+export async function pngSize(blob: Blob): Promise<{ w: number; h: number } | null> {
+  const head = await read(blob, 0, 24);
+  if (head.length < 24 || !startsWith(head, PNG)) return null;
+  const view = new DataView(head.buffer);
+  return { w: view.getUint32(16), h: view.getUint32(20) };
+}
+
 /** 움직이는 PNG는 그림 데이터(IDAT) 앞에 acTL 조각이 있다. */
 async function isAnimatedPng(blob: Blob): Promise<boolean> {
   let at = PNG.length;
@@ -51,7 +82,7 @@ export function wholePreview(bytes: Uint8Array): "image/jpeg" | "image/png" | nu
   return null;
 }
 
-/** 자리를 꽉 채워(object-cover) 그릴 때 미리보기가 늘어나 흐려지는가. width·height는 판 좌표다. */
+/** 자리를 꽉 채워(object-cover·object-fill) 그릴 때 미리보기가 늘어나 흐려지는가. width·height는 판 좌표다. */
 export function needsOriginal(view: {
   width: number;
   height: number;

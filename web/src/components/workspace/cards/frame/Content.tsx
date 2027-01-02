@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useWorkspace } from "@/state/workspace";
+import { FRAME_DEFAULT_HEIGHT, useWorkspace } from "@/state/workspace";
 import type { Card } from "@/state/workspace";
 import { decodeFrameConfig } from "@/state/frameContent";
+import { BoardPhoto } from "../photo/BoardPhoto";
 import { usePhotoUrl } from "../photo/usePhotoUrl";
 import { useT } from "@/i18n/Provider";
 import { isCommitEnter } from "../../ime";
@@ -66,12 +67,14 @@ export function FrameCardContent({ card }: { card: Card }) {
           style={{ borderRadius: 9 }}
         >
           {bg.state === "ready" && bg.url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={bg.url}
+            <BoardPhoto
+              key={bg.url}
+              use="background"
+              url={bg.url}
+              storedRef={bg.storedRef}
+              width={card.width}
+              height={card.height ?? FRAME_DEFAULT_HEIGHT}
               alt=""
-              draggable={false}
-              className="pointer-events-none h-full w-full select-none object-fill"
             />
           ) : bg.state === "missing" ? (
             <div className="flex h-full w-full items-center justify-center px-2 text-center text-xs text-text-soft">
