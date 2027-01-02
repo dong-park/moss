@@ -37,6 +37,7 @@
       "edit": "편집",
       "done": "완료",
       "backToBoard": "보드로",
+      "overwrittenKept": "다른 곳에서 동시에 고친 글은 휴지통에 남겼어요",
       "move": "이동",
       "moveHint": "끌어서 이동",
       "cardActions": "선택한 카드 조작",

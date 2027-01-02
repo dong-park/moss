@@ -14,6 +14,7 @@
  *  - editing=true  → 편집 가능(더블클릭 진입). blur 시 onBlur.
  * editable이 바뀌면 에디터를 재생성(deps)해 최신 value로 다시 마운트한다.
  * 편집 중에는 value를 deps에서 제외해 키스트로크마다 remount(커서 소실)를 막는다.
+ * 편집 중 밖에서 바뀐 value는 달라진 자리만 문서에 넣는다(replaceBody).
  * ───────────────────────────────────────────────────────────── */
 
 import { useT } from "@/i18n/Provider";
@@ -33,8 +34,10 @@ import {
   defaultValueCtx,
   editorViewCtx,
   editorViewOptionsCtx,
+  parserCtx,
   serializerCtx,
 } from "@milkdown/core";
+import type { Ctx } from "@milkdown/ctx";
 import { listenerCtx } from "@milkdown/plugin-listener";
 import { nord } from "@milkdown/theme-nord";
 import { Milkdown, MilkdownProvider, useEditor } from "@milkdown/react";
@@ -49,7 +52,9 @@ import { markdownPlaceholder } from "./markdownPlaceholder";
 import { BubbleMenuHost } from "./editor/BubbleMenuHost";
 import { EditorRegion } from "./editor/EditorRegion";
 import { registerMemoBodyFocus } from "./memoTitleFocus";
+import { acquireExitFlush } from "./editor/useFlushOnExit";
 import { registerEditFlush } from "@/state/editFlush";
+import { newBoardId } from "@/state/boardIds";
 
 import "@milkdown/theme-nord/style.css";
 import "prosemirror-view/style/prosemirror.css";
@@ -59,6 +64,8 @@ export type MarkdownEditorProps = {
   editable: boolean;
   autoFocus?: boolean;
   onChange: (markdown: string) => void;
+  /** 안 내보낸 내 글이 밖에서 온 본문을 덮었다. copyId는 편집기가 떠 있는 동안 하나다. */
+  onOverwritten?: (body: string, copyId: string) => void;
   /** blur 시 새 포커스 대상(relatedTarget)을 넘긴다 — 카드 스코프 blur 가드용(AC-3). */
   onBlur?: (relatedTarget: EventTarget | null) => void;
   // 펼치기 모달 본문이면 true — 포커스 링과 placeholder 힌트를 끈다(모달은
@@ -78,20 +85,61 @@ function useIsClient() {
   );
 }
 
-export function MilkdownInner({ value, editable, onChange, onBlur, expanded, cardId, autoFocus = true }: MarkdownEditorProps) {
+/** 밖에서 온 본문을 아직 못 넣을 때 다시 보는 간격. */
+const INCOMING_RETRY_MS = 100;
+
+/**
+ * 편집기 문서를 `markdown`으로 맞춘다. 달라진 자리만 바꿔 커서를 지키고, 되돌리기 기록에는
+ * 넣지 않는다 — 내 ⌘Z가 남의 글을 지우면 안 된다.
+ */
+function replaceBody(ctx: Ctx, markdown: string): void {
+  const view = ctx.get(editorViewCtx);
+  const { doc, selection, storedMarks } = view.state;
+  const next = ctx.get(parserCtx)(markdown);
+  const start = doc.content.findDiffStart(next.content);
+  const end = doc.content.findDiffEnd(next.content);
+  if (start === null || !end) return;
+  const overlap = Math.max(0, start - Math.min(end.a, end.b));
+  const endA = end.a + overlap;
+  const endB = end.b + overlap;
+  let tr = view.state.tr.replace(start, endA, next.slice(start, endB));
+  // 양 끝 깊이가 달라 조각이 맞지 않으면 통째로 바꾼다.
+  const fits = tr.doc.eq(next);
+  if (!fits) tr = view.state.tr.replaceWith(0, doc.content.size, next.content);
+  // 커서가 바뀐 자리 안에 있었으면 끝으로 밀리지 않게 같은 위치에 둔다.
+  if (!fits || (selection.empty && selection.head > start && selection.head < endA)) {
+    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(selection.head, tr.doc.content.size))));
+  }
+  view.dispatch(tr.setMeta("addToHistory", false));
+  // 리스너는 addToHistory=false를 건너뛰어 옛 문서를 "앞 문서"로 쥔다. 그러면 내가 옛 글로
+  // 되고친 것을 모른다. 내용 없는 트랜잭션으로 지금 문서를 알린다.
+  view.dispatch(view.state.tr.setStoredMarks(storedMarks));
+}
+
+export function MilkdownInner({ value, editable, onChange, onOverwritten, onBlur, expanded, cardId, autoFocus = true }: MarkdownEditorProps) {
   // 콜백은 ref로 고정해 에디터 재생성 없이 최신 핸들러를 부른다.
   // ref 갱신은 render가 아닌 effect에서 (react-hooks/refs).
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
+  const onOverwrittenRef = useRef(onOverwritten);
   useEffect(() => {
     onChangeRef.current = onChange;
     onBlurRef.current = onBlur;
+    onOverwrittenRef.current = onOverwritten;
   });
   // cmd-z-undo n4: 마지막으로 내보낸 본문. flush와 리스너가 같은 글을 두 번 쓰지 않게 한다.
   const lastEmittedRef = useRef(value);
+  // 밖에서 바뀌었지만 아직 편집기에 못 넣은 본문. normalized는 편집기 직렬화를 거친 글이다.
+  const incomingRef = useRef<{ body: string; normalized: string } | null>(null);
+  const [copyId] = useState(newBoardId);
   const emit = (markdown: string) => {
     if (markdown === lastEmittedRef.current) return;
     lastEmittedRef.current = markdown;
+    const theirs = incomingRef.current;
+    incomingRef.current = null;
+    if (theirs && !markdown.includes(theirs.body.trim()) && !markdown.includes(theirs.normalized)) {
+      onOverwrittenRef.current?.(theirs.body, copyId);
+    }
     onChangeRef.current(markdown);
   };
   const emitRef = useRef(emit);
@@ -128,7 +176,8 @@ export function MilkdownInner({ value, editable, onChange, onBlur, expanded, car
           let destroyed = false;
           l.destroy(() => { destroyed = true; });
           l.updated((lctx, doc) => {
-            if (destroyed) return;
+            // 이미 내보냈거나 밖에서 받은 문서다 — 다시 쓰면 직렬화가 원문을 바꾼다.
+            if (destroyed || lastDocRef.current?.eq(doc)) return;
             lastDocRef.current = doc;
             emitRef.current(lctx.get(serializerCtx)(doc));
           });
@@ -196,6 +245,49 @@ export function MilkdownInner({ value, editable, onChange, onBlur, expanded, car
     if (!editable) return;
     return registerEditFlush(() => flushRef.current?.());
   }, [editable, get]);
+  useEffect(() => (editable ? acquireExitFlush() : undefined), [editable]);
+
+  // 밖에서 온 본문을 편집기에 넣는다. 조합 중이거나 안 내보낸 내 글이 있으면 false —
+  // 내 글이 나가면 emit이 이 본문을 덮인 글로 처리하고, 내 글이 없어지면 다음 번에 넣는다.
+  const receiveRef = useRef<(() => boolean) | null>(null);
+  useLayoutEffect(() => {
+    receiveRef.current = () => {
+      const incoming = incomingRef.current;
+      if (!incoming) return true;
+      let done = false;
+      get()?.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const last = lastDocRef.current;
+        if (last === null || view.composing || !view.state.doc.eq(last)) return;
+        incomingRef.current = null;
+        lastEmittedRef.current = incoming.body;
+        replaceBody(ctx, incoming.body);
+        lastDocRef.current = view.state.doc;
+        done = true;
+      });
+      return done;
+    };
+  });
+  // 읽기↔편집 전환은 편집기를 새로 만든다. 새 편집기가 뜰 때까지 받기를 미룬다.
+  useLayoutEffect(() => { lastDocRef.current = null; }, [editable]);
+  useLayoutEffect(() => {
+    incomingRef.current = null;
+    if (!editable) lastEmittedRef.current = value; // 읽기 전용은 value로 다시 뜬다.
+    if (value === lastEmittedRef.current) return; // 내가 내보낸 글이 되돌아왔다.
+    let normalized = value.trim();
+    if (lastDocRef.current) {
+      get()?.action((ctx) => { normalized = ctx.get(serializerCtx)(ctx.get(parserCtx)(value)).trim(); });
+    }
+    incomingRef.current = { body: value, normalized };
+    let timer: ReturnType<typeof setTimeout>;
+    const receive = () => {
+      if (!receiveRef.current?.()) timer = setTimeout(receive, INCOMING_RETRY_MS);
+    };
+    receive();
+    return () => clearTimeout(timer);
+    // get은 렌더마다 새 함수다. 본문이 바뀐 때만 돈다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, editable]);
 
   return (
     <>
@@ -243,6 +335,7 @@ export default function MarkdownEditor(props: MarkdownEditorProps) {
 export function ExpandedMarkdownEditor({
   value,
   onChange,
+  onOverwritten,
   overlay,
   titleSlot,
   fingerScroll = false,
@@ -253,6 +346,7 @@ export function ExpandedMarkdownEditor({
 }: {
   value: string;
   onChange: (markdown: string) => void;
+  onOverwritten?: MarkdownEditorProps["onOverwritten"];
   overlay?: ReactNode;
   /** Ink or an active drawing tool requires the original 720px line wrapping. */
   canonical?: boolean;
@@ -330,7 +424,7 @@ export function ExpandedMarkdownEditor({
         <div data-memo-body-column className={`moss-md relative text-[13px] ${styles.body}`}
           style={{ width: MEMO_CONTENT_WIDTH, padding: "6px 9px" }}>
           {isClient
-            ? <MilkdownInner value={value} editable={editable} autoFocus={autoFocus} expanded onChange={onChange} />
+            ? <MilkdownInner value={value} editable={editable} autoFocus={autoFocus} expanded onChange={onChange} onOverwritten={onOverwritten} />
             : <div className="whitespace-pre-wrap">{value}</div>}
           {overlay}
         </div>

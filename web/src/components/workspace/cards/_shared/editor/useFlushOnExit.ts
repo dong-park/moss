@@ -8,7 +8,10 @@
  *
  *  - 카드/모달 언마운트       → flushCard(id)  : 해당 카드만 즉시 기록 (AC-1)
  *  - 탭 닫기(beforeunload)    → flushAll()     : 대기 중인 전부 동기 put (AC-2)
- *  - 백그라운드 전환(hidden)  → flushAll()     : 모바일 등 beforeunload 미발화 보강
+ *  - 백그라운드 전환(hidden)·pagehide → flushAll() : 모바일 등 beforeunload 미발화 보강
+ *
+ * flushAll 전에 runEditFlush로 편집기에 남은 글(0.2초 디바운스)을 문서로 먼저 내보낸다.
+ * 메모 창이 떠 있으면 앞면 카드가 안 그려져도 돌아야 해서 편집기가 acquireExitFlush를 직접 건다.
  *
  * window/document 리스너는 **모듈 싱글톤 + 참조 카운트**로 단 한 벌만 단다(spec §6
  * "중복 리스너 금지"). 여러 메모가 동시에 열려도 핸들러는 하나뿐이고, 마지막 카드가
@@ -18,21 +21,30 @@
 
 import { useEffect } from "react";
 import { flushAll, flushCard } from "@/state/cardPersist";
+import { runEditFlush } from "@/state/editFlush";
 
 let refCount = 0;
 
-function handleBeforeUnload(): void {
+function handleLeave(): void {
   // 반환값/preventDefault 없음 → 종료를 막지 않고 대기분만 동기 flush.
+  runEditFlush();
   void flushAll();
 }
 
 function handleVisibilityChange(): void {
-  if (document.visibilityState === "hidden") void flushAll();
+  if (document.visibilityState === "hidden") handleLeave();
+}
+
+/** 나갈 때 flush하는 리스너를 잡는다. 돌려준 함수로 푼다. */
+export function acquireExitFlush(): () => void {
+  acquireGlobalListeners();
+  return releaseGlobalListeners;
 }
 
 function acquireGlobalListeners(): void {
   if (refCount === 0 && typeof window !== "undefined") {
-    window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("beforeunload", handleLeave);
+    window.addEventListener("pagehide", handleLeave);
     document.addEventListener("visibilitychange", handleVisibilityChange);
   }
   refCount += 1;
@@ -42,7 +54,8 @@ function releaseGlobalListeners(): void {
   refCount -= 1;
   if (refCount <= 0 && typeof window !== "undefined") {
     refCount = 0;
-    window.removeEventListener("beforeunload", handleBeforeUnload);
+    window.removeEventListener("beforeunload", handleLeave);
+    window.removeEventListener("pagehide", handleLeave);
     document.removeEventListener("visibilitychange", handleVisibilityChange);
   }
 }
