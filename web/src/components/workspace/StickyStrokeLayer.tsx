@@ -18,7 +18,7 @@ import { DrawingLayer, type DrawingLayerHandle } from "./cards/_shared/DrawingLa
 import { ERASER_THRESHOLD } from "./cards/_shared/useDrawing";
 import { clientToCardLocal, scaleFromBounds } from "./cards/_shared/stickyGeometry";
 import { cardRotationDeg } from "./memoVariety";
-import { PHOTO_INK_WIDTH } from "./cards/photo/PhotoInk";
+import { PHOTO_INK_WIDTH } from "@/state/cardContent";
 
 /* ─────────────────────────────────────────────────────────────
  * wall-marker n5 — 포스트잇 위 마카 획.

@@ -1,6 +1,6 @@
 import {
   CARD_MAX_HEIGHT, CARD_MAX_WIDTH, CARD_MIN_HEIGHT, CARD_MIN_WIDTH,
-  FRAME_MIN_HEIGHT, aspectForKind, clampFrameWidth, runAsUserAction,
+  FRAME_MIN_HEIGHT, aspectForKind, clampFrameWidth, photoSize, runAsUserAction,
   useWorkspace, type Card,
 } from "@/state/workspace";
 import { normalizeFrameBg, readFrameContent } from "@/state/frameContent";
@@ -47,8 +47,8 @@ function dimensions(card: Card, next: Resize): Dimensions | undefined {
     return { width: clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH), height: clamp(height, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT) };
   }
   if (isAutoHeightCard(card)) return { width: clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH) };
-  const ratio = card.kind === "photo" && card.height && card.height > 0
-    ? card.width / card.height : aspectForKind(card.kind);
+  if (card.kind === "photo") return photoSize(next.width, card.height ? card.width / card.height : 1);
+  const ratio = aspectForKind(card.kind);
   if (!Number.isFinite(ratio) || ratio <= 0) return;
   const min = Math.max(CARD_MIN_WIDTH, CARD_MIN_HEIGHT * ratio);
   const max = Math.min(CARD_MAX_WIDTH, CARD_MAX_HEIGHT * ratio);

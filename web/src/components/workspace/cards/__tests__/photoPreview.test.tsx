@@ -51,6 +51,19 @@ describe("판의 사진 카드", () => {
     expect(requestPreview.mock.calls[0][0]).toBe("opfs:board__x.jpg");
   });
 
+  it.each([["미리보기", true], ["원본", false]])("%s의 실제 크기를 알면 잘린 카드를 사진 비율로 맞춘다", async (_, hasPreview) => {
+    if (!hasPreview) requestPreview.mockResolvedValue(null);
+    useWorkspace.setState({ cards: [card] });
+    show();
+    await flush();
+    const img = document.querySelector<HTMLImageElement>("[data-photo-image] img")!;
+    Object.defineProperty(img, "naturalWidth", { value: 640 });
+    Object.defineProperty(img, "naturalHeight", { value: 80 });
+    fireEvent.load(img);
+    expect(useWorkspace.getState().cards[0]).toMatchObject({ width: 240, height: 30, y: 75 });
+    useWorkspace.setState({ cards: [] });
+  });
+
   it("만드는 동안에는 원본을 그리지 않는다", async () => {
     requestPreview.mockReturnValue(new Promise(() => {}));
     show();
