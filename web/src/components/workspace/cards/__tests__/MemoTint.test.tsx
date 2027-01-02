@@ -69,13 +69,34 @@ describe("cacheMemoPapers", () => {
     Reflect.deleteProperty(navigator, "serviceWorker");
   });
 
-  it("저장되지 않은 종이만 받는다", async () => {
-    const fetched = vi.fn(async () => new Response());
+  const stub = (ok: boolean) => {
+    const loaded: string[] = [];
     Object.defineProperty(navigator, "serviceWorker", { value: { ready: Promise.resolve() }, configurable: true });
     vi.stubGlobal("caches", { match: async (url: string) => (url === MEMO_PAPER_URLS[0] ? new Response() : undefined) });
-    vi.stubGlobal("fetch", fetched);
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload?: () => void;
+        onerror?: () => void;
+        set src(url: string) {
+          loaded.push(url);
+          queueMicrotask(() => (ok ? this.onload : this.onerror)?.());
+        }
+      },
+    );
+    return loaded;
+  };
+
+  it("저장되지 않은 종이만 받는다", async () => {
+    const loaded = stub(true);
     await cacheMemoPapers();
-    expect(fetched.mock.calls.map((c: unknown[]) => c[0])).toEqual(MEMO_PAPER_URLS.slice(1));
+    expect(loaded).toEqual(MEMO_PAPER_URLS.slice(1));
     expect(MEMO_PAPER_URLS).toHaveLength(6);
+  });
+
+  it("오프라인이면 첫 실패에서 조용히 멈춘다", async () => {
+    const loaded = stub(false);
+    await cacheMemoPapers();
+    expect(loaded).toEqual(MEMO_PAPER_URLS.slice(1, 2));
   });
 });

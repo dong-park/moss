@@ -18,6 +18,16 @@ export const MEMO_PAPER_URLS = [
   "/cards/v2/text.png",
 ];
 
+function loadImage(url: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.fetchPriority = "low";
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error(url));
+    img.src = url;
+  });
+}
+
 /**
  * 안 쓴 색도 한 번 받아 둔다. 서비스 워커가 저장하므로 오프라인에서 색을 바꿔도 종이가 보인다.
  * 이미 저장된 그림은 다시 받지 않는다.
@@ -25,12 +35,10 @@ export const MEMO_PAPER_URLS = [
 export async function cacheMemoPapers(): Promise<void> {
   if (!("serviceWorker" in navigator) || typeof caches === "undefined") return;
   await navigator.serviceWorker.ready;
-  for (const url of MEMO_PAPER_URLS) {
-    try {
-      if (!(await caches.match(url))) await fetch(url, { priority: "low" });
-    } catch {
-      return; // 오프라인이면 다음에 열 때 받는다.
-    }
+  try {
+    for (const url of MEMO_PAPER_URLS) if (!(await caches.match(url))) await loadImage(url);
+  } catch {
+    // 오프라인이면 다음에 열 때 받는다.
   }
 }
 
