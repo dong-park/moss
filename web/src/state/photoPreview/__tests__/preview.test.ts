@@ -108,44 +108,46 @@ describe("미리보기 캐시", () => {
 });
 
 describe("만드는 순서", () => {
-  it("동시에 셋까지만, 화면에 보이는 것부터 만든다", async () => {
+  it("한 번에 한 장만, 화면에 보이는 것 먼저, 그중 사진 먼저 만든다", async () => {
     const order: string[] = [];
     const finish: (() => void)[] = [];
     let running = 0, most = 0;
-    maker.mockImplementation(async (blob) => {
-      order.push(await blob.text());
+    maker.mockImplementation(async (blob, size) => {
+      order.push(`${await blob.text()}:${size}`);
       most = Math.max(most, ++running);
       await new Promise<void>((r) => finish.push(r));
       running--;
       return made();
     });
-    for (const n of ["1", "2", "3", "4", "5", "6"]) await putBlob(`${n}.jpg`, new Blob([n]));
-    const asks = [ask("opfs:1.jpg"), ask("opfs:2.jpg"), ask("opfs:3.jpg"), ask("opfs:4.jpg", false), ask("opfs:5.jpg", false), ask("opfs:6.jpg")];
+    const background = (ref: string, visible: boolean) =>
+      requestPicture(ref, "background", { signal: new AbortController().signal, isVisible: () => visible });
+    for (const n of ["1", "2", "3", "4", "5"]) await putBlob(`${n}.jpg`, new Blob([n]));
+    const asks: Promise<unknown>[] = [ask("opfs:1.jpg")];
     await tick();
-    expect(order.sort()).toEqual(["1", "2", "3"]);
-    finish.shift()!();
+    asks.push(background("opfs:2.jpg", false), ask("opfs:3.jpg", false), background("opfs:4.jpg", true), ask("opfs:5.jpg"));
     await tick();
-    expect(order[3]).toBe("6");
+    expect(order).toEqual(["1:photo"]);
     while (finish.length) { finish.shift()!(); await tick(); }
     await Promise.all(asks);
-    expect(most).toBe(3);
+    expect(order).toEqual(["1:photo", "5:photo", "4:background", "3:photo", "2:background"]);
+    expect(most).toBe(1);
   });
 
   it("기다리던 카드가 사라지면 만들지 않는다", async () => {
     let free: () => void = () => {};
     maker.mockImplementation(() => new Promise((r) => { const prev = free; free = () => { prev(); r(made()); }; }));
-    for (const n of ["1", "2", "3", "4"]) await putBlob(`${n}.jpg`, new Blob([n]));
+    for (const n of ["1", "2"]) await putBlob(`${n}.jpg`, new Blob([n]));
     const gone = new AbortController();
-    const asks = [ask("opfs:1.jpg"), ask("opfs:2.jpg"), ask("opfs:3.jpg")];
+    const first = ask("opfs:1.jpg");
     await tick();
-    const fourth = ask("opfs:4.jpg", true, gone.signal);
+    const second = ask("opfs:2.jpg", true, gone.signal);
     await tick();
     gone.abort();
-    expect(await fourth).toBeNull();
+    expect(await second).toBeNull();
     free();
-    await Promise.all(asks);
+    await first;
     await tick();
-    expect(maker).toHaveBeenCalledTimes(3);
+    expect(maker).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -276,32 +278,46 @@ describe("크기별 캐시 (판 배경)", () => {
     expect(await getPreviewFile("opfs:a.jpg")).not.toBeNull();
   });
 
-  it("배경은 한 번에 한 장만 풀고 그동안 사진은 계속 만든다", async () => {
-    const order: string[] = [];
-    const finish = new Map<string, () => void>();
-    maker.mockImplementation(async (blob, size) => {
-      const name = `${await blob.text()}:${size}`;
-      order.push(name);
-      await new Promise<void>((r) => finish.set(name, r));
-      return made();
-    });
-    for (const n of ["1", "2", "3"]) await putBlob(n, new Blob([n]));
-    const asks = [pick("opfs:1", "background"), pick("opfs:2", "background"), pick("opfs:1", "backgroundZoomed"), ask("opfs:3")];
-    await tick();
-    expect(order.sort()).toEqual(["1:background", "3:photo"]);
-    finish.get("1:background")!();
-    await tick();
-    expect(order).toHaveLength(3);
-    for (let i = 0; i < 4; i++) { for (const f of finish.values()) f(); await tick(); }
-    await Promise.all(asks);
-    expect(order).toHaveLength(4);
-  });
-
   it("내보내기와 첨부 목록에는 어느 크기도 들어가지 않는다", async () => {
     await makeAll("a.jpg");
     expect((await listBlobs()).map((f) => f.name)).toEqual(["a.jpg"]);
     const { attachments } = await collectAttachments([{ attachmentRef: "opfs:a.jpg" } as Note]);
     expect([...attachments.keys()]).toEqual(["opfs:a.jpg"]);
     expect(await attachments.get("opfs:a.jpg")!.text()).toBe("원본");
+  });
+});
+
+describe("워커", () => {
+  const workers: FakeWorker[] = [];
+  class FakeWorker {
+    alive = true;
+    jobs: string[] = [];
+    onmessage: ((e: unknown) => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor() { workers.push(this); }
+    postMessage(job: { original: Blob; size: string }) {
+      this.jobs.push(job.size);
+      setTimeout(() => this.onmessage?.({ data: { result: made() } }), 0);
+    }
+    terminate() { this.alive = false; }
+  }
+  beforeEach(() => {
+    workers.length = 0;
+    configurePreviewMaker(null);
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("배경은 새 워커에서 만들고 끝나면 바로 꺼, 큰 그림의 메모리를 돌려준다", async () => {
+    const pick = (size: PreviewSize) =>
+      requestPicture("opfs:w.jpg", size, { signal: new AbortController().signal, isVisible: () => true });
+    await putBlob("w.jpg", new Blob(["원본"]));
+    expect(await pick("photo")).toBeInstanceOf(Blob);
+    expect(workers.map((w) => w.alive)).toEqual([true]); // 사진은 이어서 쓰려고 잠시 둔다
+    expect(await pick("background")).toBeInstanceOf(Blob);
+    expect(await pick("backgroundZoomed")).toBeInstanceOf(Blob);
+    expect(workers.map((w) => w.jobs)).toEqual([["photo"], ["background"], ["backgroundZoomed"]]);
+    expect(workers.some((w) => w.alive)).toBe(false);
   });
 });

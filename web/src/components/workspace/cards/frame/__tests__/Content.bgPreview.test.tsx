@@ -90,6 +90,20 @@ describe("판 배경은 줄인 그림으로 그린다", () => {
     expect(sizesAsked()).toEqual(["background"]); // 큰 그림은 밑그림 다음에 만든다
   });
 
+  it("밑그림을 만드는 동안 확대했다가 줄이면 큰 그림을 만들지 않는다", async () => {
+    let give: (b: Blob) => void = () => {};
+    requestPicture.mockImplementation((_r: string, size: string) =>
+      size === "background" ? new Promise((r) => { give = r; }) : Promise.resolve(pictures.backgroundZoomed));
+    await zoom(3);
+    render(ui("opfs:x.jpg"));
+    await settle();
+    await zoom(0.5);
+    give(pictures.background as Blob);
+    await settle();
+    expect(srcs()).toEqual(["blob:base-1"]);
+    expect(sizesAsked()).toEqual(["background"]);
+  });
+
   it("선명한 그림을 만드는 동안 다시 줄이면 기다리지 않는다", async () => {
     let give: (b: Blob) => void = () => {};
     requestPicture.mockImplementation((_r: string, size: string) =>

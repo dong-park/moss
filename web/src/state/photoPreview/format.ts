@@ -54,6 +54,14 @@ export async function previewSource(blob: Blob): Promise<"jpeg" | "png" | "webp"
   return null;
 }
 
+/** PNG의 폭과 높이. 그림을 풀지 않고 맨 앞 조각(IHDR)에서 읽는다. */
+export async function pngSize(blob: Blob): Promise<{ w: number; h: number } | null> {
+  const head = await read(blob, 0, 24);
+  if (head.length < 24 || !startsWith(head, PNG)) return null;
+  const view = new DataView(head.buffer);
+  return { w: view.getUint32(16), h: view.getUint32(20) };
+}
+
 /** 움직이는 PNG는 그림 데이터(IDAT) 앞에 acTL 조각이 있다. */
 async function isAnimatedPng(blob: Blob): Promise<boolean> {
   let at = PNG.length;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsOriginal, previewDimensions, previewSource, PREVIEW_LONG_SIDE, PREVIEW_SIZES, wholePreview } from "../format";
+import { needsOriginal, pngSize, previewDimensions, previewSource, PREVIEW_LONG_SIDE, PREVIEW_SIZES, wholePreview } from "../format";
 
 const bytes = (...parts: (string | number[])[]) =>
   new Blob(parts.map((p) => (typeof p === "string" ? p : new Uint8Array(p))) as BlobPart[]);
@@ -21,6 +21,17 @@ describe("previewSource — 줄여도 되는 형식만 고른다", () => {
     expect(await previewSource(bytes(PNG_SIG, chunk("IHDR", 13), chunk("iCCP", 90), chunk("acTL", 8), chunk("IDAT", 9)))).toBeNull();
     expect(await previewSource(bytes("RIFF", [0, 0, 0, 0], "WEBPVP8X", [10, 0, 0, 0, 0x02, 0, 0, 0]))).toBeNull();
     expect(await previewSource(bytes("RIFF", [0, 0, 0, 0], "WEBPVP8X", [10, 0, 0, 0, 0x10, 0, 0, 0]))).toBe("webp");
+  });
+});
+
+describe("pngSize — 그림을 풀지 않고 크기를 읽는다", () => {
+  it("IHDR의 폭과 높이를 돌려준다", async () => {
+    const ihdr = [0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x20, 0, 0, 0, 0x16, 0x18, 8, 6, 0, 0, 0];
+    expect(await pngSize(bytes(PNG_SIG, ihdr))).toEqual({ w: 8192, h: 5656 });
+  });
+  it("PNG가 아니거나 잘렸으면 모른다고 한다", async () => {
+    expect(await pngSize(bytes([0xff, 0xd8, 0xff, 0xe0]))).toBeNull();
+    expect(await pngSize(bytes(PNG_SIG, [0, 0, 0, 13]))).toBeNull();
   });
 });
 

@@ -78,13 +78,14 @@ export function BoardPhoto({
   const looking = preview === undefined;
   useEffect(() => {
     if (wanted === zoomedIn) return;
-    if (!wanted && looking) return; // 미리보기가 올 때까지 선명한 그림을 걷지 않는다.
+    // 사진은 미리보기가 올 때까지 원본을 걷지 않는다. 배경은 그동안 얹은 그림이 없고, 되돌려야 4096px을 헛되이 만들지 않는다.
+    if (!wanted && looking && use === "photo") return;
     const timer = setTimeout(() => {
       setZoomedIn(wanted);
       setSharpPainted(false);
     }, ZOOM_SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [wanted, zoomedIn, looking]);
+  }, [wanted, zoomedIn, looking, use]);
 
   // 밑그림이 온 다음에 구한다 — 큰 원본을 두 번 겹쳐 풀지 않고, 밑그림이 없으면 원본만 그린다.
   const wantsZoomedPicture = use === "background" && zoomedIn && !!preview;

@@ -27,10 +27,6 @@ interface Job {
   waiters: Set<Waiter>;
 }
 
-/** 1200만 화소 한 장을 풀면 약 50MB다. 한꺼번에 풀지 않는다. */
-const CONCURRENCY = 3;
-/** 배경은 4800만 화소(약 190MB)까지도 온다. 그 안에서도 한 장씩만 한다. */
-const BACKGROUND_CONCURRENCY = 1;
 const MAKE_TIMEOUT_MS = 15_000;
 const WORKER_IDLE_MS = 5_000;
 /** "이 사진은 원본을 쓴다"는 표시. 쓰다 만 빈 파일과 가르려고 한 글자를 둔다. */
@@ -39,7 +35,11 @@ const USE_ORIGINAL = "-";
 /** 같은 파일도 크기마다 따로 만든다. */
 const keyOf = (ref: string, size: PreviewSize) => `${size}:${ref}`;
 const queued = new Map<string, Job>();
-const running = new Map<string, Job>();
+/**
+ * 지금 만드는 그림. 사진과 배경을 합쳐 한 번에 한 장이다 — 1200만 화소 사진은 풀면 약 50MB,
+ * 큰 배경은 약 190MB라 겹치면 아이패드의 메모리가 모자란다.
+ */
+let running: Job | null = null;
 /** 이번 실행에서 실패한 그림. 볼 때마다 다시 만들지 않게 한다. */
 const failed = new Set<string>();
 
@@ -65,10 +65,10 @@ export async function requestPicture(
   if (!maker && !workersAvailable()) return null;
 
   return new Promise((resolve) => {
-    const job = running.get(key) ?? queued.get(key) ?? { ref, size, waiters: new Set<Waiter>() };
+    const job = (running?.ref === ref && running.size === size ? running : queued.get(key)) ?? { ref, size, waiters: new Set<Waiter>() };
     const waiter: Waiter = { isVisible, done: resolve };
     job.waiters.add(waiter);
-    if (!running.has(key)) queued.set(key, job);
+    if (job !== running) queued.set(key, job);
     signal.addEventListener("abort", () => {
       job.waiters.delete(waiter);
       if (job.waiters.size === 0 && queued.get(key) === job) queued.delete(key);
@@ -97,27 +97,24 @@ async function readSaved(ref: string, size: PreviewSize): Promise<Picture> {
   }
 }
 
-/** 다음에 만들 그림. 화면에 보이는 것이 먼저다. */
+/** 다음에 만들 그림. 화면에 보이는 것이 먼저고, 그 안에서는 가벼운 사진이 배경보다 먼저다. */
 function nextJob(): Job | undefined {
-  if (running.size >= CONCURRENCY) return undefined;
-  const backgrounds = [...running.values()].filter((job) => job.size !== "photo").length;
-  const ready = [...queued.values()].filter((job) => job.size === "photo" || backgrounds < BACKGROUND_CONCURRENCY);
-  return ready.find((job) => [...job.waiters].some((w) => w.isVisible())) ?? ready[0];
+  const rank = (job: Job) =>
+    ([...job.waiters].some((w) => w.isVisible()) ? 0 : 2) + (job.size === "photo" ? 0 : 1);
+  return [...queued.values()].map((job) => ({ job, at: rank(job) })).sort((a, b) => a.at - b.at)[0]?.job;
 }
 
 function pump(): void {
-  for (let job = nextJob(); job; job = nextJob()) {
-    const { ref, size, waiters } = job;
-    const key = keyOf(ref, size);
-    queued.delete(key);
-    running.set(key, job);
-    void make(ref, size).then((picture) => {
-      running.delete(key);
-      for (const w of waiters) w.done(picture);
-      pump();
-      if (running.size === 0) releaseWorkersSoon();
-    });
-  }
+  const job = running ? undefined : nextJob();
+  if (!job) return;
+  queued.delete(keyOf(job.ref, job.size));
+  running = job;
+  void make(job.ref, job.size).then((picture) => {
+    running = null;
+    for (const w of job.waiters) w.done(picture);
+    pump();
+    if (!running) releaseWorkerSoon();
+  });
 }
 
 async function make(ref: string, size: PreviewSize): Promise<Picture> {
@@ -150,7 +147,8 @@ async function save(ref: string, size: PreviewSize, original: Blob, made: Blob |
 
 /* ── 워커 ─────────────────────────────────────────────────────── */
 
-const idle: Worker[] = [];
+/** 사진을 이어서 만들 때 다시 쓰는 워커. */
+let spare: Worker | null = null;
 let releaseTimer: ReturnType<typeof setTimeout> | undefined;
 
 function workersAvailable(): boolean {
@@ -159,7 +157,10 @@ function workersAvailable(): boolean {
 
 async function makeInWorker(original: Blob, size: PreviewSize): Promise<Blob | "original"> {
   clearTimeout(releaseTimer);
-  const worker = idle.pop() ?? new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  // 배경은 새 워커에서 만들고 바로 끈다. 워커를 꺼야 큰 그림에 쓴 메모리가 확실히 돌아온다.
+  if (size !== "photo") releaseWorker();
+  const worker = spare ?? new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  spare = null;
   return new Promise((resolve, reject) => {
     const giveUp = (reason: string) => {
       clearTimeout(timer);
@@ -170,7 +171,8 @@ async function makeInWorker(original: Blob, size: PreviewSize): Promise<Blob | "
     worker.onerror = () => giveUp("worker error");
     worker.onmessage = (e: MessageEvent<{ result?: Blob | "original"; error?: string }>) => {
       clearTimeout(timer);
-      idle.push(worker);
+      if (size === "photo") spare = worker;
+      else worker.terminate();
       if (e.data.result) resolve(e.data.result);
       else reject(new Error(e.data.error));
     };
@@ -178,12 +180,15 @@ async function makeInWorker(original: Blob, size: PreviewSize): Promise<Blob | "
   });
 }
 
+function releaseWorker(): void {
+  spare?.terminate();
+  spare = null;
+}
+
 /** 다 만들었으면 워커를 꺼 메모리를 돌려준다. */
-function releaseWorkersSoon(): void {
+function releaseWorkerSoon(): void {
   clearTimeout(releaseTimer);
-  releaseTimer = setTimeout(() => {
-    for (const worker of idle.splice(0)) worker.terminate();
-  }, WORKER_IDLE_MS);
+  releaseTimer = setTimeout(releaseWorker, WORKER_IDLE_MS);
 }
 
 /* ── 테스트 ───────────────────────────────────────────────────── */
@@ -195,6 +200,6 @@ export function configurePreviewMaker(next: PreviewMaker | null): void {
 /** 새로 실행한 것처럼 메모리에 든 것을 비운다. 저장된 파일은 남는다. */
 export function resetPreviews(): void {
   queued.clear();
-  running.clear();
+  running = null;
   failed.clear();
 }
