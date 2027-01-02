@@ -219,12 +219,12 @@ describe("4. 쓰는 중 닿은 손바닥", () => {
     },
   );
 
-  it("손바닥의 브라우저 스크롤과 click은 막고 펜의 터치 이벤트는 그대로 둔다", () => {
+  it("손바닥의 브라우저 스크롤과 click은 막고 펜은 쓰는 동안의 touchmove만 막는다", () => {
     const { root } = mount();
     point("pen", root, "down", 9, 500, 500);
     expect(touchEvent(root, "start", 70, "stylus").defaultPrevented).toBe(false);
     expect(touchEvent(root, "start", 71).defaultPrevented).toBe(true);
-    expect(touchEvent(root, "move", 70, "stylus").defaultPrevented).toBe(false);
+    expect(touchEvent(root, "move", 70, "stylus").defaultPrevented).toBe(true);
     expect(touchEvent(root, "move", 71).defaultPrevented).toBe(true);
     point("pen", root, "up", 9, 500, 500);
     expect(touchEvent(root, "end", 71).defaultPrevented).toBe(true);
@@ -436,5 +436,46 @@ describe("7. 펜으로 쓰는 동안 크기 조절과 메모 막대가 뜨지 �
     point("mouse", root, "down", 2, 505, 505);
     mouseEcho(root, 505, 505);
     expect(ws().selectedWallStrokeIds).toHaveLength(1);
+  });
+});
+
+describe("8. 아이패드 손글씨 입력이 펜 획을 가로채지 않게 한다", () => {
+  const penMovePrevented = (target: Element) => {
+    expect(touchEvent(target, "start", 55, "stylus").defaultPrevented).toBe(false);
+    return touchEvent(target, "move", 55, "stylus").defaultPrevented;
+  };
+
+  it.each([false, true])("벽과 메모에 쓰는 동안 펜의 touchmove를 막는다(마카 듦: %s)", (held) => {
+    const { root, card, ink } = mount();
+    if (held) hold("marker");
+    point("pen", root, "down", 9, 500, 500);
+    expect(penMovePrevented(root)).toBe(true);
+    point("pen", root, "up", 9, 510, 510);
+    expect(touchEvent(root, "move", 55, "stylus").defaultPrevented).toBe(false);
+    point("pen", held ? ink() : card, "down", 10, 120, 120);
+    expect(penMovePrevented(card)).toBe(true);
+    point("pen", ink(), "up", 10, 130, 130);
+  });
+
+  it("글 입력칸에 닿은 펜은 막지 않는다", () => {
+    const { root } = mount();
+    drag("pen", root, 9, [500, 500], [540, 540]);
+    const input = document.createElement("textarea");
+    document.body.append(input);
+    point("pen", input, "down", 10, 10, 10);
+    expect(penMovePrevented(input)).toBe(false);
+    point("pen", input, "up", 10, 10, 10);
+    input.remove();
+  });
+
+  it("쓰는 중에 손바닥이 닿아도 계속 막고, 따라온 마우스 이벤트로 획을 고르지 않는다", () => {
+    const { root } = mount();
+    point("pen", root, "down", 9, 500, 500);
+    point("touch", root, "down", 1, 600, 600);
+    expect(penMovePrevented(root)).toBe(true);
+    point("pen", root, "up", 9, 505, 505);
+    for (const type of ["mouseDown", "mouseUp", "click"] as const) fireEvent[type](root, { button: 0, detail: 1, clientX: 500, clientY: 500 });
+    expect(ws().wallStrokes).toHaveLength(1);
+    expect(ws().selectedWallStrokeIds).toEqual([]);
   });
 });
