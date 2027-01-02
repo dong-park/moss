@@ -176,7 +176,7 @@ export function ShareControl({
             aria-label={t("collab.share.aria")}
             aria-expanded={open}
             onClick={toggle}
-            className="flex h-[24px] cursor-pointer items-center rounded-full bg-black/[0.055] px-2.5 text-[11.5px] font-medium text-[#111111] transition-colors hover:bg-black/[0.1]"
+            className="flex h-[24px] cursor-pointer items-center justify-center rounded-full px-2.5 text-[13px] font-medium text-[#111111] transition-colors hover:bg-black/[0.06]"
           >
             {t("wall.share.button")}
           </button>

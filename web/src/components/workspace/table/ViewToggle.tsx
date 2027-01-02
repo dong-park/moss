@@ -18,9 +18,9 @@ export function ViewToggle() {
 
   const btnClass = (active: boolean) =>
     [
-      "flex h-[24px] cursor-pointer items-center rounded-full px-2.5 text-[11.5px] tracking-[-0.01em] transition-colors",
+      "flex h-[24px] cursor-pointer items-center justify-center rounded-full px-2.5 text-[13px] tracking-[-0.01em] transition-colors",
       active
-        ? "bg-black/[0.06] font-semibold text-[#111111]"
+        ? "font-bold text-[#111111]"
         : "font-normal text-[var(--color-text-muted)] hover:text-[#111111]",
     ].join(" ");
 

@@ -8,6 +8,7 @@ import { TEXT_ALIGNS, textLook } from "@/state/textLook";
 import { notifyCanvasMoveFailed } from "@/state/canvasEdit";
 import { useT } from "@/i18n/Provider";
 import { layout } from "@/design/tokens";
+import { dockSlotRef } from "./dockSlot";
 import { linkUrl, reconcileMobileOperation, useMobileCanvas } from "./mobileCanvas";
 import { useVisualViewport } from "./useVisualViewport";
 import { MobileLinkEditor } from "./MobileLinkEditor";
@@ -44,7 +45,7 @@ export function MobileCardControls({ compact, actions }: { compact: boolean; act
   if (!card) return null;
   const url = linkUrl(card);
   return <>
-    <div className={styles.actions} data-mobile-card-controls data-canvas-control="dock" role="toolbar" aria-label={t("workspace.mobile.actions")}
+    <div ref={dockSlotRef} className={styles.actions} data-compact={compact} data-mobile-card-controls data-canvas-control="dock" role="toolbar" aria-label={t("workspace.mobile.actions")}
       style={{ bottom: `calc(${layout.dock.bottomMargin + keyboardInset}px + env(safe-area-inset-bottom, 0px))` }}>
       {operation.kind === "connect" ? <>
         <p role="status" className={styles.hint}>{t("workspace.mobile.connectHint")}</p>
