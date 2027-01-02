@@ -56,16 +56,13 @@ afterEach(async () => {
   if (originalStorage) Object.defineProperty(navigator, "storage", originalStorage);
 });
 
-/** 폰 도크는 평상시 + 하나다 — 눌러 만들기 도구를 펼친 채로 시작한다. */
 function renderPhone() {
-  const view = render(
+  return render(
     <I18nProvider locale="ko">
       <Dock />
       <MobileCardActions canvasRef={{ current: null }} />
     </I18nProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "만들기" }));
-  return view;
 }
 const openCardMenu = async () => {
   fireEvent.keyDown(screen.getByRole("button", { name: "카드 메뉴" }), { key: "ArrowDown" });

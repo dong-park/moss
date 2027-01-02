@@ -290,9 +290,7 @@
     },
     "dock": {
       "more": "더 보기",
-      "label": "독",
-      "open": "만들기",
-      "close": "만들기 닫기"
+      "label": "독"
     },
     "table": {
       "aria": {

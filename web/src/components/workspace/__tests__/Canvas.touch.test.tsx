@@ -357,3 +357,90 @@ it("tapping empty canvas clears card and wall-stroke selection; a pan or connect
   expect(useWorkspace.getState().selectedIds).toEqual([]);
   expect(useWorkspace.getState().selectedWallStrokeIds ?? []).toEqual([]);
 });
+
+/** 카드 위에 두 손가락을 대고 간격을 from에서 to로 바꾼다. 가운데는 (200, 200)이다. */
+function pinch(el: Element, from: number, to: number) {
+  pointer(el, "pointerdown", 1, 200 - from / 2, 200);
+  pointer(el, "pointerdown", 2, 200 + from / 2, 200);
+  for (let i = 1; i <= 4; i++) {
+    const d = from + ((to - from) * i) / 4;
+    pointer(window, "pointermove", 1, 200 - d / 2, 200);
+    pointer(window, "pointermove", 2, 200 + d / 2, 200);
+  }
+}
+const lift = () => { pointer(window, "pointerup", 2, 0, 0); pointer(window, "pointerup", 1, 0, 0); };
+const STILL = { x: 0, y: 0, scale: 1 };
+const photo = { id: "p", kind: "photo" as const, x: 100, y: 100, width: 200, height: 150, content: "", attachmentRef: "opfs:x.jpg" };
+
+it("두 손가락을 메모 위에서 벌리면 메모만 커지고, 되돌리기 한 번에 돌아간다", async () => {
+  const b = await bootBoard();
+  const id = addMemo(100, 100);
+  await readyCheck(b);
+  useWorkspace.setState({ canvasHasFitted: true, selectedIds: [], viewport: STILL });
+  const { container } = mount();
+  const before = card(id)!;
+  const el = container.querySelector<HTMLElement>(`[data-card-id="${id}"]`)!;
+  vi.spyOn(el, "offsetHeight", "get").mockReturnValue(before.width);
+  pinch(el, 100, 150);
+  lift();
+  const after = card(id)!;
+  expect(after.width).toBeCloseTo(before.width * 1.5);
+  expect(after.height).toBeCloseTo(before.width * 1.5);
+  expect(after.x + after.width / 2).toBeCloseTo(before.x + before.width / 2); // 가운데는 제자리
+  expect(useWorkspace.getState().viewport).toEqual(STILL);
+  expectGroupClosed();
+  expect(um().undoStack).toHaveLength(1);
+  pressUndo();
+  expect(card(id)).toMatchObject({ x: before.x, y: before.y, width: before.width });
+});
+
+it("사진은 비율을 지키고, 한 손가락을 먼저 떼도 화면이 밀리지 않는다", () => {
+  useWorkspace.setState({ cards: [photo], selectedIds: [] });
+  const { container } = mount();
+  pinch(container.querySelector('[data-card-id="p"]')!, 100, 200);
+  pointer(window, "pointerup", 2, 300, 200);
+  pointer(window, "pointermove", 1, 50, 300);
+  pointer(window, "pointerup", 1, 50, 300);
+  expect(card("p")).toMatchObject({ width: 400, height: 300, x: 0, y: 25 });
+  expect(useWorkspace.getState().viewport).toEqual(STILL);
+});
+
+it("두 손가락을 나란히 밀면 카드는 그대로고 화면이 움직인다", () => {
+  useWorkspace.setState({ cards: [photo], selectedIds: [] });
+  const { container } = mount();
+  const el = container.querySelector('[data-card-id="p"]')!;
+  pointer(el, "pointerdown", 1, 150, 150);
+  pointer(el, "pointerdown", 2, 250, 150);
+  for (let y = 154; y <= 200; y += 4) { pointer(window, "pointermove", 1, 150, y); pointer(window, "pointermove", 2, 250, y); }
+  lift();
+  expect(card("p")).toMatchObject({ width: 200, height: 150, x: 100, y: 100 });
+  expect(useWorkspace.getState().viewport.y).toBeGreaterThan(30);
+});
+
+it("한 손가락이 카드 밖이면 화면이 확대된다", () => {
+  useWorkspace.setState({ cards: [photo], selectedIds: [] });
+  const { root, container } = mount();
+  pointer(container.querySelector('[data-card-id="p"]')!, "pointerdown", 1, 150, 200);
+  pointer(root, "pointerdown", 2, 250, 200);
+  pointer(window, "pointermove", 2, 350, 200);
+  lift();
+  expect(card("p")).toMatchObject({ width: 200 });
+  expect(useWorkspace.getState().viewport.scale).toBeCloseTo(2);
+});
+
+it.each(["판", "폰의 카드"])("%s는 골랐을 때만 두 손가락으로 크기가 바뀐다", (what) => {
+  if (what === "폰의 카드") vi.stubGlobal("innerWidth", 390);
+  const target = what === "판" ? { ...photo, kind: "frame" as const, attachmentRef: undefined, width: 400, height: 300 } : photo;
+  useWorkspace.setState({ cards: [target], selectedIds: [] });
+  const { container } = mount();
+  const el = container.querySelector('[data-card-id="p"]')!;
+  pinch(el, 100, 150);
+  lift();
+  expect(card("p")!.width).toBe(target.width);
+  expect(useWorkspace.getState().viewport.scale).toBeCloseTo(1.5);
+  act(() => useWorkspace.setState({ selectedIds: ["p"], viewport: STILL }));
+  pinch(el, 100, 150);
+  lift();
+  expect(card("p")!.width).toBeCloseTo(target.width * 1.5);
+  expect(useWorkspace.getState().viewport).toEqual(STILL);
+});

@@ -14,7 +14,7 @@ export const UNDO_BUTTON_VISIBLE_MS = 5000;
 
 /**
  * moss/200: 폰에는 cmd+z 가 없다 — 보드 기록을 되돌리는 화면 단추.
- * 화면을 비우려고 무엇을 바꾼 직후(기록이 바뀐 뒤 5초)에만 + 단추 줄 왼쪽에 뜬다.
+ * 화면을 비우려고 무엇을 바꾼 직후(기록이 바뀐 뒤 5초)에만 도구 줄 왼쪽 위에 뜬다.
  * 펜 모드(펜 획 기록이 따로 있다)·편집 중·펼친 메모 창에서는 숨는다 — 키 경로와 같은 규칙.
  */
 export function MobileUndoButton() {
@@ -51,7 +51,7 @@ export function MobileUndoButton() {
       onClick={() => undoBoard()}
       className="pointer-events-auto absolute left-3 z-[var(--z-panel)] flex items-center justify-center rounded-md text-xl text-text-muted"
       style={{
-        bottom: `calc(${layout.dock.bottomMargin + (layout.dock.height - canvasControls.touchTarget) / 2}px + env(safe-area-inset-bottom, 0px))`,
+        bottom: `calc(${layout.dock.bottomMargin + layout.dock.height + canvasControls.gap}px + env(safe-area-inset-bottom, 0px))`,
         width: canvasControls.touchTarget,
         height: canvasControls.touchTarget,
         background: "var(--gradient-paper)",
