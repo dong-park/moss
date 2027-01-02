@@ -7,7 +7,8 @@ import { canUndoBoard, subscribeBoardUndoStacks } from "@/state/ydoc/undo";
 import { useT } from "@/i18n/Provider";
 import { canvasControls } from "@/design/canvasControls";
 import { layout } from "@/design/tokens";
-import { useCompactControls, useTabletTouch } from "./useCompactControls";
+import { useCompactControls } from "./useCompactControls";
+import { useTabletTouch } from "./useTabletTouch";
 import { undoKeyStateFrom } from "./undoKeys";
 
 /** 보드 기록이 바뀐 뒤 되돌리기 단추가 떠 있는 시간. */

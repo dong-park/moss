@@ -9,7 +9,7 @@ import { isAfterPenTouch } from "@/state/marker/penInput";
 import { undoLatest, useCanUndo } from "@/state/undoLatest";
 import { useWorkspace } from "@/state/workspace";
 import { undoKeyStateFrom } from "./undoKeys";
-import { useTabletTouch } from "./useCompactControls";
+import { useTabletTouch } from "./useTabletTouch";
 
 /**
  * 아이패드의 되돌리기 단추 — 접기 단추(SimpleModeToggle) 바로 위, 같은 모양이다.

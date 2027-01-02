@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { compactControls } from "@/design/canvasControls";
 import { layout } from "@/design/tokens";
-import { isPhoneSize } from "@/state/marker/heldTool";
 
 /** Match the dock and zoom rows without reading window during hydration. */
 export function useCompactControls() {
@@ -21,14 +20,6 @@ export const zoomNeedsOwnRow = (width: number, coarse: boolean) =>
 
 const stackedZoom = (width: number) =>
   zoomNeedsOwnRow(width, window.matchMedia?.("(pointer: coarse)").matches ?? false);
-
-const tabletTouch = (width: number, height: number) =>
-  !isPhoneSize(width, height) && (window.matchMedia?.("(pointer: coarse)").matches ?? false);
-
-/** 아이패드 — 손가락이 주 입력이고 짧은 변이 휴대폰보다 긴 화면. */
-export function useTabletTouch() {
-  return useControlLayout(tabletTouch);
-}
 
 function useControlLayout(matches: (width: number, height: number) => boolean) {
   const [compact, setCompact] = useState(false);
