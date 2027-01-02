@@ -207,7 +207,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
       {/* FEAT-sticky-redesign n5: 앞면 전용 배지 — 카드 박스 기준 하단에 겹쳐 올린다
         * (컬럼이 아니라 이 바깥 relative 박스 기준이라야 카드 폭 안에 항상 붙는다). */}
       {/* 제목을 고치는 중에도 배지는 그대로 둔다 — 앞면 배치가 흔들리지 않는다. */}
-      {images.length > 0 && <MemoFrontThumb refs={images} />}
+      {images.length > 0 && <MemoFrontThumb refs={images} cardWidth={card.width} />}
       <MemoFrontBadges markdown={markdown} onActivate={() => setExpandedCard(card.id)} />
       <MemoSaveGuard cardId={card.id} content={markdown} editing={editing} />
     </div>

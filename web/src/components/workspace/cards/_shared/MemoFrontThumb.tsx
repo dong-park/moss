@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useT } from "@/i18n/Provider";
+import { BoardPhoto } from "../photo/BoardPhoto";
 import { usePhotoUrl } from "../photo/usePhotoUrl";
 
 /* ─────────────────────────────────────────────────────────────
@@ -19,7 +20,10 @@ import { usePhotoUrl } from "../photo/usePhotoUrl";
  * [data-memo-thumb]를 잡는다.
  * ───────────────────────────────────────────────────────────── */
 
-export function MemoFrontThumb({ refs }: { refs: readonly string[] }) {
+/** 썸네일 한 변 ÷ 카드 폭. 아래 줄 폭 82% × 칸 폭 36.6%다. */
+const THUMB_RATIO = 0.3;
+
+export function MemoFrontThumb({ refs, cardWidth }: { refs: readonly string[]; cardWidth: number }) {
   const t = useT();
   const first = refs[0];
   const res = usePhotoUrl(first);
@@ -42,14 +46,15 @@ export function MemoFrontThumb({ refs }: { refs: readonly string[] }) {
         className="pointer-events-auto relative shrink-0 cursor-pointer overflow-hidden rounded-[4px] border border-black/10 bg-white/70 shadow-card"
         style={{ width: "36.6%", aspectRatio: "1 / 1" }}
       >
-        {url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={url}
+        {url && res.state === "ready" ? (
+          <BoardPhoto
+            key={url}
+            url={url}
+            storedRef={res.storedRef}
+            width={cardWidth * THUMB_RATIO}
+            height={cardWidth * THUMB_RATIO}
             alt=""
-            draggable={false}
-            className="h-full w-full object-cover"
-            onError={() => setBrokenUrl(url)}
+            onBroken={() => setBrokenUrl(url)}
           />
         ) : (
           <div
