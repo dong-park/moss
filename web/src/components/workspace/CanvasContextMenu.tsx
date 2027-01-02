@@ -22,13 +22,13 @@ export interface RadialPaletteItem {
 }
 
 export const RADIAL_PALETTE_ITEMS: readonly RadialPaletteItem[] = [
-  { id: "memo", icon: "/icons/dock/mac/memo.svg", labelKey: "capture.tool.text" },
-  { id: "todo", icon: "/icons/dock/mac/todo.svg", labelKey: "workspace.tool.todo" },
-  { id: "link", icon: "/icons/dock/mac/link.svg", labelKey: "workspace.tool.link" },
-  { id: "photo", icon: "/icons/dock/mac/photo.svg", labelKey: "workspace.tool.photo" },
-  { id: "textbox", icon: "/icons/dock/mac/text.svg", labelKey: "workspace.tool.textbox" },
-  { id: "frame", icon: "/icons/dock/mac/board.svg", labelKey: "workspace.tool.frame" },
-  { id: "marker", icon: "/icons/dock/mac/marker.svg", labelKey: "workspace.marker.panel.title" },
+  { id: "memo", icon: "/icons/dock/paper/memo.svg", labelKey: "capture.tool.text" },
+  { id: "todo", icon: "/icons/dock/paper/todo.svg", labelKey: "workspace.tool.todo" },
+  { id: "link", icon: "/icons/dock/paper/link.svg", labelKey: "workspace.tool.link" },
+  { id: "photo", icon: "/icons/dock/paper/photo.svg", labelKey: "workspace.tool.photo" },
+  { id: "textbox", icon: "/icons/dock/paper/text.svg", labelKey: "workspace.tool.textbox" },
+  { id: "frame", icon: "/icons/dock/paper/board.svg", labelKey: "workspace.tool.frame" },
+  { id: "marker", icon: "/icons/dock/paper/marker.svg", labelKey: "workspace.marker.panel.title" },
 ];
 
 /** 원형 팔레트 한 칸. 아이콘 그림(`icon`)이나 직접 그린 모양(`visual`) 중 하나를 쓴다. */
