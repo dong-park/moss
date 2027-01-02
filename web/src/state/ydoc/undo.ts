@@ -65,6 +65,8 @@ function active(): BoardUndo | null {
 export type UndoDirection = "undo" | "redo";
 
 export type UndoStepHooks = {
+  /** 새 동작이 단계를 열었을 때. 되돌리기·다시 실행이 반대편에 옮겨 쌓는 단계는 알리지 않는다. */
+  onAdded?: (item: StackItem) => void;
   /** 되돌리기·다시 실행이 바뀐 것 없는 단계를 건너뛰었을 때. 건너뛴 단계는 기록에서 사라진다. */
   onSkipped?: (items: StackItem[], direction: UndoDirection) => void;
   /** 되돌리기·다시 실행이 단계 하나를 적용했을 때. */
@@ -130,6 +132,7 @@ export function createBoardUndo(key: string, doc: Y.Doc): Y.UndoManager {
     if ((um.undoing || um.redoing) && um.currStackItem && um.currStackItem !== event.stackItem) {
       for (const [k, v] of um.currStackItem.meta) event.stackItem.meta.set(k, v);
     }
+    if (!um.undoing && !um.redoing) callHooks((h) => h.onAdded?.(event.stackItem));
     if (event.type !== "undo") return;
     const over = um.undoStack.length - UNDO_MAX_STEPS;
     if (over <= 0) return;
@@ -396,6 +399,25 @@ function runStack(direction: UndoDirection): UndoResult {
   // onApplied는 stack-item-popped에서 이미 불렸다(createBoardUndo).
   if (skipped.length > 0) callHooks((h) => h.onSkipped?.(skipped, direction));
   return { applied, skipped };
+}
+
+/**
+ * 단계 하나를 집어 되돌리거나 다시 실행한다. 그 위에 `passOver`가 아닌 단계가 있으면 하지 않는다 —
+ * 사용자가 그 뒤에 한 다른 동작을 건너뛰지 않는다. 적용했으면 반대편 기록에 새로 쌓인 단계를 돌려준다.
+ */
+export function applyBoardStep(
+  step: StackItem,
+  direction: UndoDirection,
+  passOver: (item: StackItem) => boolean,
+): StackItem | null {
+  const um = active()?.um;
+  if (!um) return null;
+  const from = direction === "undo" ? um.undoStack : um.redoStack;
+  const at = from.lastIndexOf(step);
+  if (at < 0 || !from.slice(at + 1).every(passOver)) return null;
+  from.push(...from.splice(at, 1));
+  if (!runStack(direction).applied) return null;
+  return (direction === "undo" ? um.redoStack : um.undoStack).at(-1) ?? null;
 }
 
 /* ── 기록 길이 구독 (moss/200 화면 되돌리기 단추) ────────────────── */

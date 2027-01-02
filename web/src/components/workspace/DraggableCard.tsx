@@ -37,6 +37,7 @@ import {
 import { ExpandIcon } from "@/components/icons";
 import { useT } from "@/i18n/Provider";
 import { nextTiltAngle } from "./dragTilt";
+import { isPenDevice } from "@/state/marker/penInput";
 import { strokeOwnerOfCard } from "@/state/marker/strokeOwner";
 import { beginUndoGroup, endUndoGroup, type UndoGroupToken } from "@/state/ydoc/undo";
 import { canEditCanvas, notifyCanvasViewOnly } from "@/state/canvasEdit";
@@ -182,7 +183,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const editable = canEditCanvas(boardId);
   // 드래그 grab/drop 손맛: 들어올린 카드에 lift 시각효과(scale/shadow/z).
   const setDragging = useWorkspace((s) => s.setDragging);
-  // wall-marker n2: 마카·천을 들고 있으면 포스트잇을 끌거나 고칠 수 없다(T7).
+  // wall-marker n2: 마카·천을 들고 있으면 포스트잇을 끌거나 고칠 수 없다(T7). 펜을 쓰는 기기의 손가락은 끈다.
   const toolHeld = useWorkspace((s) => s.heldTool !== null);
   /**
    * 카드별 atomic selector — 자기 ID에 대한 boolean만 구독.
@@ -403,7 +404,8 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
       Partial<Pick<React.MouseEvent, "nativeEvent">>,
     viaTouch = false,
   ): TouchDrag | undefined => {
-    if (toolHeld || penMode) return; // 펜 모드: 드래그 대신 그리기 (DrawingLayer가 포인터 처리)
+    // 도구를 들면 드래그 대신 그리기다(DrawingLayer가 포인터 처리). 펜을 쓰는 기기의 손가락만 든 채로 옮긴다.
+    if ((toolHeld && !(viaTouch && isPenDevice())) || penMode) return;
     // 제목 입력 위에서 누르면 글자 선택·커서 이동이라 끌지 않는다. 앞면 본문은
     // 읽기 전용이므로 편집 중이어도 종이 아무 데나 잡아 카드를 끌 수 있다.
     if (editing && (e.target as HTMLElement).closest("[data-memo-title-input]")) return;

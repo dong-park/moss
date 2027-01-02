@@ -8,6 +8,7 @@
 
 import type { HandwritingStroke } from "../cardContent";
 import type { WallStroke } from "../db/schema";
+import type { UndoStackItem } from "../ydoc/undo";
 import { canPointerDraw } from "./penInput";
 import type { MarkerColor } from "./tokens";
 
@@ -26,7 +27,7 @@ export function isClothHeld(tool: HeldTool): boolean {
   return tool !== null && tool.kind === "cloth";
 }
 
-/** 마카든 천이든 무언가 들고 있다. 포스트잇 끌기·편집을 막는 기준. */
+/** 마카든 천이든 무언가 들고 있다. 포스트잇 편집과 마우스 끌기를 막는 기준. */
 export function isToolHeld(tool: HeldTool): boolean {
   return tool !== null;
 }
@@ -70,11 +71,14 @@ export function isPhoneViewport(): boolean {
  * - sticky: 포스트잇 한 장의 overlay에서 "더한 획"과 "지운 획(원본·자리)". overlay는 문자열
  *   하나라 전후 문자열 전체를 기록하면 되돌릴 때 남이 그은 획까지 같이 돌아간다(리뷰 W6).
  *   되돌릴 때는 지금 overlay에서 그 id만 빼거나 되살린다.
+ * - board: 도구를 든 채 손가락으로 카드를 옮기거나 지운 보드 기록 한 단계. 든 동안의 ⌘Z가
+ *   획과 섞인 차례 그대로 되돌리게 자리만 적는다. 되돌리기는 보드 기록이 한다.
  *
  * 공유 보드에서 남의 획은 기록에 들어오지 않는다 — 기록은 내가 한 동작만 쌓는다.
  */
 export type MarkerHistoryEntry =
   | { kind: "wall"; before: WallStroke[]; after: WallStroke[] }
+  | { kind: "board"; step: UndoStackItem }
   | {
       kind: "sticky";
       noteId: string;
