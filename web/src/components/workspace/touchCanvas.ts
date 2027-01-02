@@ -62,9 +62,15 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       finally { endUndoGroup(p.token); }
     };
     const clearTimer = () => { clearTimeout(timer); timer = undefined; };
+    // 도구를 든 채 옮겼으면 고르기를 푼다. 아래 막대 대신 독이 돌아와 든 도구가 보이고 바로 바꿔 집는다.
+    const settleDrag = (settle: () => void) => {
+      const { heldTool, draggingId, selectOne } = useWorkspace.getState();
+      settle();
+      if (drag && heldTool && draggingId) selectOne(null);
+    };
     const cancelDrag = (restore = false) => {
       clearTimer();
-      drag?.cancel(restore);
+      settleDrag(() => drag?.cancel(restore));
       if (drag && restore && beforeDrag) useWorkspace.setState(beforeDrag);
       drag = undefined;
       pending = false;
@@ -83,7 +89,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
     };
     const down = (e: PointerEvent) => {
       const { heldTool, selectedIds: picked, selectOne } = useWorkspace.getState();
-      // 도구를 든 채 손가락으로 고른 카드는 펜이 쓰기 시작하면 푼다. 그래야 독이 돌아와 든 도구가 보인다.
+      // 도구를 든 채 톡 쳐서 고른 카드는 펜이 쓰기 시작하면 푼다. 그래야 독이 돌아와 든 도구가 보인다.
       const writes = strokeOwnerOf(e.target, root).kind !== "none" && !(e.target as Element).closest("[data-resize-handle]");
       if (heldTool && e.pointerType === "pen" && picked.length > 0 && writes) selectOne(null);
       // 든 도구로는 펜과 마우스가 그린다. 펜이 닿은 적 없는 기기에서는 손가락도 그린다 — 획 레이어가 받는다.
@@ -218,7 +224,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
           useWorkspace.getState().clearSelection();
           useWorkspace.getState().selectWallStrokes([]);
         }
-        drag?.end();
+        settleDrag(() => drag?.end());
         drag = undefined;
       }
       endCardPinch();

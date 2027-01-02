@@ -101,7 +101,6 @@ import {
 } from "./marker/heldTool";
 import { isWallInputBlocked } from "./marker/inputGate";
 import { enterMode } from "./marker/modes";
-import { isPenDevice } from "./marker/penInput";
 import { redoStickyEdit, stickyEditEntry, undoStickyEdit } from "./marker/stickyHistory";
 import {
   MAX_WALL_STROKES,
@@ -122,7 +121,6 @@ import { runBoardLeave, runEditFlush } from "./editFlush";
 import {
   addFileStep,
   addTrashStep,
-  applyBoardStep,
   beginUndoGroup,
   captureUndoStep,
   createBoardUndo,
@@ -2434,19 +2432,8 @@ function applyUndoStep(item: Parameters<typeof readTrashStep>[0], direction: Und
   syncConnectionsFromDoc(doc);
 }
 
-/** 포스트잇·사진 획을 쓰며 생긴 보드 단계. 이 획은 마카 기록이 따로 맡는다. */
-const inkSteps = new WeakSet<UndoStackItem>();
-let writingInk = false;
-
 registerUndoStepHooks({
   onApplied: applyUndoStep,
-  // 펜을 쓰는 기기는 도구를 든 채 손가락으로 카드를 옮긴다. 든 동안의 ⌘Z가 그것도 되돌리게 마카 기록에 차례를 적는다.
-  onAdded: (step) => {
-    if (writingInk) inkSteps.add(step);
-    else if (useWorkspace.getState().heldTool && isPenDevice()) {
-      useWorkspace.getState().recordMarkerEdit({ kind: "board", step });
-    }
-  },
   // 건너뛴 단계는 휴지통 동작을 적용하지 않는다. n6: 그 단계가 쥔 파일은 놓아 파일 규칙으로 청소한다.
   onSkipped: (items) => {
     const refs = items.flatMap(readFileStep);
@@ -3205,34 +3192,25 @@ function writeCardOverlay(set: WsSet, get: WsGet, id: string, overlay: string): 
     }),
   }));
   if (!updated) return false;
-  writingInk = true;
-  try {
-    persistCardDebounced(updated, get().currentBoardId);
-  } finally {
-    writingInk = false;
-  }
+  persistCardDebounced(updated, get().currentBoardId);
   return true;
 }
 
-/** 기록 한 항목을 앞(redo)이나 뒤(undo)로 돌리고 반대편에 쌓을 항목을 준다. 이미 사라진 포스트잇·단계 항목은 건너뛴다(null). */
+/** 기록 한 항목을 앞(redo)이나 뒤(undo)로 돌린다. 이미 사라진 포스트잇 항목은 건너뛴다. */
 function applyMarkerEntry(
   get: WsGet,
   set: WsSet,
   entry: MarkerHistoryEntry,
   dir: "undo" | "redo",
-): MarkerHistoryEntry | null {
-  if (entry.kind === "board") {
-    const step = applyBoardStep(entry.step, dir, (item) => inkSteps.has(item));
-    return step && { kind: "board", step };
-  }
+): boolean {
   if (entry.kind === "sticky") {
     // 지금 overlay에서 이 동작의 획만 빼거나 되살린다 — 그 사이 남이 그은 획은 그대로 둔다(W6).
     const card = get().cards.find((c) => c.id === entry.noteId);
-    if (!card) return null;
+    if (!card) return false;
     const current = card.overlay ?? "";
     const next =
       dir === "undo" ? undoStickyEdit(current, entry) : redoStickyEdit(current, entry);
-    return writeCardOverlay(set, get, entry.noteId, next) ? entry : null;
+    return writeCardOverlay(set, get, entry.noteId, next);
   }
   const drop = dir === "undo" ? entry.after : entry.before;
   const bring = dir === "undo" ? entry.before : entry.after;
@@ -3247,7 +3225,7 @@ function applyMarkerEntry(
       createdAt: x.createdAt,
     })),
   );
-  return entry;
+  return true;
 }
 
 function applyMarkerHistory(set: WsSet, get: WsGet, dir: "undo" | "redo"): void {
@@ -3255,8 +3233,8 @@ function applyMarkerHistory(set: WsSet, get: WsGet, dir: "undo" | "redo"): void 
   while (source.length > 0) {
     // 벽 획 항목은 문서에 쓸 수 있을 때만 돌린다 — 보드 전환 중·첫 벽 공유 이동 중에는 항목을 그대로 둔다.
     if (source[source.length - 1].kind === "wall" && !wallWritable(get)) return;
-    const entry = applyMarkerEntry(get, set, source.pop()!, dir);
-    if (!entry) continue;
+    const entry = source.pop()!;
+    if (!applyMarkerEntry(get, set, entry, dir)) continue;
     set((s) =>
       dir === "undo"
         ? {
