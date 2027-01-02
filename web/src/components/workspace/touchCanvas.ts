@@ -1,8 +1,11 @@
 import { useEffect, type RefObject } from "react";
-import { MIN_SCALE, MAX_SCALE, useWorkspace } from "@/state/workspace";
+import { MIN_SCALE, MAX_SCALE, useWorkspace, type Card } from "@/state/workspace";
+import { isPhoneViewport } from "@/state/marker/heldTool";
+import { beginUndoGroup, endUndoGroup } from "@/state/ydoc/undo";
 
 import { isAfterPenTouch, isPenDevice, isPalmTouch, muteFollowingMouse } from "@/state/marker/penInput";
 import { strokeOwnerOf } from "@/state/marker/strokeOwner";
+import { applyCardResize, finishCardResize, resizeFromPinch } from "./cardSizing";
 import { activeResizePointerId, cancelActiveResize } from "./resizeSession";
 import { finishMobileConnection, useMobileCanvas } from "./mobileCanvas";
 
@@ -12,6 +15,22 @@ export type TouchDrag = { move: (point: Point) => void; end: () => void; /** res
 // DOM registration keeps touch on the same drag/drop implementation as mouse input.
 export const touchCardDrags = new WeakMap<HTMLElement, (point: Point) => TouchDrag | undefined>();
 const INTERACTIVE = "input, textarea, button, a, select, [contenteditable='true'], [data-textbox-toolbar], [data-canvas-control]";
+
+/** 벌리는지 미는지 가르는 거리(화면 px). */
+const PINCH_SLOP_PX = 10;
+
+/**
+ * 두 손가락이 함께 짚으면 크기를 바꿀 카드인가. 판은 바탕처럼 넓고 폰에서는 카드가 화면을 채우므로,
+ * 고르지 않았으면 화면 확대로 남긴다.
+ */
+function pinchTarget(el: HTMLElement | null): Card | undefined {
+  const ws = useWorkspace.getState();
+  const card = el ? ws.cards.find((c) => c.id === el.dataset.cardId) : undefined;
+  if (!card || ws.editingId === card.id) return;
+  return ws.selectedIds.includes(card.id) || (card.kind !== "frame" && !isPhoneViewport()) ? card : undefined;
+}
+
+type CardPinch = { origin: Card; height: number; start: { x: number; y: number; distance: number }; token?: ReturnType<typeof beginUndoGroup> };
 
 export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: string) {
   useEffect(() => {
@@ -31,6 +50,17 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
     let suppressUntil = 0;
     let connectionClickUntil = 0;
     let pinchMin = MIN_SCALE;
+    let cardPinch: CardPinch | undefined;
+    // 카드 크기를 바꾼 손가락은 다 뗄 때까지 화면을 밀지 않는다.
+    let pinchSpent = false;
+    const endCardPinch = () => {
+      const p = cardPinch;
+      cardPinch = undefined;
+      if (!p?.token) return;
+      pinchSpent = true;
+      try { finishCardResize(p.origin.id); }
+      finally { endUndoGroup(p.token); }
+    };
     const clearTimer = () => { clearTimeout(timer); timer = undefined; };
     const cancelDrag = (restore = false) => {
       clearTimer();
@@ -60,6 +90,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
         track(e);
         cancelDrag();
         blankTap = false;
+        pinchSpent = false;
         if (points.size === 1) pinchMin = Math.min(useWorkspace.getState().viewport.scale, MIN_SCALE);
         return;
       }
@@ -93,7 +124,16 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       const host = target.closest<HTMLElement>("[data-card-id]");
       if (!host && target !== root && !points.size) return;
       track(e);
-      if (points.size > 1) { blankTap = false; cancelDrag(); return; }
+      if (points.size > 1) {
+        // 첫 손가락이 아직 밀거나 끌지 않았고 둘 다 같은 카드를 짚었을 때만 그 카드의 크기를 바꾼다.
+        const pinched = points.size === 2 && pending && !connecting && card === host ? pinchTarget(host) : undefined;
+        blankTap = false;
+        cancelDrag();
+        endCardPinch();
+        if (pinched && host) cardPinch = { origin: pinched, height: host.offsetHeight, start: geometry() };
+        return;
+      }
+      pinchSpent = false;
       pinchMin = Math.min(useWorkspace.getState().viewport.scale, MIN_SCALE);
       const afterPen = !connecting && isAfterPenTouch(e.pointerId);
       if (afterPen) muteFollowingMouse();
@@ -127,6 +167,21 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
         } else { drag?.move(e); return; }
       }
       const after = geometry();
+      if (cardPinch) {
+        const { start, origin: from, height } = cardPinch;
+        if (!cardPinch.token) {
+          const spread = Math.abs(after.distance - start.distance);
+          const slide = Math.hypot(after.x - start.x, after.y - start.y);
+          if (Math.max(spread, slide) < PINCH_SLOP_PX) return;
+          if (spread >= slide && start.distance > 0) cardPinch.token = beginUndoGroup();
+          else cardPinch = undefined; // 나란히 민다 — 여느 두 손가락 이동이다.
+        }
+        if (cardPinch) {
+          applyCardResize(from.id, resizeFromPinch(from, height, after.distance / start.distance));
+          return;
+        }
+      }
+      if (pinchSpent) return;
       if (useWorkspace.getState().desktopMode) return;
       const rect = root.getBoundingClientRect();
       const v = useWorkspace.getState().viewport;
@@ -171,6 +226,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
         drag?.end();
         drag = undefined;
       }
+      endCardPinch();
       cancelDrag(isPalmTouch(e.pointerId));
       blankTap = false;
       points.delete(e.pointerId);
@@ -186,6 +242,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) window.addEventListener(type, finish as EventListener, true);
     for (const type of ["mousedown", "click", "dblclick", "contextmenu"]) root.addEventListener(type, suppressMouse, true);
     return () => {
+      endCardPinch();
       cancelActiveResize(root);
       cancelDrag();
       for (const id of resizeBlocked) if (root.hasPointerCapture?.(id)) root.releasePointerCapture(id);

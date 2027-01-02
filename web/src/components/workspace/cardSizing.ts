@@ -114,6 +114,26 @@ export function resizeCardDimensions(id: string, next: Dimensions): Dimensions |
   return updated ? { width: updated.width, height: updated.height } : undefined;
 }
 
+/** 두 손가락으로 벌리고 오므린 크기. 가운데는 제자리고, 폭과 높이는 같은 배율로 바뀐다. */
+export function resizeFromPinch(card: Card, measuredHeight: number, factor: number): Resize {
+  const height = card.height ?? measuredHeight;
+  const free = isFreeSizeCard(card);
+  // 메모·텍스트는 폭과 높이를 따로 자른다 — 배율을 먼저 잘라 모양이 찌그러지지 않게 한다.
+  const k = free
+    ? clamp(factor,
+        Math.min(1, Math.max(CARD_MIN_WIDTH / card.width, CARD_MIN_HEIGHT / height)),
+        Math.max(1, Math.min(CARD_MAX_WIDTH / card.width, CARD_MAX_HEIGHT / height)))
+    : factor;
+  const size = dimensions(card, { width: card.width * k, height: height * k, fixHeight: free });
+  if (!size) return { width: NaN };
+  return {
+    ...size,
+    x: card.x + (card.width - size.width) / 2,
+    y: card.y + (size.height === undefined ? 0 : (height - size.height) / 2),
+    ...(free ? { fixHeight: true } : {}),
+  };
+}
+
 /** Opposite edges stay anchored to the drag-start geometry, including at clamp limits. */
 export function resizeFromHandle(card: Card, measuredHeight: number, dir: ResizeDirection, dx: number, dy: number): Resize {
   if (isCornerResizeCard(card)) {
