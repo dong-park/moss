@@ -428,7 +428,6 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
       width: stroke.width,
     });
     if (!added) return;
-    ws.recordMarkerEdit({ kind: "wall", before: [], after: [added] });
     // 글씨를 썼으면 고르던 것은 끝났다. 펜이 상자 위에서 시작했을 수 있어 획을 마친 뒤에 푼다.
     if (!ws.heldTool) ws.selectOne(null);
     setRecentIds((ids) => new Set(ids).add(added.id));
@@ -440,7 +439,7 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
     const gone = new Set(result.removedIds);
     const before = ws.wallStrokes.filter((s) => gone.has(s.id));
     const sourceById = new Map(before.map((s) => [s.id, s]));
-    const after = ws.replaceWallStrokes(
+    ws.replaceWallStrokes(
       result.removedIds,
       result.added.map((a) => ({
         id: a.id,
@@ -451,9 +450,6 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
         createdAt: sourceById.get(a.sourceId)?.createdAt,
       })),
     );
-    if (before.length > 0 || after.length > 0) {
-      ws.recordMarkerEdit({ kind: "wall", before, after });
-    }
     if (before.length > 0) {
       ghostKeyRef.current += 1;
       setErasedGhosts((g) => [...g, { key: ghostKeyRef.current, strokes: before }]);

@@ -139,8 +139,9 @@ describe("모달 창이 열려 있으면 뒤의 캔버스가 키를 받지 않�
 
   it("마커를 든 채 모달에서 Esc·⌘Z를 눌러도 마커가 그대로다", async () => {
     await mount();
-    const undo = vi.fn();
+    const undo = vi.fn(() => true);
     const original = useWorkspace.getState().markerUndo;
+    act(() => useWorkspace.getState().recordMarkerEdit({ kind: "sticky", noteId: "a", added: [], removed: [] }));
     act(() => useWorkspace.setState({ heldTool: "marker" as never, markerUndo: undo, deleteDialogBoardId: "bx", boards: [{ id: "bx", name: "x" } as never] }));
     await screen.findByRole("dialog");
     await press("z", { metaKey: true });
@@ -148,7 +149,10 @@ describe("모달 창이 열려 있으면 뒤의 캔버스가 키를 받지 않�
     await press("Escape");
     expect(useWorkspace.getState().deleteDialogBoardId).toBeNull();
     expect(useWorkspace.getState().heldTool).toBe("marker");
-    useWorkspace.setState({ markerUndo: original });
+    // 모달이 닫히면 같은 키가 되돌린다 — 위의 "안 불림"이 헛것이 아니다.
+    await press("z", { metaKey: true });
+    expect(undo).toHaveBeenCalledTimes(1);
+    useWorkspace.setState({ markerUndo: original, markerUndoStack: [] });
   });
 
   it("붙여넣기·복사가 뒤로 새지 않는다", async () => {

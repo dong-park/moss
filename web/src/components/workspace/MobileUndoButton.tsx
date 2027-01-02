@@ -2,11 +2,13 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useWorkspace } from "@/state/workspace";
-import { canUndoBoard, subscribeBoardUndoStacks, undoBoard } from "@/state/ydoc/undo";
+import { undoLatest } from "@/state/undoLatest";
+import { canUndoBoard, subscribeBoardUndoStacks } from "@/state/ydoc/undo";
 import { useT } from "@/i18n/Provider";
 import { canvasControls } from "@/design/canvasControls";
 import { layout } from "@/design/tokens";
 import { useCompactControls } from "./useCompactControls";
+import { useTabletTouch } from "./useTabletTouch";
 import { undoKeyStateFrom } from "./undoKeys";
 
 /** 보드 기록이 바뀐 뒤 되돌리기 단추가 떠 있는 시간. */
@@ -20,6 +22,8 @@ export const UNDO_BUTTON_VISIBLE_MS = 5000;
 export function MobileUndoButton() {
   const t = useT();
   const compact = useCompactControls();
+  // 아이패드 세로 화면도 좁은 배치지만 늘 떠 있는 단추(TabletUndoButton)를 쓴다.
+  const tablet = useTabletTouch();
   // 키 경로와 같은 판정(undoKeyStateFrom) — 편집 중·펼친 창 id는 그 카드가 아직 있을 때만 센다.
   // 다른 기기가 그 카드를 지우면 남은 id가 단추를 계속 숨기게 된다(웨이브 2 F2).
   const hidden = useWorkspace((s) => {
@@ -40,7 +44,7 @@ export function MobileUndoButton() {
       clearTimeout(timer);
     };
   }, []);
-  if (!compact || hidden || !recent || !canUndo) return null;
+  if (!compact || tablet || hidden || !recent || !canUndo) return null;
   const label = t("workspace.undo");
   return (
     <button
@@ -48,7 +52,7 @@ export function MobileUndoButton() {
       data-canvas-control="undo"
       aria-label={label}
       title={label}
-      onClick={() => undoBoard()}
+      onClick={() => undoLatest("undo")}
       className="pointer-events-auto absolute left-3 z-[var(--z-panel)] flex items-center justify-center rounded-md text-xl text-text-muted"
       style={{
         bottom: `calc(${layout.dock.bottomMargin + layout.dock.height + canvasControls.gap}px + env(safe-area-inset-bottom, 0px))`,

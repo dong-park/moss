@@ -8,6 +8,8 @@ import { useStorage } from "@/state/storage";
 import { resetDB } from "@/state/db/schema";
 import { destroyBoardDocs } from "@/state/ydoc/activeDoc";
 import { flushAll } from "@/state/cardPersist";
+import { undoLatest } from "@/state/undoLatest";
+import { getBoardUndoManager } from "@/state/ydoc/undo";
 import { useToasts } from "@/state/notifications";
 import { drawingToolFor, isPhoneSize, isPhoneViewport } from "@/state/marker/heldTool";
 
@@ -168,36 +170,34 @@ describe("drawingToolFor — 입력 장치별 그릴 도구 (D5=A)", () => {
   });
 });
 
-describe("마카 되돌리기 기록 — 벽 획과 포스트잇 획이 한 줄 (D9=A, T10)", () => {
+describe("되돌리기 — 벽 획과 포스트잇 획이 한 줄 (T10)", () => {
   it("실경로: 벽 동그라미 → 포스트잇 밑줄 → 벽 화살표를 ⌘Z 세 번이면 역순으로 사라지고 ⇧⌘Z 한 번이면 첫 획이 돌아온다", async () => {
     await boot();
     const noteId = useWorkspace.getState().addCardAt("text", 100, 100);
     useWorkspace.getState().holdMarker("black");
 
     const circle = useWorkspace.getState().addWallStroke({ points: line(0, 0, 30, 30), color: "black", width: "thin" })!;
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [], after: [circle] });
 
     useWorkspace.getState().setOverlay(noteId, ov(1)); // 포스트잇 밑줄 — 기록에 자동으로 쌓인다
 
     const arrow = useWorkspace.getState().addWallStroke({ points: line(50, 0, 90, 40), color: "red", width: "mid" })!;
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [], after: [arrow] });
 
     const wallIds = () => useWorkspace.getState().wallStrokes.map((x) => x.id);
     const overlay = () => useWorkspace.getState().cards.find((c) => c.id === noteId)?.overlay;
     expect(wallIds()).toEqual([circle.id, arrow.id]);
 
-    useWorkspace.getState().markerUndo(); // 화살표
+    undoLatest("undo"); // 화살표
     expect(wallIds()).toEqual([circle.id]);
     expect(overlay()).toBe(ov(1));
 
-    useWorkspace.getState().markerUndo(); // 밑줄
+    undoLatest("undo"); // 밑줄
     expect(overlay() ?? "").toBe("");
     expect(wallIds()).toEqual([circle.id]);
 
-    useWorkspace.getState().markerUndo(); // 동그라미
+    undoLatest("undo"); // 동그라미
     expect(wallIds()).toEqual([]);
 
-    useWorkspace.getState().markerRedo(); // 동그라미가 다시 나타난다
+    undoLatest("redo"); // 동그라미가 다시 나타난다
     expect(wallIds()).toEqual([circle.id]);
     expect(useWorkspace.getState().wallStrokes[0]).toMatchObject({
       points: circle.points,
@@ -217,42 +217,37 @@ describe("마카 되돌리기 기록 — 벽 획과 포스트잇 획이 한 줄 
         { points: line(60, 0, 100, 0), color: "blue", width: "thick" },
       ],
     );
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [full], after: [left, right] });
     expect(useWorkspace.getState().wallStrokes.map((x) => x.id)).toEqual([left.id, right.id]);
 
-    useWorkspace.getState().markerUndo();
+    undoLatest("undo");
     expect(useWorkspace.getState().wallStrokes.map((x) => x.id)).toEqual([full.id]);
     // 되돌린 획은 원래 id·색·굵기 그대로다.
     expect(useWorkspace.getState().wallStrokes[0]).toMatchObject({ id: full.id, color: "blue", width: "thick" });
 
-    useWorkspace.getState().markerRedo();
+    undoLatest("redo");
     expect(useWorkspace.getState().wallStrokes.map((x) => x.id)).toEqual([left.id, right.id]);
   });
 
   it("새 동작을 하면 다시하기 기록은 무효가 된다", async () => {
     await boot();
-    const a = useWorkspace.getState().addWallStroke({ points: line(0, 0, 5, 5), color: "black", width: "thin" })!;
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [], after: [a] });
-    useWorkspace.getState().markerUndo();
-    expect(useWorkspace.getState().markerRedoStack).toHaveLength(1);
-    const b = useWorkspace.getState().addWallStroke({ points: line(9, 9, 12, 12), color: "black", width: "thin" })!;
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [], after: [b] });
-    expect(useWorkspace.getState().markerRedoStack).toHaveLength(0);
+    useWorkspace.getState().addWallStroke({ points: line(0, 0, 5, 5), color: "black", width: "thin" });
+    undoLatest("undo");
+    expect(getBoardUndoManager()!.redoStack).toHaveLength(1);
+    useWorkspace.getState().addWallStroke({ points: line(9, 9, 12, 12), color: "black", width: "thin" });
+    expect(getBoardUndoManager()!.redoStack).toHaveLength(0);
   });
 
   it("다른 사람이 이미 지운 획의 기록을 되돌려도 깨지지 않는다", async () => {
     await boot();
     const a = useWorkspace.getState().addWallStroke({ points: line(0, 0, 5, 5), color: "black", width: "thin" })!;
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [], after: [a] });
     useWorkspace.getState().removeWallStrokes([a.id]); // 남이 지웠다
-    expect(() => useWorkspace.getState().markerUndo()).not.toThrow();
+    expect(() => undoLatest("undo")).not.toThrow();
     expect(useWorkspace.getState().wallStrokes).toEqual([]);
   });
 
   it("사라진 포스트잇의 기록은 건너뛰고 그 아래 기록을 되돌린다", async () => {
     await boot();
-    const a = useWorkspace.getState().addWallStroke({ points: line(0, 0, 5, 5), color: "black", width: "thin" })!;
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [], after: [a] });
+    useWorkspace.getState().addWallStroke({ points: line(0, 0, 5, 5), color: "black", width: "thin" });
     useWorkspace.getState().recordMarkerEdit({
       kind: "sticky",
       noteId: "gone",
@@ -260,15 +255,15 @@ describe("마카 되돌리기 기록 — 벽 획과 포스트잇 획이 한 줄 
       removed: [],
     });
 
-    useWorkspace.getState().markerUndo();
+    undoLatest("undo");
     expect(useWorkspace.getState().wallStrokes).toEqual([]);
     expect(useWorkspace.getState().markerUndoStack).toEqual([]);
   });
 
   it("기록이 비었으면 되돌리기·다시하기는 아무 일도 없다", () => {
     expect(() => {
-      useWorkspace.getState().markerUndo();
-      useWorkspace.getState().markerRedo();
+      undoLatest("undo");
+      undoLatest("redo");
     }).not.toThrow();
   });
 
@@ -303,11 +298,14 @@ describe("마카 되돌리기 기록 — 벽 획과 포스트잇 획이 한 줄 
     await boot();
     const otherId = await useWorkspace.getState().createBoard("다른 벽"); // 새 보드로 전환된다
     expect(useWorkspace.getState().currentBoardId).toBe(otherId);
-    const a = useWorkspace.getState().addWallStroke({ points: line(0, 0, 5, 5), color: "black", width: "thin" })!;
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [], after: [a] });
+    useWorkspace.getState().addWallStroke({ points: line(0, 0, 5, 5), color: "black", width: "thin" });
+    const noteId = useWorkspace.getState().addCardAt("text", 100, 100);
+    useWorkspace.getState().setOverlay(noteId, ov(1));
     expect(useWorkspace.getState().markerUndoStack).toHaveLength(1);
+    expect(getBoardUndoManager()!.undoStack.length).toBeGreaterThan(0);
 
     await useWorkspace.getState().setCurrentBoard(SYSTEM_BOARD_ID);
+    expect(getBoardUndoManager()!.undoStack).toEqual([]);
     expect(useWorkspace.getState().markerUndoStack).toEqual([]);
     expect(useWorkspace.getState().markerRedoStack).toEqual([]);
   });

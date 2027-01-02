@@ -1,5 +1,5 @@
 import { useWorkspace } from "@/state/workspace";
-import { redoBoard, undoBoard } from "@/state/ydoc/undo";
+import { undoLatest } from "@/state/undoLatest";
 
 /**
  * cmd-z-undo n3 — cmd+z 키 경로 판정.
@@ -7,7 +7,7 @@ import { redoBoard, undoBoard } from "@/state/ydoc/undo";
  * 키 경로는 셋이다(스펙 경계 조건 「키」).
  * - 펜 모드면 펜 획 기록이 받는다.
  * - 편집 중(editingId 또는 펼친 메모 창)이거나 입력칸에 포커스가 있으면 그쪽 기본 동작이 받는다.
- * - 그 밖에는 보드 기록이 받는다.
+ * - 그 밖에는 내가 가장 나중에 한 일이 받는다. 글씨든 카드든, 도구를 들었든 같다(undoLatest).
  * cmd와 ctrl을 둘 다 받고, 다시 실행은 shift를 더한다. 한글 입력기가 켜져 있으면
  * e.key가 'ㅋ'이라 e.code 'KeyZ'도 받는다.
  */
@@ -58,10 +58,10 @@ export function applyUndoKey(action: UndoKeyAction): boolean {
       ws.penRedo();
       return true;
     case "canvas-undo":
-      undoBoard();
+      undoLatest("undo");
       return true;
     case "canvas-redo":
-      redoBoard();
+      undoLatest("redo");
       return true;
     default:
       return false;

@@ -7,7 +7,6 @@
  * ───────────────────────────────────────────────────────────── */
 
 import type { HandwritingStroke } from "../cardContent";
-import type { WallStroke } from "../db/schema";
 import { canPointerDraw } from "./penInput";
 import type { MarkerColor } from "./tokens";
 
@@ -63,26 +62,25 @@ export function isPhoneViewport(): boolean {
 }
 
 /**
- * 마카 되돌리기 기록 한 항목 — 벽 획과 포스트잇 획을 한 줄로 관리한다(D9=A).
+ * 카드 위 획의 되돌리기 기록 한 항목. 벽 획은 보드 기록(ydoc/undo.ts)에 든다.
  *
- * - wall: `before`는 이 동작이 지운 획, `after`는 이 동작이 더한 획.
- *   (새 획 = before [] / after [획], 지우개 = before [지운 획] / after [남은 조각])
- * - sticky: 포스트잇 한 장의 overlay에서 "더한 획"과 "지운 획(원본·자리)". overlay는 문자열
- *   하나라 전후 문자열 전체를 기록하면 되돌릴 때 남이 그은 획까지 같이 돌아간다(리뷰 W6).
- *   되돌릴 때는 지금 overlay에서 그 id만 빼거나 되살린다.
+ * 카드 한 장의 overlay에서 "더한 획"과 "지운 획(원본·자리)". overlay는 문자열 하나라 전후
+ * 문자열 전체를 기록하면 되돌릴 때 남이 그은 획까지 같이 돌아간다(리뷰 W6). 되돌릴 때는
+ * 지금 overlay에서 그 id만 빼거나 되살린다.
  *
  * 공유 보드에서 남의 획은 기록에 들어오지 않는다 — 기록은 내가 한 동작만 쌓는다.
  */
-export type MarkerHistoryEntry =
-  | { kind: "wall"; before: WallStroke[]; after: WallStroke[] }
-  | {
-      kind: "sticky";
-      noteId: string;
-      /** 이 동작이 더한 획(id 포함). */
-      added: HandwritingStroke[];
-      /** 이 동작이 지운 획(원본)과 지우기 전 자리(획 배열 인덱스). */
-      removed: Array<{ stroke: HandwritingStroke; index: number }>;
-    };
+export type MarkerHistoryEntry = {
+  kind: "sticky";
+  noteId: string;
+  /** 이 동작이 더한 획(id 포함). */
+  added: HandwritingStroke[];
+  /** 이 동작이 지운 획(원본)과 지우기 전 자리(획 배열 인덱스). */
+  removed: Array<{ stroke: HandwritingStroke; index: number }>;
+};
+
+/** 쌓인 항목 — 보드 기록과 견줄 번호표(nextUndoSeq)가 붙는다. */
+export type MarkerHistoryItem = MarkerHistoryEntry & { seq: number };
 
 /** 기록 한도 — 한 보드를 오래 써도 메모리가 무한히 늘지 않게 한다. */
 export const MARKER_HISTORY_LIMIT = 200;

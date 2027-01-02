@@ -166,11 +166,11 @@ describe("N3 · 판을 끌면 소속 획도 따라온다", () => {
     expect(ws().wallStrokes.find((x) => x.id === s.id)!.points[0]).toEqual({ x: 150, y: 150 });
   });
 
-  it("그리기는 보드 ⌘Z 기록에 쌓이지 않는다(마카 기록이 맡는다)", async () => {
+  it("그리기 한 번이 보드 ⌘Z 기록 1단계다(D9 변경)", async () => {
     await bootWithFrame();
     await readyUndo();
     draw(600, 600, 650, 650);
-    expect(getBoardUndoManager()!.undoStack.length).toBe(0);
+    expect(getBoardUndoManager()!.undoStack.length).toBe(1);
   });
 });
 

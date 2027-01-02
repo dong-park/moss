@@ -21,6 +21,7 @@ import { BoardUndoToast } from "@/components/workspace/BoardUndoToast";
 import { MemberDeleteConfirmDialog } from "@/components/workspace/MemberDeleteConfirmDialog";
 import { Dock } from "@/components/workspace/Dock";
 import { SimpleModeToggle } from "@/components/workspace/SimpleModeToggle";
+import { TabletUndoButton } from "@/components/workspace/TabletUndoButton";
 import { DockDragPreview } from "@/components/workspace/DockDragPreview";
 import { ShortcutsBinder } from "@/components/workspace/ShortcutsBinder";
 import { AICallPreview } from "@/components/privacy/AICallPreview";
@@ -390,6 +391,7 @@ export function WorkspaceShell() {
                 {/* finder-folders N6: 도크 폴더 도구·B 키가 여는 Finder 창. */}
                 <FinderWindow />
                 {!desktopMode && <SimpleModeToggle />}
+                {!desktopMode && <TabletUndoButton />}
                 <ShortcutsBinder />
               </>
             )}

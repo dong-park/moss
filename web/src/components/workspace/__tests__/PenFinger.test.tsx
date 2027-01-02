@@ -301,7 +301,8 @@ describe("5. 펜보다 먼저 닿은 손바닥", () => {
     expect(memoCard()).toMatchObject({ x: 100, y: 100 });
     expect(ws().selectedIds).toEqual([]);
     expect(ws().draggingId).toBeNull();
-    expect(um().undoStack).toHaveLength(steps);
+    // 펜으로 쓴 획 하나만 쌓인다(D9 변경: 벽 획도 보드 기록에 든다). 끌기는 안 남는다.
+    expect(um().undoStack).toHaveLength(steps + 1);
     expect(ws().wallStrokes).toHaveLength(1);
   });
 

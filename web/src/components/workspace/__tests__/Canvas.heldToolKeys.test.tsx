@@ -120,13 +120,17 @@ describe("마카·천을 든 동안의 키", () => {
     expect(overlayOf(id)).toBe("");
   });
 
-  it("아무것도 안 들었으면 ⌘Z가 마카 기록을 건드리지 않는다 (D9=A)", async () => {
+  it("아무것도 안 들었어도 ⌘Z가 방금 쓴 획을 되돌린다 (D9 변경)", async () => {
     const id = useWorkspace.getState().addCardAt("text", 0, 0);
     await mountCanvas();
+    // 새 카드는 글 편집으로 열린다 — 편집 중의 ⌘Z는 편집기 몫이라 먼저 닫는다.
+    act(() => useWorkspace.getState().setEditing(null));
     act(() => useWorkspace.getState().setOverlay(id, ov(3)));
     fireEvent.keyDown(window, { key: "z", metaKey: true });
-    expect(overlayOf(id)).toBe(ov(3));
-    expect(useWorkspace.getState().markerUndoStack).toHaveLength(1);
+    expect(overlayOf(id)).toBe("");
+    expect(useWorkspace.getState().markerUndoStack).toHaveLength(0);
+    // 그 앞에 만든 카드는 아직 그대로다.
+    expect(useWorkspace.getState().cards.some((c) => c.id === id)).toBe(true);
   });
 
   it("옛 펜 키(E·[·])는 더 이상 도구를 바꾸지 않는다", async () => {

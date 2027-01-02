@@ -59,7 +59,7 @@ import { ConnectorLayer } from "./connectors/ConnectorLayer";
 import { ConnectionHandlesLayer } from "./connectors/ConnectionHandles";
 import { isUrlOnly } from "@/state/cardContent";
 import { createLinkMemo, EMPTY_LINK_CONTENT } from "./linkMemo";
-import { handleUndoKeyDown, isTypingTarget, isUndoZKey } from "./undoKeys";
+import { handleUndoKeyDown, isTypingTarget } from "./undoKeys";
 import { windowOwnsKeys } from "./keyOwner";
 import { serializeBlock } from "@/state/blocks";
 import {
@@ -498,16 +498,13 @@ export function Canvas() {
         return;
       }
       // wall-marker n2: 마카·천을 든 동안의 키 — 다른 캔버스 키보다 우선.
-      // Esc는 내려놓고, ⌘Z·⇧⌘Z는 마카 기록만 되돌린다(D9=A). 글 입력칸 안의 ⌘Z는 입력칸 몫.
+      // Esc는 내려놓고, ⌘Z·⇧⌘Z는 안 들었을 때와 같다. 글 입력칸 안의 ⌘Z는 입력칸 몫.
       if (useWorkspace.getState().heldTool) {
-        const mod = e.metaKey || e.ctrlKey;
         if (e.key === "Escape") {
           e.preventDefault();
           releaseTool();
-        } else if (mod && (e.key === "z" || e.key === "Z") && !isTyping()) {
+        } else if (handleUndoKeyDown(e)) {
           e.preventDefault();
-          if (e.shiftKey) useWorkspace.getState().markerRedo();
-          else useWorkspace.getState().markerUndo();
         }
         return; // 든 동안 삭제 등 다른 캔버스 키 차단
       }
