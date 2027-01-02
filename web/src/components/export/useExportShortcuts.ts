@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useExportStore } from "@/state/exportStore";
+import { isModalOpen } from "@/components/workspace/keyOwner";
 
 /** Cmd+Shift+E — 내보내기 모달 (Cmd+E는 편집 진입). */
 export function useExportShortcuts(): void {
@@ -20,6 +21,7 @@ export function useExportShortcuts(): void {
       }
 
       e.preventDefault();
+      if (isModalOpen()) return;
       useExportStore.getState().openExportModal();
     };
 

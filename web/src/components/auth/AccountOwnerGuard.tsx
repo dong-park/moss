@@ -72,6 +72,7 @@ function ForeignAccountCard({ onContinue }: { onContinue: () => void }) {
       />
       <div
         role="dialog"
+        aria-modal="true"
         aria-label={t("collab.auth.account.title")}
         className="relative w-[320px] rounded-[18px] bg-white/85 p-[26px_24px_20px] text-center shadow-[0_12px_40px_rgba(0,0,0,.08),0_0_0_.5px_rgba(0,0,0,.05)]"
       >

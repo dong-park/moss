@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useWorkspace } from "@/state/workspace";
+import { isModalOpen } from "./keyOwner";
 
 /**
  * FEAT-boards AC-3 단축키.
@@ -21,6 +22,11 @@ export function useBoardShortcuts(): void {
       if (!mod || e.shiftKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
+      // 모달 창 뒤의 보드는 바꾸지 않는다. 브라우저 인쇄 창도 지금처럼 막는다.
+      if (isModalOpen()) {
+        if (key === "p" || key === "b" || key === "n") e.preventDefault();
+        return;
+      }
 
       if (key === "p") {
         e.preventDefault();

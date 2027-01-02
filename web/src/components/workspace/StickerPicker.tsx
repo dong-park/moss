@@ -15,6 +15,8 @@ import {
 } from "@/state/sticker";
 import { useStickerPicker } from "./stickerPickerStore";
 import { isCommitEnter } from "./ime";
+import { useEscapeLayer } from "./keyOwner";
+import { toolForCode } from "./dockTools";
 import { useCompactControls } from "./useCompactControls";
 import { canvasControls } from "@/design/canvasControls";
 
@@ -70,10 +72,8 @@ function StickerPickerPanel({ compact }: { compact: boolean }) {
   /** 시트를 끌어내린 거리(px). 끌지 않으면 0. */
   const [pull, setPull] = useState(0);
 
+  useEscapeLayer(true, rootRef, close);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
     const onDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (rootRef.current?.contains(target)) return;
@@ -83,10 +83,8 @@ function StickerPickerPanel({ compact }: { compact: boolean }) {
       if (target?.closest("[data-sticker-backdrop]")) return;
       close();
     };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onDown, true);
     return () => {
-      window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onDown, true);
     };
   }, [close]);
@@ -264,6 +262,13 @@ function StickerPickerPanel({ compact }: { compact: boolean }) {
         role="dialog"
         aria-label={t("workspace.sticker.picker")}
         data-sticker-picker
+        // 포커스가 창 안이면 캔버스가 글자 키를 받지 않는다 — S로 닫기는 창이 직접 받는다.
+        onKeyDown={(e) => {
+          if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
+          if (toolForCode(e.code) !== "sticker") return;
+          e.preventDefault();
+          close();
+        }}
         className="fixed left-1/2 z-[var(--z-panel)] w-[340px] -translate-x-1/2 rounded-2xl border border-border bg-bg/95 p-3 shadow-card-lift backdrop-blur"
         style={{ bottom: "calc(96px + env(safe-area-inset-bottom, 0px))" }}
       >

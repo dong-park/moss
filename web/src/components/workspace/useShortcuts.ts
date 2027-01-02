@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useWorkspace } from "@/state/workspace";
 import { createToolAtCenter, toolForCode } from "./dockTools";
+import { windowOwnsKeys } from "./keyOwner";
 import { isExpandable } from "./cards/_shared/expandable";
 
 /** 단일 선택된 카드가 제목 편집 대상(확장 가능)이면 글자 키를 양보한다(P1-2). */
@@ -43,6 +44,7 @@ export function useShortcuts(): void {
     };
 
     const onDown = (e: KeyboardEvent) => {
+      if (windowOwnsKeys(e)) return;
       const mod = e.metaKey || e.ctrlKey;
       const store = useWorkspace.getState();
 

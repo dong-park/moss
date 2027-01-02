@@ -169,6 +169,7 @@ export function MemoExpandDialog() {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[var(--z-overlay)] bg-black/40" />
         <Dialog.Content
+          data-allows-search
           data-memo-short-viewport={compact && viewport !== null && viewport.height < 260}
           className={`fixed left-1/2 top-1/2 z-[var(--z-modal)] flex -translate-x-1/2 -translate-y-1/2 flex-col focus:outline-none ${styles.dialog}`}
           onOpenAutoFocus={(event) => {
