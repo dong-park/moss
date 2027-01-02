@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsOriginal, previewSource, PREVIEW_LONG_SIDE, wholePreview } from "../format";
+import { needsOriginal, previewDimensions, previewSource, PREVIEW_LONG_SIDE, PREVIEW_SIZES, wholePreview } from "../format";
 
 const bytes = (...parts: (string | number[])[]) =>
   new Blob(parts.map((p) => (typeof p === "string" ? p : new Uint8Array(p))) as BlobPart[]);
@@ -49,5 +49,29 @@ describe("needsOriginal — 화면 픽셀이 미리보기보다 많아지면 원
   it("크게 늘린 카드와 긴 파노라마는 모자란 변을 따른다", () => {
     expect(needsOriginal({ ...card, width: 800, height: 600, scale: 1 })).toBe(true);
     expect(needsOriginal({ ...card, natural: { w: PREVIEW_LONG_SIDE, h: 60 }, scale: 0.3 })).toBe(true);
+  });
+});
+
+describe("previewDimensions — 크기마다 줄일 치수", () => {
+  it("배경은 긴 변 2304, 확대하면 4096까지만 쓴다", () => {
+    expect(previewDimensions("background", 8000, 6000)).toEqual({ width: 2304, height: 1728 });
+    expect(previewDimensions("backgroundZoomed", 8000, 6000)).toEqual({ width: 4096, height: 3072 });
+    expect(previewDimensions("backgroundZoomed", 6000, 8000)).toEqual({ width: 3072, height: 4096 });
+    expect(previewDimensions("photo", 4032, 3024)).toEqual({ width: 640, height: 480 });
+  });
+  it("판을 아이패드 화면에 꽉 채워도 배경 밑그림으로 충분하다", () => {
+    const natural = { w: PREVIEW_SIZES.background.side, h: 1591 };
+    expect(needsOriginal({ width: 3440, height: 2375, natural, dpr: 2, scale: 1180 / 3440 })).toBe(false);
+    expect(needsOriginal({ width: 3440, height: 2375, natural, dpr: 2, scale: 1 })).toBe(true);
+  });
+  it("줄여서 얻는 것이 적으면 원본을 쓴다", () => {
+    expect(previewDimensions("background", 2560, 1440)).toBeNull();
+    expect(previewDimensions("background", 2561, 1440)).not.toBeNull();
+    expect(previewDimensions("backgroundZoomed", 4096, 3072)).toBeNull();
+    expect(previewDimensions("backgroundZoomed", 4097, 3072)).not.toBeNull();
+    expect(previewDimensions("photo", 960, 700)).toBeNull();
+  });
+  it("아주 가는 그림도 한 픽셀은 남긴다", () => {
+    expect(previewDimensions("background", 20000, 2)).toEqual({ width: 2304, height: 1 });
   });
 });

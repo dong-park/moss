@@ -1,25 +1,32 @@
 /** 사진 한 장을 줄인다. 큰 사진을 푸는 동안 판이 멈추지 않게 워커에서 돈다. */
-import { PREVIEW_LONG_SIDE, previewSource, SMALL_ORIGINAL_SIDE } from "./format";
+import { PREVIEW_SIZES, previewDimensions, previewSource, type PreviewSize } from "./format";
 
-const scope = self as unknown as { onmessage: (e: MessageEvent<Blob>) => void; postMessage(reply: unknown): void };
+const scope = self as unknown as {
+  onmessage: (e: MessageEvent<{ original: Blob; size: PreviewSize }>) => void;
+  postMessage(reply: unknown): void;
+};
 
 scope.onmessage = (e) => {
-  makePreview(e.data).then(
+  makePreview(e.data.original, e.data.size).then(
     (result) => scope.postMessage({ result }),
     (err) => scope.postMessage({ error: String(err) }),
   );
 };
 
-async function makePreview(original: Blob): Promise<Blob | "original"> {
+async function makePreview(original: Blob, size: PreviewSize): Promise<Blob | "original"> {
   const source = await previewSource(original);
   if (!source) return "original";
-  const bitmap = await createImageBitmap(original, { imageOrientation: "from-image" });
+  let bitmap = await createImageBitmap(original, { imageOrientation: "from-image" });
   try {
-    const longSide = Math.max(bitmap.width, bitmap.height);
-    if (longSide <= SMALL_ORIGINAL_SIDE) return "original";
-    const ratio = PREVIEW_LONG_SIDE / longSide;
-    const width = Math.max(1, Math.round(bitmap.width * ratio));
-    const height = Math.max(1, Math.round(bitmap.height * ratio));
+    const target = previewDimensions(size, bitmap.width, bitmap.height);
+    if (!target) return "original";
+    const { width, height } = target;
+    if (size !== "photo") {
+      // WebKit은 캔버스에서 한 번에 크게 줄이면 얇은 글씨의 획을 빼먹을 때가 있다. 배경은 미리 줄여 1:1로 그린다.
+      const resized = await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
+      bitmap.close();
+      bitmap = resized;
+    }
     const canvas = new OffscreenCanvas(width, height);
     // 아이폰 사진은 P3라 sRGB로 줄이면 색이 죽는다.
     const ctx = canvas.getContext("2d", { colorSpace: "display-p3" });
@@ -27,7 +34,7 @@ async function makePreview(original: Blob): Promise<Blob | "original"> {
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap, 0, 0, width, height);
     const alpha = source !== "jpeg" && hasAlpha(ctx.getImageData(0, 0, width, height).data);
-    return await canvas.convertToBlob(alpha ? { type: "image/png" } : { type: "image/jpeg", quality: 0.85 });
+    return await canvas.convertToBlob(alpha ? { type: "image/png" } : { type: "image/jpeg", quality: PREVIEW_SIZES[size].quality });
   } finally {
     bitmap.close();
   }

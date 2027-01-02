@@ -1,20 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { dropBrokenPreview, requestPreview } from "@/state/photoPreview";
-import { needsOriginal, PREVIEW_LONG_SIDE } from "@/state/photoPreview/format";
+import { dropBrokenPreview, requestPicture, requestPreview } from "@/state/photoPreview";
+import { needsOriginal, PREVIEW_SIZES } from "@/state/photoPreview/format";
 import { useWorkspace } from "@/state/workspace";
 
-/** 확대·축소가 이만큼 멈춰 있으면 원본으로 바꾸거나 되돌린다. */
+/** 확대·축소가 이만큼 멈춰 있으면 선명한 그림으로 바꾸거나 되돌린다. */
 const ZOOM_SETTLE_MS = 150;
-const LAYER = "absolute inset-0 h-full w-full select-none object-cover";
+
+/** 사진은 자리에 맞춰 자르고 확대하면 원본을 얹는다. 배경은 늘려 채우고 원본 대신 4096px 그림을 얹는다. */
+const LAYER = {
+  photo: "absolute inset-0 h-full w-full select-none object-cover",
+  background: "pointer-events-none absolute inset-0 h-full w-full select-none object-fill",
+};
 
 /**
- * 판에 그리는 사진. 미리보기를 깔고, 흐려 보일 만큼 확대하면 그 위에 원본을 얹는다.
+ * 판에 그리는 사진과 판 배경. 미리보기를 깔고, 흐려 보일 만큼 확대하면 그 위에 선명한 그림을 얹는다.
  * 밑그림을 바꾸지 않아 전환할 때 깜빡이지 않는다. 미리보기를 못 쓰면 원본만 그린다.
  * 사진 하나에 하나씩 쓴다 — 주소가 바뀌면 `key`로 새로 만든다.
  */
 export function BoardPhoto({
+  use = "photo",
   url,
   storedRef,
   width,
@@ -22,6 +28,7 @@ export function BoardPhoto({
   alt,
   onBroken,
 }: {
+  use?: "photo" | "background";
   /** 원본 주소. */
   url: string;
   /** 원본이 저장된 이름. 없으면 원본만 그린다. */
@@ -36,9 +43,11 @@ export function BoardPhoto({
   const boxRef = useRef<HTMLDivElement>(null);
   /** undefined는 찾거나 만드는 중, null은 미리보기를 쓰지 않는다는 뜻이다. */
   const [preview, setPreview] = useState<{ url: string; alpha: boolean } | null | undefined>(storedRef ? undefined : null);
-  const [natural, setNatural] = useState({ w: PREVIEW_LONG_SIDE, h: PREVIEW_LONG_SIDE });
+  const [natural, setNatural] = useState<{ w: number; h: number }>({ w: PREVIEW_SIZES[use].side, h: PREVIEW_SIZES[use].side });
   const [zoomedIn, setZoomedIn] = useState(false);
-  const [originalPainted, setOriginalPainted] = useState(false);
+  /** 배경 위에 얹을 그림의 주소. 사진은 늘 원본을 얹어 쓰지 않는다. */
+  const [zoomedUrl, setZoomedUrl] = useState<string | null>(null);
+  const [sharpPainted, setSharpPainted] = useState(false);
 
   const wanted = useWorkspace((s) =>
     needsOriginal({ width, height, natural, scale: s.viewport.scale, dpr: window.devicePixelRatio || 1 }),
@@ -52,8 +61,11 @@ export function BoardPhoto({
       const r = boxRef.current?.getBoundingClientRect();
       return !!r && r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
     };
-    void requestPreview(storedRef, { signal: gone.signal, isVisible }).then((blob) => {
+    const options = { signal: gone.signal, isVisible };
+    const request = use === "photo" ? requestPreview(storedRef, options) : requestPicture(storedRef, use, options);
+    void request.then((picture) => {
       if (gone.signal.aborted) return;
+      const blob = picture === "original" ? null : picture;
       made = blob && URL.createObjectURL(blob);
       setPreview(blob && made ? { url: made, alpha: blob.type === "image/png" } : null);
     });
@@ -61,20 +73,38 @@ export function BoardPhoto({
       gone.abort();
       if (made) URL.revokeObjectURL(made);
     };
-  }, [storedRef]);
+  }, [storedRef, use]);
 
   const looking = preview === undefined;
   useEffect(() => {
     if (wanted === zoomedIn) return;
-    if (!wanted && looking) return; // 미리보기가 올 때까지 원본을 걷지 않는다.
+    if (!wanted && looking) return; // 미리보기가 올 때까지 선명한 그림을 걷지 않는다.
     const timer = setTimeout(() => {
       setZoomedIn(wanted);
-      setOriginalPainted(false);
+      setSharpPainted(false);
     }, ZOOM_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [wanted, zoomedIn, looking]);
 
-  const showOriginal = zoomedIn || preview === null;
+  // 밑그림이 온 다음에 구한다 — 큰 원본을 두 번 겹쳐 풀지 않고, 밑그림이 없으면 원본만 그린다.
+  const wantsZoomedPicture = use === "background" && zoomedIn && !!preview;
+  useEffect(() => {
+    if (!storedRef || !wantsZoomedPicture) return;
+    const gone = new AbortController();
+    let made: string | null = null;
+    void requestPicture(storedRef, "backgroundZoomed", { signal: gone.signal, isVisible: () => true }).then((picture) => {
+      if (gone.signal.aborted || !picture) return; // 못 만들면 큰 원본을 펼치지 않고 밑그림을 둔다.
+      if (picture !== "original") made = URL.createObjectURL(picture);
+      setZoomedUrl(made ?? url);
+    });
+    return () => {
+      gone.abort();
+      setZoomedUrl(null);
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [storedRef, url, wantsZoomedPicture]);
+
+  const sharpUrl = preview === null ? url : use === "background" ? (wantsZoomedPicture ? zoomedUrl : null) : zoomedIn ? url : null;
   return (
     <div ref={boxRef} className="relative h-full w-full">
       {preview && (
@@ -84,32 +114,38 @@ export function BoardPhoto({
           src={preview.url}
           alt={alt}
           draggable={false}
-          className={LAYER}
+          className={LAYER[use]}
           // 투명한 사진은 두 장이 겹치면 진해진다. 불투명하면 그대로 깔아 둔다.
-          style={{ visibility: preview.alpha && showOriginal && originalPainted ? "hidden" : undefined }}
+          style={{ visibility: preview.alpha && sharpUrl && sharpPainted ? "hidden" : undefined }}
           onLoad={(e) => {
             const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
             if (w && h) setNatural({ w, h });
           }}
           onError={() => {
             setPreview(null);
-            if (storedRef) void dropBrokenPreview(storedRef);
+            if (!storedRef) return;
+            void (use === "photo" ? dropBrokenPreview(storedRef) : dropBrokenPreview(storedRef, use));
           }}
         />
       )}
-      {showOriginal && (
+      {sharpUrl && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          key="original"
-          src={url}
+          key="sharp"
+          src={sharpUrl}
           alt={preview ? "" : alt}
           draggable={false}
-          className={LAYER}
+          className={LAYER[use]}
           onLoad={(e) => {
             if (!preview?.alpha) return;
-            void e.currentTarget.decode().then(() => setOriginalPainted(true), () => {});
+            void e.currentTarget.decode().then(() => setSharpPainted(true), () => {});
           }}
-          onError={onBroken}
+          onError={() => {
+            if (sharpUrl === url) return onBroken?.();
+            setZoomedUrl(null);
+            setSharpPainted(false);
+            if (storedRef) void dropBrokenPreview(storedRef, "backgroundZoomed");
+          }}
         />
       )}
     </div>

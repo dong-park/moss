@@ -7,6 +7,8 @@
  * - 환경에 OPFS가 없을 경우 (서버 SSR·구브라우저) 함수들이 명확한 에러를 던진다.
  */
 
+import { PREVIEW_SIZES, type PreviewSize } from "@/state/photoPreview/format";
+
 export interface QuotaInfo {
   usage: number;
   quota: number;
@@ -160,31 +162,35 @@ export async function deleteBlob(ref: string): Promise<void> {
 
 /* ── 사진 미리보기 (state/photoPreview만 쓴다) ─────────────────── */
 
-async function previewDir(create: boolean): Promise<FileSystemDirectoryHandle> {
+/** 사진용은 폴더 바로 아래, 다른 크기는 긴 변을 이름으로 한 하위 폴더에 둔다. */
+async function previewDir(size: PreviewSize, create: boolean): Promise<FileSystemDirectoryHandle> {
   const root = await getStorage().getDirectory();
-  return root.getDirectoryHandle(PREVIEW_DIR_NAME, { create });
+  const dir = await root.getDirectoryHandle(PREVIEW_DIR_NAME, { create });
+  return size === "photo" ? dir : dir.getDirectoryHandle(String(PREVIEW_SIZES[size].side), { create });
 }
 
 /** 원본 ref의 미리보기 파일. 없으면 null. */
-export async function getPreviewFile(ref: string): Promise<Blob | null> {
+export async function getPreviewFile(ref: string, size: PreviewSize = "photo"): Promise<Blob | null> {
   try {
-    const handle = await (await previewDir(false)).getFileHandle(parseRef(ref), { create: false });
+    const handle = await (await previewDir(size, false)).getFileHandle(parseRef(ref), { create: false });
     return await handle.getFile();
   } catch {
     return null;
   }
 }
 
-export async function putPreviewFile(ref: string, blob: Blob): Promise<void> {
-  await writeFile(await previewDir(true), parseRef(ref), blob);
+export async function putPreviewFile(ref: string, blob: Blob, size: PreviewSize = "photo"): Promise<void> {
+  await writeFile(await previewDir(size, true), parseRef(ref), blob);
 }
 
-/** 캐시라 실패해도 던지지 않는다 — 원본 저장과 삭제를 막으면 안 된다. */
-export async function deletePreviewFile(ref: string): Promise<void> {
-  try {
-    await (await previewDir(false)).removeEntry(parseRef(ref));
-  } catch {
-    /* 없거나 못 지움 */
+/** size가 없으면 모든 크기를 지운다. 캐시라 실패해도 던지지 않는다 — 원본 저장과 삭제를 막으면 안 된다. */
+export async function deletePreviewFile(ref: string, size?: PreviewSize): Promise<void> {
+  for (const each of size ? [size] : (Object.keys(PREVIEW_SIZES) as PreviewSize[])) {
+    try {
+      await (await previewDir(each, false)).removeEntry(parseRef(ref));
+    } catch {
+      /* 없거나 못 지움 */
+    }
   }
 }
 
