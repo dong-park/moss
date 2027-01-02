@@ -3,6 +3,7 @@ import { act, createEvent, fireEvent, render } from "@testing-library/react";
 import * as Y from "yjs";
 import { I18nProvider } from "@/i18n/Provider";
 import { Canvas } from "@/components/workspace/Canvas";
+import { getBoardUndoManager } from "@/state/ydoc/undo";
 import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
 import { useStorage } from "@/state/storage";
 import { useToasts } from "@/state/notifications";
@@ -82,6 +83,9 @@ function setWindowSize(w: number, h: number) {
   Object.defineProperty(window, "innerWidth", { value: w, configurable: true, writable: true });
   Object.defineProperty(window, "innerHeight", { value: h, configurable: true, writable: true });
 }
+
+/** 벽 획은 보드 기록에 쌓인다. */
+const boardSteps = () => getBoardUndoManager()!.undoStack.length;
 
 async function mountCanvas() {
   const utils = render(
@@ -452,7 +456,8 @@ describe("천으로 닦기 (T8)", () => {
     const pieces = strokes().filter((s) => s.id !== far.id);
     expect(pieces).toHaveLength(2);
     pieces.forEach((p) => expect(p.color).toBe("black"));
-    expect(useWorkspace.getState().markerUndoStack).toHaveLength(1);
+    // 깔아 둔 획 둘 뒤에 지우기 하나가 쌓인다.
+    expect(boardSteps()).toBe(3);
 
     fireEvent.keyDown(window, { key: "z", metaKey: true });
     expect(strokes().map((s) => s.id).sort()).toEqual([line.id, far.id].sort());
@@ -472,12 +477,13 @@ describe("천으로 닦기 (T8)", () => {
     });
     act(() => useWorkspace.getState().holdCloth());
     const before = JSON.stringify(strokes());
+    const steps = boardSteps();
     drag(root, [
       [300, 300],
       [320, 320],
     ]);
     expect(JSON.stringify(strokes())).toBe(before);
-    expect(useWorkspace.getState().markerUndoStack).toHaveLength(0);
+    expect(boardSteps()).toBe(steps);
   });
 });
 
@@ -647,7 +653,7 @@ describe("공유 보드 (T11)", () => {
     expect(strokes().map((s) => s.id).sort()).toEqual([mine.id, "peer-1"].sort());
     expect(readStrokes(peer)).toHaveLength(2);
     // 상대 획은 내 기록에 안 들어온다.
-    expect(useWorkspace.getState().markerUndoStack).toHaveLength(1);
+    expect(boardSteps()).toBe(1);
 
     fireEvent.keyDown(window, { key: "z", metaKey: true });
     expect(strokes().map((s) => s.id)).toEqual(["peer-1"]);
@@ -677,7 +683,7 @@ describe("두 손가락 (T12)", () => {
 
     expect(strokes()).toHaveLength(0);
     expect(useWorkspace.getState().viewport.scale).toBeGreaterThan(0.6);
-    expect(useWorkspace.getState().markerUndoStack).toHaveLength(0);
+    expect(boardSteps()).toBe(0);
 
     // 손을 떼고 다시 그으면 정상으로 그려진다.
     drag(

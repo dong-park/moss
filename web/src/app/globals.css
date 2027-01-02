@@ -561,7 +561,8 @@ body:has([data-mobile-more-open="true"]) [data-canvas-control="zoom"][data-compa
   [data-workspace-editor-header] :is(button, a[href], [role="tab"]):not([data-tab-close="hidden"], [role="dialog"] *, [role="menu"] *),
   [data-canvas-control="dock"] button,
   [data-canvas-control="zoom"] button,
-  [data-simple-toggle] {
+  [data-simple-toggle],
+  [data-tablet-undo] {
     min-width: 44px;
     min-height: 44px;
   }

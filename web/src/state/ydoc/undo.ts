@@ -74,6 +74,8 @@ export type UndoStepHooks = {
    * 떠날 때·로그아웃 포함). 부를 때 그 단계들은 이미 두 스택에 없다.
    */
   onDropped?: (items: StackItem[]) => void;
+  /** 내가 새로 한 일이 기록에 들었을 때(되돌리기·다시 실행은 빼고). */
+  onRecorded?: () => void;
 };
 
 const hookSet = new Set<UndoStepHooks>();
@@ -96,6 +98,22 @@ function callHooks(fn: (h: UndoStepHooks) => void): void {
   }
 }
 
+/* ── 시간 순서 ─────────────────────────────────────────────────
+ *
+ * 카드 위 획은 보드 기록 밖(markerUndoStack)에 쌓인다. 두 기록이 같은 번호표를 써서 더 나중
+ * 것부터 되돌린다(undoLatest). 번호는 단계를 되돌리고 다시 실행해도 meta를 따라 남는다.
+ */
+
+const SEQ_META = "moss-seq";
+let undoSeq = 0;
+
+/** 다음 번호표. 나중에 한 일이 더 크다. */
+export function nextUndoSeq(): number {
+  return ++undoSeq;
+}
+
+const seqOf = (item: StackItem): number => (item.meta.get(SEQ_META) as number | undefined) ?? 0;
+
 /* ── 수명 ─────────────────────────────────────────────────────── */
 
 /**
@@ -104,7 +122,8 @@ function callHooks(fn: (h: UndoStepHooks) => void): void {
  */
 export function createBoardUndo(key: string, doc: Y.Doc): Y.UndoManager {
   disposeBoardUndo(key);
-  // 벽 획도 담는다 — 옮기기는 카드와 한 단계로 돌아온다. 그리기·지우기는 마카 기록이 맡아 기록 안 함 origin 으로 쓴다.
+  // 벽 획도 담는다 — 그리기·지우기·옮기기가 모두 여기 든다. 지우기만 기록 밖에서 되살리면 획이 새
+  // Y.Map이 되어 그 앞의 옮기기를 되돌릴 수 없다.
   const um = new Y.UndoManager([notesMap(doc), connectionsMap(doc), strokesMap(doc)], {
     captureTimeout: UNDO_CAPTURE_TIMEOUT_MS,
     trackedOrigins: new Set<unknown>([LOCAL_ORIGIN]),
@@ -130,11 +149,21 @@ export function createBoardUndo(key: string, doc: Y.Doc): Y.UndoManager {
     if ((um.undoing || um.redoing) && um.currStackItem && um.currStackItem !== event.stackItem) {
       for (const [k, v] of um.currStackItem.meta) event.stackItem.meta.set(k, v);
     }
+    if (!um.undoing && !um.redoing) {
+      event.stackItem.meta.set(SEQ_META, nextUndoSeq());
+      callHooks((h) => h.onRecorded?.());
+    }
     if (event.type !== "undo") return;
     const over = um.undoStack.length - UNDO_MAX_STEPS;
     if (over <= 0) return;
     const dropped = um.undoStack.splice(0, over);
     callHooks((h) => h.onDropped?.(dropped));
+  });
+  um.on("stack-item-updated", (event) => {
+    // 묶음(드래그·글 고치기)은 사용자가 이어 가는 일이라 마지막 쓰기가 그 단계의 때다.
+    // 묶음 밖에서 붙는 것은 한 동작의 늦은 쓰기다 — 그사이 쓴 획을 앞지르지 않게 첫 때를 지킨다.
+    if (entry.depth > 0) event.stackItem.meta.set(SEQ_META, nextUndoSeq());
+    callHooks((h) => h.onRecorded?.());
   });
   // n5: 적용 hook은 yjs의 stack-item-popped에서 부른다 — 트랜잭션이 끝난 직후라 원격 반영
   // 관찰자가 모은 변경이 모두 들어와 있다. 기록 장치를 직접 부른 undo()도 같은 길을 탄다.
@@ -376,12 +405,21 @@ export type UndoResult = {
   skipped: StackItem[];
 };
 
-function runStack(direction: UndoDirection): UndoResult {
+/**
+ * bound를 주면 그 번호표 너머의 단계는 이번에 건드리지 않는다 — yjs가 바뀐 것 없는 단계를 건너뛰다
+ * 다른 기록의 더 나중 일을 앞지르지 않게 한다.
+ */
+function runStack(direction: UndoDirection, bound?: number): UndoResult {
   const entry = active();
   if (!entry) return { applied: false, skipped: [] };
   const { um } = entry;
   const from = direction === "undo" ? um.undoStack : um.redoStack;
-  if (from.length === 0) return { applied: false, skipped: [] };
+  const beyond =
+    bound === undefined
+      ? 0
+      : from.filter((i) => (direction === "undo" ? seqOf(i) < bound : seqOf(i) > bound)).length;
+  if (from.length === beyond) return { applied: false, skipped: [] };
+  const held = from.splice(0, beyond);
   // yjs는 바뀐 것 없는 단계를 건너뛰며 계속 꺼내고 건너뛴 단계엔 이벤트가 없다
   // (UndoManager.js popStackItem). 전후 길이를 비교해 빠진 단계를 모두 찾는다.
   const fromBefore = [...from];
@@ -390,6 +428,10 @@ function runStack(direction: UndoDirection): UndoResult {
   const fromAfter = (direction === "undo" ? um.undoStack : um.redoStack).length;
   const toAfter = (direction === "undo" ? um.redoStack : um.undoStack).length;
   const popped = fromBefore.slice(fromAfter);
+  if (held.length > 0) {
+    from.unshift(...held);
+    notifyStacks();
+  }
   const applied = item !== null && toAfter > toBefore;
   // popStackItem은 끝에서부터 꺼낸다. 적용된 단계는 마지막으로 꺼낸 것(popped[0])이다.
   const skipped = applied ? popped.slice(1).reverse() : popped.reverse();
@@ -425,12 +467,24 @@ export function canUndoBoard(): boolean {
   return (active()?.um.undoStack.length ?? 0) > 0;
 }
 
+/** 지금 보드에서 이 방향으로 다음에 움직일 단계의 번호표. 없으면 null. */
+export function boardTopSeq(direction: UndoDirection): number | null {
+  const um = active()?.um;
+  const top = (direction === "undo" ? um?.undoStack : um?.redoStack)?.at(-1);
+  return top ? seqOf(top) : null;
+}
+
+/** 다시 실행 기록을 버린다 — 보드 기록 밖에서 새로 한 일이 생겼을 때. */
+export function clearBoardRedo(): void {
+  active()?.um.clear(false, true);
+}
+
 /** 지금 보드의 마지막 단계를 되돌린다. */
-export function undoBoard(): UndoResult {
-  return runStack("undo");
+export function undoBoard(bound?: number): UndoResult {
+  return runStack("undo", bound);
 }
 
 /** 지금 보드의 마지막으로 되돌린 단계를 다시 실행한다. */
-export function redoBoard(): UndoResult {
-  return runStack("redo");
+export function redoBoard(bound?: number): UndoResult {
+  return runStack("redo", bound);
 }

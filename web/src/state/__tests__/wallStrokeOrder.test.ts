@@ -18,6 +18,7 @@ import {
   strokeToYMap,
 } from "@/state/ydoc/model";
 import { flushAll } from "@/state/cardPersist";
+import { undoLatest } from "@/state/undoLatest";
 
 let originalStorage: PropertyDescriptor | undefined;
 
@@ -98,13 +99,12 @@ describe("원본 createdAt을 이어받는다", () => {
     await boot();
     const a = useWorkspace.getState().addWallStroke({ points: line(0, 0, 100, 0), color: "red", width: "mid" })!;
     const b = useWorkspace.getState().addWallStroke({ points: line(0, 20, 100, 20), color: "blue", width: "mid" })!;
-    const pieces = useWorkspace.getState().replaceWallStrokes(
+    useWorkspace.getState().replaceWallStrokes(
       [a.id],
       [{ points: line(0, 0, 30, 0), color: "red", width: "mid", createdAt: a.createdAt }],
     );
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [a], after: pieces });
 
-    useWorkspace.getState().markerUndo();
+    undoLatest("undo");
 
     expect(ids()).toEqual([a.id, b.id]);
     expect(useWorkspace.getState().wallStrokes[0].createdAt).toBe(a.createdAt);

@@ -14,7 +14,7 @@ import {
 } from "../cardContent";
 import type { MarkerHistoryEntry } from "./heldTool";
 
-type StickyEntry = Extract<MarkerHistoryEntry, { kind: "sticky" }>;
+type StickyEntry = MarkerHistoryEntry;
 
 /** 쓰기 전후 overlay의 획 구성 차이를 기록 항목으로. 구성이 안 바뀌면 null(기록하지 않는다). */
 export function stickyEditEntry(

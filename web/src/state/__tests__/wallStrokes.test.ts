@@ -15,6 +15,8 @@ import {
 } from "@/state/ydoc/activeDoc";
 import { readStroke, readStrokes, strokesMap, strokeToYMap } from "@/state/ydoc/model";
 import { flushAll } from "@/state/cardPersist";
+import { undoLatest } from "@/state/undoLatest";
+import { getBoardUndoManager } from "@/state/ydoc/undo";
 import { useToasts } from "@/state/notifications";
 import { blockWallInput } from "@/state/marker/inputGate";
 
@@ -217,8 +219,8 @@ describe("보드 전환 중·첫 벽 공유 이동 중에는 쓰지 않는다 (W
     expect(useWorkspace.getState().wallStrokes).toEqual([]);
     expect(readStrokes(getOrOpenBoardDoc(other).doc)).toEqual([]);
     expect(readStrokes(getOrOpenBoardDoc(SYSTEM_BOARD_ID).doc)).toEqual([]);
-    // 기록에도 안 쌓인다(WallStrokeLayer는 null이면 기록하지 않는다) — 되돌릴 것이 없다.
-    expect(useWorkspace.getState().markerUndoStack).toEqual([]);
+    // 기록에도 안 쌓인다 — 되돌릴 것이 없다.
+    expect(getBoardUndoManager()?.undoStack ?? []).toEqual([]);
   });
 
   it("옮기기·지우기·교체도 같은 창에서 화면을 바꾸지 않는다", async () => {
@@ -243,16 +245,15 @@ describe("보드 전환 중·첫 벽 공유 이동 중에는 쓰지 않는다 (W
   it("첫 벽 공유 이동 중(입력 차단)에는 새 획·되돌리기가 받아들여지지 않고, 끝나면 다시 받는다", async () => {
     await boot();
     const s = useWorkspace.getState().addWallStroke({ points: line(0, 0, 5, 5), color: "red", width: "thin" })!;
-    useWorkspace.getState().recordMarkerEdit({ kind: "wall", before: [], after: [s] });
 
     const release = blockWallInput();
     expect(
       useWorkspace.getState().addWallStroke({ points: line(1, 1, 2, 2), color: "red", width: "thin" }),
     ).toBeNull();
     // 되돌리기도 쓰지 않는다 — 기록은 그대로 남는다.
-    useWorkspace.getState().markerUndo();
+    undoLatest("undo");
     expect(useWorkspace.getState().wallStrokes.map((x) => x.id)).toEqual([s.id]);
-    expect(useWorkspace.getState().markerUndoStack).toHaveLength(1);
+    expect(getBoardUndoManager()!.undoStack).toHaveLength(1);
 
     release();
     expect(
