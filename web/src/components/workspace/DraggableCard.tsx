@@ -140,6 +140,15 @@ function playSnap(el: HTMLElement, baseDeg: number) {
 /** 이 배율보다 줄여 보면 폰에서 펼치기 단추를 숨긴다. */
 const EXPAND_BUTTON_MIN_SCALE = 0.75;
 
+/**
+ * 펜이 닿은 것으로는 길게 눌러 여는 메뉴의 타이머를 켜지 않는다. 펜 입력은 벽 레이어가 캡처해
+ * 카드에 움직임·뗌이 오지 않아 타이머가 남는다. Radix는 defaultPrevented면 타이머를 건너뛴다.
+ * 진짜 preventDefault()는 이어 오는 mousedown까지 없애므로 React 이벤트의 표시만 세운다.
+ */
+function skipPenLongPress(e: React.PointerEvent): void {
+  if (e.pointerType === "pen") Object.defineProperty(e, "defaultPrevented", { value: true });
+}
+
 export const DraggableCard = memo(function DraggableCard({ card }: { card: Card }) {
   const t = useT();
   const moveCard = useWorkspace((s) => s.moveCard);
@@ -1350,7 +1359,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   return (
     <>
     <ContextMenu.Root>
-      <ContextMenu.Trigger asChild disabled={editing || toolHeld}>
+      <ContextMenu.Trigger asChild disabled={editing || toolHeld} onPointerDown={skipPenLongPress}>
         {cardNode}
       </ContextMenu.Trigger>
       <ContextMenu.Portal>

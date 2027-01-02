@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace, type Card } from "@/state/workspace";
 import type { Board } from "@/state/db/schema";
 import { DraggableCard } from "@/components/workspace/DraggableCard";
+import { point } from "./penFingerKit";
 
 /**
  * 카드 우클릭 메뉴와 드롭. finder-folders N9 전에는 함(서브캔버스) 밖으로 내보내기를 여기서 봤다.
@@ -134,5 +135,40 @@ describe("사진 우클릭 → 캡션 달기", () => {
     const input = await screen.findByPlaceholderText("캡션 한 줄");
     await new Promise((r) => setTimeout(r, 50));
     expect(document.activeElement).toBe(input);
+  });
+});
+
+describe("펜이 닿은 것으로는 길게 눌러 메뉴를 열지 않는다", () => {
+  const kinds: Array<[string, Partial<Card>]> = [
+    ["영역", { kind: "frame", width: 320, height: 220, content: "새 영역" }],
+    ["사진", { kind: "photo", width: 240, height: 180, content: "", attachmentRef: "opfs:x.png", mediaType: "image/png" }],
+    ["메모", {}],
+  ];
+  const mount = (over: Partial<Card>) => {
+    const card = textCard(over);
+    seedBoard([card]);
+    const { container } = wrap(<DraggableCard card={card} />);
+    vi.useFakeTimers();
+    return container.querySelector('[data-card-id="c1"]') as HTMLElement;
+  };
+  // 펜 입력은 벽 레이어가 캡처해 카드에는 뗌이 오지 않는다 — 누름만 보내고 기다린다.
+  const wait = () => act(() => { vi.advanceTimersByTime(900); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(kinds)("%s: 펜을 대고 기다려도 메뉴가 없다", (name, over) => {
+    const el = mount(over);
+    const down = point("pen", el, "down", 1, 10, 10);
+    wait();
+    expect(screen.queryByRole("menu")).toBeNull();
+    // 진짜로 막으면 브라우저가 mousedown을 보내지 않아 펜으로 고르고 끌 수 없게 된다.
+    // 메모의 누름은 포스트잇 획 레이어가 이미 막는다.
+    if (name !== "메모") expect(down.defaultPrevented).toBe(false);
+  });
+
+  it.each(kinds)("%s: 손가락으로 길게 누르면 지금처럼 메뉴가 열린다", (_name, over) => {
+    const el = mount(over);
+    point("touch", el, "down", 1, 10, 10);
+    wait();
+    expect(screen.queryByRole("menu")).not.toBeNull();
   });
 });
