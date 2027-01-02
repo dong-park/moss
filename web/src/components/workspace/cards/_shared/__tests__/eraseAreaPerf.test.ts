@@ -4,6 +4,7 @@
  * 한다. 기준 구현(전수 비교)과 무작위 장면에서 결과를 맞춰 보고, 큰 장면의 걸린 시간을 남긴다.
  */
 import { describe, expect, it } from "vitest";
+import { inkPointAt, inkSegments } from "../inkCurve";
 import { eraseArea, type DrawingStroke } from "../useDrawing";
 import type { HandwritingPoint } from "@/state/cardContent";
 
@@ -58,7 +59,7 @@ function wipe(rand: () => number, count: number, span: number, minStep: number, 
   return out;
 }
 
-/* ── 기준 구현: 전수 비교(리뷰 이전 eraseArea와 같은 판정) ── */
+/* ── 기준 구현: 전수 비교(리뷰 이전 eraseArea와 같은 판정). 표본은 보이는 곡선을 따라 잡는다 ── */
 function refDistSq(p: HandwritingPoint, a: HandwritingPoint, b: HandwritingPoint) {
   const abx = b.x - a.x;
   const aby = b.y - a.y;
@@ -87,20 +88,11 @@ function refErase(
   };
   for (const stroke of strokes) {
     const samples: Array<HandwritingPoint & { orig: boolean }> = [];
-    stroke.points.forEach((cur, i) => {
-      if (i > 0) {
-        const prev = stroke.points[i - 1];
-        const n = Math.min(Math.ceil(Math.hypot(cur.x - prev.x, cur.y - prev.y) / step), 2048);
-        for (let k = 1; k < n; k++) {
-          const t = k / n;
-          samples.push({
-            x: prev.x + (cur.x - prev.x) * t,
-            y: prev.y + (cur.y - prev.y) * t,
-            orig: false,
-          });
-        }
-      }
-      samples.push({ x: cur.x, y: cur.y, orig: true });
+    inkSegments(stroke.points).forEach((s, i) => {
+      if (i === 0) samples.push({ x: s.a.x, y: s.a.y, orig: true });
+      const n = Math.min(Math.ceil(Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) / step), 2048);
+      for (let k = 1; k < n; k++) samples.push({ ...inkPointAt(s, k / n), orig: false });
+      samples.push({ x: s.b.x, y: s.b.y, orig: true });
     });
     const hit = samples.map(touches);
     if (!hit.includes(true)) continue;

@@ -17,6 +17,7 @@ import { drawingToolFor, isPhoneViewport } from "@/state/marker/heldTool";
 import { isWallInputBlocked } from "@/state/marker/inputGate";
 import { strokeOwnerOf } from "@/state/marker/strokeOwner";
 import { markerColorValue, markerWidthUnits } from "@/state/marker/tokens";
+import { inkPath, savedInkPath } from "./cards/_shared/inkCurve";
 import {
   useDrawing,
   type EraseResult,
@@ -123,6 +124,8 @@ interface Point {
 /** 엔진은 이벤트의 전파를 막는다 — 바탕 위 바깥 클릭 닫기(메뉴)가 죽지 않게 전파 막기만 뺀다. */
 function forDrawing(e: React.PointerEvent<HTMLElement>): React.PointerEvent<SVGSVGElement> {
   return {
+    // 한 프레임에 합쳐진 중간 점은 원래 이벤트에 들어 있다.
+    nativeEvent: e.nativeEvent,
     pointerId: e.pointerId,
     pointerType: e.pointerType,
     clientX: e.clientX,
@@ -130,17 +133,6 @@ function forDrawing(e: React.PointerEvent<HTMLElement>): React.PointerEvent<SVGS
     stopPropagation: () => {},
     preventDefault: () => e.preventDefault(),
   } as unknown as React.PointerEvent<SVGSVGElement>;
-}
-
-/** 획별 `points` 속성 문자열 — 같은 획 객체는 한 번만 만든다(그룹이 다시 그려져도 문자열을 다시 짓지 않는다). */
-const pointsAttrCache = new WeakMap<WallStroke, string>();
-function pointsAttr(stroke: WallStroke): string {
-  let v = pointsAttrCache.get(stroke);
-  if (v === undefined) {
-    v = stroke.points.map((p) => `${p.x},${p.y}`).join(" ");
-    pointsAttrCache.set(stroke, v);
-  }
-  return v;
 }
 
 /** 획별 경계 상자 캐시 — 화면 밖 판정이 팬 구역이 바뀔 때마다 점을 다시 훑지 않게 한다. */
@@ -165,18 +157,13 @@ const WallStrokePath = memo(function WallStrokePath({
   /** 늘이는 중 미리보기 배율 — 굵기는 그대로 두고 점만 옮긴다. */
   scale?: StrokeScale | null;
 }) {
-  const points = scale
-    ? stroke.points.map((p) => {
-        const q = scalePoint(p, scale);
-        return `${q.x},${q.y}`;
-      }).join(" ")
-    : pointsAttr(stroke);
+  const d = scale ? inkPath(stroke.points.map((p) => scalePoint(p, scale))) : savedInkPath(stroke.points);
   return (
-    <polyline
+    <path
       data-wall-stroke={stroke.id}
       data-color={stroke.color}
       data-selected={selected ? "true" : undefined}
-      points={points}
+      d={d}
       fill="none"
       stroke={markerColorValue(stroke.color)}
       strokeWidth={markerWidthUnits(stroke.width)}
@@ -759,7 +746,7 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
   }, [wallStrokes, recentIds, selectedSet]);
 
   // 그리는 중 획만 미리 보인다 — 천의 draft는 문지른 경로일 뿐 획이 아니다.
-  const draftPoints = !cloth && drawing.draft.length >= 1 ? drawing.draft : null;
+  const draftPoints = !cloth && drawing.draft.length >= 1 ? drawing.inkDraft() : null;
   // 천이 지나간 자리는 옅은 자국으로 보인다 — 손을 떼면 그 안의 획이 지워진다.
   const wipePoints = cloth && drawing.draft.length >= 1 ? drawing.draft : null;
 
@@ -774,9 +761,9 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
             onAnimationEnd={() => setErasedGhosts((g) => g.filter((x) => x.key !== ghost.key))}
           >
             {ghost.strokes.map((s) => (
-              <polyline
+              <path
                 key={s.id}
-                points={pointsAttr(s)}
+                d={savedInkPath(s.points)}
                 fill="none"
                 stroke={markerColorValue(s.color)}
                 strokeWidth={markerWidthUnits(s.width)}
@@ -855,9 +842,9 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
           />
         )}
         {draftPoints && (
-          <polyline
+          <path
             data-wall-draft="true"
-            points={draftPoints.map((p) => `${p.x},${p.y}`).join(" ")}
+            d={inkPath(draftPoints)}
             fill="none"
             stroke={markerColorValue(color)}
             strokeWidth={markerWidthUnits(markerWidth)}

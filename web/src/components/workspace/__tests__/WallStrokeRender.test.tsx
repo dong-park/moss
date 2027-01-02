@@ -170,8 +170,8 @@ describe("정적 획은 그리는 중·옮기는 중·팬 중에 다시 그려�
     expect(group.getAttribute("transform")).toBe("translate(60 40)");
     expect(group.querySelector(`[data-wall-stroke="${a.id}"]`)).toBeTruthy();
     expect(group.querySelector(`[data-wall-stroke="${b.id}"]`)).toBeTruthy();
-    // 폴리라인 자체는 transform을 받지 않는다.
-    expect(root.querySelector("polyline[data-wall-stroke][transform]")).toBeNull();
+    // 선 자체는 transform을 받지 않는다.
+    expect(root.querySelector("[data-wall-stroke][transform]")).toBeNull();
     expect(redDraws()).toBe(before);
 
     pointer(rect, "pointerUp", { clientX: 280, clientY: 160 });

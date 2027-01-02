@@ -102,7 +102,14 @@ type PointerKind = "pointerDown" | "pointerMove" | "pointerUp" | "pointerCancel"
 function pointer(
   target: Element,
   type: PointerKind,
-  init: { pointerId?: number; clientX: number; clientY: number; pointerType?: string },
+  init: {
+    pointerId?: number;
+    clientX: number;
+    clientY: number;
+    pointerType?: string;
+    /** 한 프레임에 합쳐진 중간 점. */
+    merged?: Array<[number, number]>;
+  },
 ) {
   const ev = createEvent[type](target, {
     bubbles: true,
@@ -112,6 +119,8 @@ function pointer(
   });
   Object.defineProperty(ev, "pointerId", { value: init.pointerId ?? 1 });
   Object.defineProperty(ev, "pointerType", { value: init.pointerType ?? "mouse" });
+  const merged = (init.merged ?? []).map(([clientX, clientY]) => ({ clientX, clientY }));
+  Object.defineProperty(ev, "getCoalescedEvents", { value: () => merged });
   fireEvent(target, ev);
 }
 
@@ -195,6 +204,43 @@ describe("빈 벽에 쓰기 (T3)", () => {
       [80, 80],
     ]);
     expect(strokes()).toHaveLength(0);
+  });
+});
+
+describe("부드러운 손글씨", () => {
+  const ring = (n: number): Array<[number, number]> =>
+    Array.from({ length: n + 1 }, (_, i) => {
+      const t = (i / n) * 2 * Math.PI;
+      return [300 + 40 * Math.cos(t), 300 + 40 * Math.sin(t)];
+    });
+
+  it("한 프레임에 합쳐진 점까지 저장하고, 떼기 직전과 같은 곡선으로 남는다", async () => {
+    const { root, container } = await mountCanvas();
+    act(() => useWorkspace.getState().holdMarker("blue"));
+    const pts = ring(24);
+    pointer(root, "pointerDown", { clientX: pts[0][0], clientY: pts[0][1] });
+    for (let i = 1; i < pts.length; i += 4) {
+      const merged = pts.slice(i, i + 4);
+      const [clientX, clientY] = merged[merged.length - 1];
+      pointer(root, "pointerMove", { clientX, clientY, merged });
+    }
+    const drawing = container.querySelector("[data-wall-draft]")!.getAttribute("d")!;
+    pointer(root, "pointerUp", { clientX: pts[24][0], clientY: pts[24][1] });
+
+    expect(strokes()[0].points.length).toBeGreaterThan(12);
+    expect(drawing).toContain("C");
+    expect(container.querySelector(`[data-wall-stroke="${strokes()[0].id}"]`)!.getAttribute("d")).toBe(drawing);
+  });
+
+  it("문서에 이미 있던 획은 곡선으로 그려도 점이 바뀌지 않는다", async () => {
+    const points = ring(6).map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) }));
+    act(() => {
+      useWorkspace.getState().addWallStroke({ points, color: "black", width: "thin" });
+    });
+    const { container } = await mountCanvas();
+    expect(container.querySelector("[data-wall-stroke]")!.getAttribute("d")).toContain("C");
+    expect(strokes()[0].points).toEqual(points);
+    expect(readStrokes(getActiveBoardDoc()!.doc)[0].points).toEqual(points);
   });
 });
 
@@ -437,6 +483,10 @@ describe("천으로 닦기 (T8)", () => {
 
 describe("쓰는 중인 것과 확정 획을 나눠 그린다", () => {
   /** 확정 획 하나를 깔고, 그 획의 svg에 생기는 변화를 모은다. */
+  /** 경로가 지나는 점 — 곡선의 제어점은 뺀다. */
+  const anchors = (d: string) =>
+    [...d.matchAll(/[MLC]([^MLC]+)/g)].map((m) => m[1].trim().split(" ").map(Number).slice(-2));
+
   async function mountWithStroke() {
     const utils = await mountCanvas();
     act(() => {
@@ -464,7 +514,8 @@ describe("쓰는 중인 것과 확정 획을 나눠 그린다", () => {
     pointer(root, "pointerMove", { clientX: 180, clientY: 80 });
 
     const draft = container.querySelector('[data-wall-draft="true"]')!;
-    expect(draft.getAttribute("points")).toBe("100,80 140,90 180,80");
+    const shape = draft.getAttribute("d")!;
+    expect(anchors(shape)).toEqual([[100, 80], [140, 90], [180, 80]]);
     expect(draft.closest("svg")).not.toBe(committed);
     expect(observer.takeRecords()).toHaveLength(0);
     // 같은 월드 변환 안에서 확정 획 바로 위에 쌓인다 — 배율·색·쌓임이 달라지지 않는다.
@@ -477,7 +528,7 @@ describe("쓰는 중인 것과 확정 획을 나눠 그린다", () => {
     expect(container.querySelector('[data-wall-draft="true"]')).toBeNull();
     const done = container.querySelector(`[data-wall-stroke="${strokes()[1].id}"]`)!;
     expect(observer.takeRecords()).toHaveLength(0);
-    expect(done.getAttribute("points")).toBe("100,80 140,90 180,80");
+    expect(done.getAttribute("d")).toBe(shape);
     expect(look.map((a) => done.getAttribute(a))).toEqual(drafted);
     observer.disconnect();
   });

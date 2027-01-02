@@ -37,6 +37,7 @@ import {
   type MarkerColor,
   type MarkerWidth,
 } from "@/state/marker/tokens";
+import { inkPath, savedInkPath } from "./inkCurve";
 import { clipStrokeToBox } from "./stickyGeometry";
 import {
   newPieceId,
@@ -181,7 +182,7 @@ export function DrawingLayer({
   const cursor =
     cursorProp ?? (active ? (tool === "eraser" ? "cell" : "crosshair") : "default");
   // 펜으로 그리는 중인 획만 미리 보인다 — 천의 draft는 문지른 경로일 뿐 획이 아니다.
-  const draftPoints = tool === "pen" && drawing.draft.length >= 1 ? drawing.draft : null;
+  const draftPoints = tool === "pen" && drawing.draft.length >= 1 ? drawing.inkDraft() : null;
 
   return (
     <svg
@@ -209,9 +210,9 @@ export function DrawingLayer({
       }}
     >
       {strokes.map((s, i) => (
-        <polyline
+        <path
           key={i}
-          points={s.points.map((p) => `${p.x},${p.y}`).join(" ")}
+          d={savedInkPath(s.points)}
           fill="none"
           stroke={inkColor(s.color, stroke)}
           strokeWidth={strokeWidth(s.width, penWidth)}
@@ -220,9 +221,9 @@ export function DrawingLayer({
         />
       ))}
       {draftPoints && (
-        <polyline
+        <path
           data-drawing-draft
-          points={draftPoints.map((p) => `${p.x},${p.y}`).join(" ")}
+          d={inkPath(draftPoints)}
           fill="none"
           stroke={inkColor(color, stroke)}
           strokeWidth={strokeWidth(width, penWidth)}

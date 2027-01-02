@@ -17,7 +17,7 @@ function line(from: [number, number], to: [number, number]): HandwritingPoint[] 
 const noop = () => {};
 
 describe("DrawingLayer · 렌더", () => {
-  it("value의 path 수만큼 polyline을 그린다", () => {
+  it("value의 path 수만큼 선을 그린다", () => {
     const value = serializeHandwriting({
       paths: [line([0, 0], [10, 10]), line([5, 5], [20, 5])],
     });
@@ -30,10 +30,10 @@ describe("DrawingLayer · 렌더", () => {
         onChange={noop}
       />,
     );
-    expect(container.querySelectorAll("polyline")).toHaveLength(2);
+    expect(container.querySelectorAll("path")).toHaveLength(2);
   });
 
-  it("penWidth가 polyline strokeWidth에 반영된다", () => {
+  it("penWidth가 선의 strokeWidth에 반영된다", () => {
     const value = serializeHandwriting({ paths: [line([0, 0], [10, 10])] });
     const { container } = render(
       <DrawingLayer
@@ -44,7 +44,7 @@ describe("DrawingLayer · 렌더", () => {
         onChange={noop}
       />,
     );
-    expect(container.querySelector("polyline")?.getAttribute("stroke-width")).toBe(
+    expect(container.querySelector("path")?.getAttribute("stroke-width")).toBe(
       "5",
     );
   });
@@ -75,12 +75,12 @@ describe("DrawingLayer · 렌더", () => {
     );
   });
 
-  it("빈 value면 polyline 없음", () => {
+  it("빈 value면 선 없음", () => {
     const onChange = vi.fn();
     const { container } = render(
       <DrawingLayer value="" active penWidth={2} tool="pen" onChange={onChange} />,
     );
-    expect(container.querySelectorAll("polyline")).toHaveLength(0);
+    expect(container.querySelectorAll("path")).toHaveLength(0);
     expect(onChange).not.toHaveBeenCalled();
   });
 });
