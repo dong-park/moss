@@ -11,6 +11,7 @@ vi.mock("@/state/cardPersist", () => ({
   flushAll: () => flushAll(),
 }));
 
+import { registerEditFlush } from "@/state/editFlush";
 import { useFlushOnExit, __listenerRefCount } from "../useFlushOnExit";
 
 beforeEach(() => {
@@ -37,6 +38,27 @@ describe("useFlushOnExit", () => {
     expect(flushAll).toHaveBeenCalledTimes(1);
     unmount();
   });
+
+  it.each(["beforeunload", "pagehide", "visibilitychange"])(
+    "%s: 편집기에 남은 글을 먼저 내보내고 나서 flushAll 한다",
+    (type) => {
+      const order: string[] = [];
+      const off = registerEditFlush(() => order.push("editor"));
+      flushAll.mockImplementationOnce(() => {
+        order.push("flushAll");
+        return Promise.resolve();
+      });
+      const { unmount } = renderHook(() => useFlushOnExit("card-1"));
+      const spy = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      const event = new Event(type, { cancelable: true });
+      (type === "visibilitychange" ? document : window).dispatchEvent(event);
+      expect(order).toEqual(["editor", "flushAll"]);
+      expect(event.defaultPrevented).toBe(false); // 닫기 확인 창을 띄우지 않는다
+      spy.mockRestore();
+      off();
+      unmount();
+    },
+  );
 
   it("visibilitychange:hidden에서 flushAll 한다", () => {
     const { unmount } = renderHook(() => useFlushOnExit("card-1"));

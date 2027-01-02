@@ -238,7 +238,7 @@
 
 ## 14. 구현 메모
 
-- Yjs 문서 구조: `Y.Map notes` (id → Y.Map 필드), `Y.Map connections`, `Y.Map meta` (name, parentBoardId). 메모 본문은 `Y.Text`가 아니라 문자열 필드로 시작한다. 문자 단위 병합은 Milkdown 연동이 필요해 이번엔 뺀다. 같은 메모를 둘이 동시에 타이핑하면 마지막 쓰기가 이긴다.
+- Yjs 문서 구조: `Y.Map notes` (id → Y.Map 필드), `Y.Map connections`, `Y.Map meta` (name, parentBoardId). 메모 본문은 `Y.Text`가 아니라 문자열 필드로 시작한다. 문자 단위 병합은 Milkdown 연동이 필요해 이번엔 뺀다. 같은 메모를 둘이 동시에 타이핑하면 마지막 쓰기가 이긴다. 펼친 편집기는 안 내보낸 내 글이 없을 때 밖에서 온 본문을 바로 받는다. 안 내보낸 내 글이 남의 본문을 덮으면 그 본문을 휴지통에 사본 한 장(펼친 동안 최신으로 갱신)으로 남기고 알린다.
 - Dexie 파생 인덱스로 남는 테이블: `embeddings`, `trash`, `trashConnections`, `settings`. `notes`·`boards`·`connections`는 한 버전 뒤 v8에서 지운다. v7은 스키마 변경 없이 이전 완료 플래그만 `settings`에 둔다.
 - 이전 코드 위치: `web/src/state/storage.ts`의 `init()`이 OPFS purge 뒤에 보드 단위로 돈다. 실패 카운트는 `settings.migrationFailures[boardId]`.
 - 스토어: `web/src/state/workspace.ts`의 액션 시그니처는 유지한다. `cardPersist.ts`가 Dexie 대신 Yjs 트랜잭션을 연다. `moveCard`는 Awareness, 드롭 시 `commitMove`가 문서에 쓴다.

@@ -18,6 +18,7 @@ import styles from "./_shared/memoMobile.module.css";
 import { useVisualViewport } from "../useVisualViewport";
 import { useCompactControls } from "../useCompactControls";
 import { runEditFlush } from "@/state/editFlush";
+import { keepOverwrittenBody } from "@/state/overwrittenBody";
 import { createMemoHistory, bindMemoNavigation } from "./memoHistory";
 import { SaveFeedback } from "../SaveFeedback";
 import { EMPTY_LINK_CONTENT } from "@/state/linkContent";
@@ -260,6 +261,7 @@ export function MemoExpandDialog() {
                   if (card.content === EMPTY_LINK_CONTENT && !md.trim()) return;
                   setContent(card.id, md);
                 }}
+                onOverwritten={(body, copyId) => keepOverwrittenBody(card.id, copyId, body)}
                 // FEAT-memo-title: 본문 위 제목 줄 — 스크롤 영역 안, 창에서만 편집(D1).
                 // Enter는 본문 맨 앞으로 포커스를 넘긴다(AC-7). 펜 overlay는 본문 컬럼
                 // (고정 폭) 안에 1:1로 얹힌다 — 저장된 선과 같은 좌표공간. drawing=false면

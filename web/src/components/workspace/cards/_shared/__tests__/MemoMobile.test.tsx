@@ -26,10 +26,15 @@ describe("mobile memo layout policy", () => {
     await waitFor(() => expect(container.querySelector('[contenteditable=true]')).toBeTruthy());
     const editor = container.querySelector('[contenteditable=true]');
     expect(container.querySelector('[data-memo-layout]')?.getAttribute('data-memo-layout')).toBe('reflow');
-    rerender(<I18nProvider locale="ko"><MilkdownProvider><ExpandedMarkdownEditor value="ignored external value" onChange={onChange} canonical /></MilkdownProvider></I18nProvider>);
+    rerender(<I18nProvider locale="ko"><MilkdownProvider><ExpandedMarkdownEditor value={"- [ ] " + "longword".repeat(60)} onChange={onChange} canonical /></MilkdownProvider></I18nProvider>);
     expect(container.querySelector('[contenteditable=true]')).toBe(editor);
     expect(editor?.textContent).toContain('longword');
     expect(container.querySelector('[data-memo-layout]')?.getAttribute('data-memo-layout')).toBe('canonical');
+    // A body changed elsewhere is received into the same live editor, without echoing it back.
+    rerender(<I18nProvider locale="ko"><MilkdownProvider><ExpandedMarkdownEditor value="received external value" onChange={onChange} canonical /></MilkdownProvider></I18nProvider>);
+    await waitFor(() => expect(editor?.textContent).toBe('received external value'));
+    expect(container.querySelector('[contenteditable=true]')).toBe(editor);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("flushes real contenteditable edits and retains undo after changing layout", async () => {
@@ -42,8 +47,9 @@ describe("mobile memo layout policy", () => {
     }));
     act(() => runEditFlush());
     expect(onChange.mock.lastCall?.[0]).toContain('saved input');
-    rerender(<I18nProvider locale="ko"><MilkdownProvider><ExpandedMarkdownEditor value="external" onChange={onChange} canonical /></MilkdownProvider></I18nProvider>);
+    rerender(<I18nProvider locale="ko"><MilkdownProvider><ExpandedMarkdownEditor value={onChange.mock.lastCall![0]} onChange={onChange} canonical /></MilkdownProvider></I18nProvider>);
     const editable = container.querySelector('[contenteditable=true]')!;
+    expect(editable.textContent).toContain('saved input');
     editor!.action(ctx => ctx.get(editorViewCtx).setProps({
       // jsdom cannot calculate Range geometry. Only suppress scrolling; the
       // actual keyboard command and history transaction still run.
