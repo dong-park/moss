@@ -17,6 +17,13 @@ import { cleanupBoardCardDocs } from "@/state/db/folderDocCleanup";
 export const MIGRATION_BOOT_BUDGET_MS = 3000;
 
 /**
+ * 첫 보드를 기다리며 만들기를 막는 시간의 상한. 이전이 길어지거나 주소의 보드를 서버에 묻는 일이
+ * 끝나지 않아도 만들기가 영원히 막히지 않는다. 기본 보드를 불러온 뒤에만 센다 — 풀린 뒤 만든 카드는
+ * 화면에 보이는 그 보드에 저장된다.
+ */
+export const FIRST_BOARD_MAX_WAIT_MS = 10_000;
+
+/**
  * Dexie→Yjs 이전을 Web Lock 안에서 돌리고 settings 기록까지 같은 락에 묶는다.
  * 실패·타임아웃이어도 부팅은 막지 않는다(보드 단위 격리, 다음 실행에 재시도).
  */
@@ -57,6 +64,9 @@ export async function runBootstrap(budgetMs = MIGRATION_BOOT_BUDGET_MS): Promise
 
   if (!finished) useWorkspace.setState({ migrationPending: true });
   await useWorkspace.getState().loadFromStorage();
+  if (useWorkspace.getState().firstBoardPending) {
+    setTimeout(() => useWorkspace.setState({ firstBoardPending: false }), FIRST_BOARD_MAX_WAIT_MS);
+  }
 
   if (!finished) {
     // 이전이 끝나면 스토어를 다시 읽는다 — 그사이 채워진 문서를 반영.
@@ -78,6 +88,8 @@ let booting: Promise<void> | null = null;
  */
 export function bootWorkspace(): Promise<void> {
   if (booting) return booting;
+  // 주소의 보드가 열릴 때까지(RouteBoardSync) 만들기를 받지 않는다.
+  useWorkspace.setState({ firstBoardPending: true });
   booting = (async () => {
     try {
       await useStorage.getState().init();
@@ -88,6 +100,7 @@ export function bootWorkspace(): Promise<void> {
       useWorkspace.setState({
         bootstrapFailed: true,
         bootstrapComplete: false,
+        firstBoardPending: false,
         migrationPending: false,
       });
       return;

@@ -1,4 +1,4 @@
-import { useWorkspace } from "@/state/workspace";
+import { canCreateCards, useWorkspace } from "@/state/workspace";
 
 export interface CreateNoteOptions {
   clientX?: number;
@@ -136,6 +136,7 @@ export function createNoteFromDesktop(
   opts?: CreateNoteOptions,
   canvasEl?: HTMLElement | null,
 ): string | null {
+  if (!canCreateCards()) return null;
   const ws = useWorkspace.getState();
   if (ws.view !== "canvas") {
     useWorkspace.setState({ view: "canvas" });

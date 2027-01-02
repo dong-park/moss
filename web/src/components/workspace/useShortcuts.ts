@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useWorkspace } from "@/state/workspace";
+import { canCreateCards, useWorkspace } from "@/state/workspace";
 import { createToolAtCenter, toolForCode } from "./dockTools";
 import { isExpandable } from "./cards/_shared/expandable";
 
@@ -67,7 +67,7 @@ export function useShortcuts(): void {
       // Cmd+Shift+N — 마지막 도구
       if (e.shiftKey && (e.key === "N" || e.key === "n")) {
         e.preventDefault();
-        store.addCardAtViewportCenter(store.lastToolId);
+        if (canCreateCards()) store.addCardAtViewportCenter(store.lastToolId);
       }
     };
 

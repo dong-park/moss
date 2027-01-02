@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "@/i18n/Provider";
-import { useWorkspace } from "@/state/workspace";
+import { canCreateCards, useWorkspace } from "@/state/workspace";
 import {
   STICKER_DEFAULT_SIZE,
   STICKER_GROUPS,
@@ -92,6 +92,7 @@ function StickerPickerPanel({ compact }: { compact: boolean }) {
   }, [close]);
 
   const place = (content: string, at: { x: number; y: number } | null) => {
+    if (!canCreateCards()) return;
     const ws = useWorkspace.getState();
     if (at) ws.addStickerAt(at.x, at.y, content);
     else ws.addStickerAtViewportCenter(content);

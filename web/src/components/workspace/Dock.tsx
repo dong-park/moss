@@ -16,6 +16,7 @@ import {
   type MotionValue,
 } from "motion/react";
 import {
+  canCreateCards,
   kindForTool,
   useWorkspace,
   widthForKind,
@@ -365,7 +366,7 @@ export function Dock({
     (toolId: DockToolId, clientX: number, clientY: number) => {
       const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
       const canvasEl = el?.closest<HTMLElement>("[data-canvas-root='true']");
-      if (!canvasEl) return;
+      if (!canvasEl || !canCreateCards()) return;
       const rect = canvasEl.getBoundingClientRect();
       const viewportNow = useWorkspace.getState().viewport;
       const sx = clientX - rect.left;

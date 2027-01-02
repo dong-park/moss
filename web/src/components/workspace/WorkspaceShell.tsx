@@ -107,16 +107,29 @@ export function RouteBoardSync({ boardId }: { boardId: string }) {
 
   useEffect(() => {
     if (!bootstrapComplete || migrationPending) return;
-    if (useWorkspace.getState().currentBoardId === boardId) return;
+    // 첫 보드가 열렸거나 열 수 없다고 정해졌다 — 만들기를 받는다.
+    const settleFirstBoard = () => {
+      if (useWorkspace.getState().firstBoardPending) useWorkspace.setState({ firstBoardPending: false });
+    };
+    if (useWorkspace.getState().currentBoardId === boardId) {
+      // 다른 보드로 가던 중에 되돌아왔을 수 있다 — 그 전환을 취소한다.
+      void useWorkspace.getState().setCurrentBoard(boardId);
+      settleFirstBoard();
+      return;
+    }
     let cancelled = false;
     void (async () => {
-      const result = await resolveBoardAccess(boardId);
-      if (cancelled) return;
-      if (result.kind === "open" || result.kind === "shared") {
-        setBlocked(null);
-        void useWorkspace.getState().setCurrentBoard(boardId);
-      } else {
-        setBlocked({ boardId, access: result });
+      try {
+        const result = await resolveBoardAccess(boardId);
+        if (cancelled) return;
+        if (result.kind === "open" || result.kind === "shared") {
+          setBlocked(null);
+          await useWorkspace.getState().setCurrentBoard(boardId);
+        } else {
+          setBlocked({ boardId, access: result });
+        }
+      } finally {
+        if (!cancelled) settleFirstBoard();
       }
     })();
     return () => {

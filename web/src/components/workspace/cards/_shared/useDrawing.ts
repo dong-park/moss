@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { HandwritingPoint } from "@/state/cardContent";
+import { registerBoardLeave } from "@/state/editFlush";
 import { canPointerDraw, isPalmTouch, startPenWriting } from "@/state/marker/penInput";
 import {
   DEFAULT_MARKER_COLOR,
@@ -689,6 +690,14 @@ export function useDrawing({
       });
     }
   };
+
+  // 그리는 중에 보드가 바뀌면 거기까지의 획을 떠나는 보드에 남긴다.
+  useEffect(() => {
+    if (draft.length === 0) return;
+    return registerBoardLeave(() => {
+      if (drawingPointerRef.current !== null) finishStroke();
+    });
+  });
 
   const release = (e: React.PointerEvent<SVGSVGElement>) => {
     downPointersRef.current.delete(e.pointerId);

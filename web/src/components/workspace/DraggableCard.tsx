@@ -13,6 +13,7 @@ import {
   findOwningFrame,
   type Card,
 } from "@/state/workspace";
+import { registerBoardLeave } from "@/state/editFlush";
 import { CardContent } from "./cards/CardContent";
 import { StickyStrokeLayer, type StickyStrokeHandle } from "./StickyStrokeLayer";
 import { memoFace } from "./cards/text/face";
@@ -923,6 +924,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     let releaseField: (() => void) | undefined;
 
     const onUp = (cancelled = false, restore = false) => {
+      offBoardLeave();
       releaseField?.();
       touchDragRef.current = undefined;
       // Interruption retains the current position as one undoable move, but never
@@ -1091,7 +1093,10 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
     const onMouseUp = () => onUp();
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onMouseUp);
+    // 끄는 중에 보드가 바뀌면 지금 자리를 떠나는 보드에 쓰고 끝낸다.
+    const offBoardLeave = registerBoardLeave(() => onUp(true));
     dragListenersRef.current = () => {
+      offBoardLeave();
       releaseField?.();
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onMouseUp);

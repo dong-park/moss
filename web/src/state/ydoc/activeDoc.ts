@@ -105,9 +105,18 @@ export async function activateBoardDoc(storageBoardId: string | null): Promise<B
     activeKey = prevKey;
     throw err;
   }
-  activeKey = key;
-  if (prevKey !== null && prevKey !== key) closeBoardDocByKey(prevKey);
+  setActiveBoardDoc(storageBoardId);
   return handle;
+}
+
+/**
+ * 이미 불러온 문서를 기다림 없이 활성으로 바꾸고 이전 활성 문서는 닫는다. 화면과 쓰기 대상을 한 번에
+ * 바꾸는 보드 전환이 쓴다. 부르는 쪽이 `whenLoaded`를 먼저 기다린다.
+ */
+export function setActiveBoardDoc(storageBoardId: string | null): void {
+  const prevKey = activeKey;
+  activeKey = docKeyForBoard(storageBoardId);
+  if (prevKey !== null && prevKey !== activeKey) closeBoardDocByKey(prevKey);
 }
 
 /**
