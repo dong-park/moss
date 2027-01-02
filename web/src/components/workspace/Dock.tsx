@@ -63,6 +63,8 @@ const RIGHT_TOOLBAR_RESERVED = 210;
 const EDGE_MARGIN = 12;
 /** 아이패드 독은 지우개만큼 넓다 — 세로 화면에서도 왼쪽 아래 접기 단추(16+44px) 자리를 남긴다. */
 const SIMPLE_TOGGLE_RESERVED = 68;
+/** 아이패드에 마우스를 붙이면 확대가 커서 왼쪽으로 이만큼 자란다 — 그 자리도 남긴다. */
+const MAGNIFY_LEFT_GROWTH = 36;
 
 /**
  * SSR 폴백 뷰포트 폭. 서버에는 window가 없으므로 클라이언트 첫 렌더도 이 값을 써야
@@ -195,6 +197,11 @@ export function Dock({
   const [hoveredId, setHoveredId] = useState<MagnifyId | null>(null);
   // spec 030: 이름표 옆 단축키 표기. 맥은 ⌘, 그 밖은 Ctrl+. 하이드레이션은 ⌘로 맞추고 마운트 뒤 반영한다.
   const hoveredRef = useRef<MagnifyId | null>(null);
+  /** 마지막으로 독에 닿은 포인터. 손가락·펜 톡 뒤에 브라우저가 보내는 흉내 mousemove 를 거른다. */
+  const pointerTypeRef = useRef("mouse");
+  const trackPointer = (e: React.PointerEvent) => {
+    pointerTypeRef.current = e.pointerType;
+  };
   /** 커서 x(화면 좌표). 독 밖·확대 꺼짐이면 Infinity → 모든 아이콘 기본 크기. */
   const mouseX = useMotionValue(Infinity);
   /** 버튼별 "평상시(확대 전) 레이아웃" 중심 x — enter·첫 move 때만 측정해 캐시한다. */
@@ -320,10 +327,21 @@ export function Dock({
     [recomputeShift],
   );
 
+  // 아이패드에서 진짜 마우스·트랙패드가 한 번이라도 움직였나. 확대 자리는 그때부터 남긴다.
+  const [mouseSeen, setMouseSeen] = useState(false);
+  useEffect(() => {
+    if (!eraserOnDock || mouseSeen) return;
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") setMouseSeen(true);
+    };
+    window.addEventListener("pointermove", onMove, true);
+    return () => window.removeEventListener("pointermove", onMove, true);
+  }, [eraserOnDock, mouseSeen]);
+
   // 시그널스 패널 토글·독 위치 변화 때도 캐시한 중심을 버린다(위 onResize와 같은 이유).
   useEffect(() => {
     centersValidRef.current = false;
-  }, [signalsOpen, effectiveCanvasWidth, dockWidth]);
+  }, [signalsOpen, effectiveCanvasWidth, dockWidth, mouseSeen]);
 
   // 확대가 꺼지면(reduced-motion 전환·좁은 캔버스) 커서 값을 치워 기본 크기로.
   useEffect(() => {
@@ -331,7 +349,7 @@ export function Dock({
   }, [sizingEnabled, mouseX]);
 
   const handleDockMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!hoverTrackingEnabled) return;
+    if (!hoverTrackingEnabled || pointerTypeRef.current !== "mouse") return;
     if (!centersValidRef.current) measureCenters();
     // 크기: MotionValue만 갱신 — React 렌더 없음.
     if (sizingEnabled) mouseX.set(e.clientX);
@@ -451,7 +469,8 @@ export function Dock({
     centerX = rightEdge - dockWidth / 2;
   }
   // dockWidth 는 안쪽 폭이라 바깥 상자는 양옆 패딩(px-3)만큼 오른쪽으로 더 나간다.
-  centerX = Math.max(dockWidth / 2 + (eraserOnDock ? SIMPLE_TOGGLE_RESERVED : EDGE_MARGIN), centerX);
+  const leftReserve = SIMPLE_TOGGLE_RESERVED + (mouseSeen ? MAGNIFY_LEFT_GROWTH : 0);
+  centerX = Math.max(dockWidth / 2 + (eraserOnDock ? leftReserve : EDGE_MARGIN), centerX);
   const dockLeft = centerX - dockWidth / 2;
 
   return (
@@ -470,9 +489,11 @@ export function Dock({
       }}
       onMouseLeave={handleDockMouseLeave}
       onMouseMove={handleDockMouseMove}
+      onPointerDownCapture={trackPointer}
+      onPointerMoveCapture={trackPointer}
       onTouchStart={() => {
-        // 터치에는 hover가 없다 — 이전 합성 mousemove가 남긴 확대를 푼다.
-        mouseX.set(Infinity);
+        // 터치에는 hover가 없다 — 마우스로 켜 둔 확대와 이름표를 푼다.
+        handleDockMouseLeave();
         centersValidRef.current = false;
       }}
       className={`${styles.dock} fixed z-[var(--z-panel)] flex items-center gap-1 rounded-[22px] px-3`}

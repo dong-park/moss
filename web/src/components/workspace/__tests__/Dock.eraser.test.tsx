@@ -142,3 +142,49 @@ describe.each([
     expect(left + 608).toBeLessThanOrEqual(width);
   });
 });
+
+const dock = () => screen.getByRole("toolbar", { name: "독" });
+const labels = () => document.querySelectorAll("[data-dock-label]").length;
+
+describe("아이패드: 손가락 터치 뒤의 흉내 마우스 이벤트", () => {
+  beforeEach(() => stubDevice(IPAD));
+
+  it.each(["touch", "pen"])("%s 로 톡 친 뒤에 오는 mousemove 는 이름표를 남기지 않는다", (pointerType) => {
+    mount();
+    const memo = screen.getByRole("button", { name: "메모" });
+    fireEvent.pointerDown(memo, { pointerType, pointerId: 5, button: 0 });
+    fireEvent.pointerUp(memo, { pointerType, pointerId: 5, button: 0 });
+    fireEvent.mouseEnter(dock());
+    fireEvent.mouseMove(memo, { clientX: 0 });
+    expect(labels()).toBe(0);
+  });
+
+  it("톡 친 뒤에도 진짜 마우스를 올리면 이름표가 뜬다", () => {
+    mount();
+    const memo = screen.getByRole("button", { name: "메모" });
+    fireEvent.pointerDown(memo, { pointerType: "touch", pointerId: 5, button: 0 });
+    fireEvent.pointerUp(memo, { pointerType: "touch", pointerId: 5, button: 0 });
+    fireEvent.pointerMove(memo, { pointerType: "mouse", pointerId: 1 });
+    fireEvent.mouseMove(memo, { clientX: 0 });
+    expect(labels()).toBe(1);
+  });
+});
+
+describe("아이패드에 마우스를 연결했을 때", () => {
+  it("확대해도 접기 단추를 덮지 않게 독이 왼쪽 자리를 더 남긴다", () => {
+    stubDevice({ coarse: true, width: 768, height: 1024 });
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() { this.cb([{ contentRect: { width: 584 } } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+      disconnect() {}
+    });
+    mount();
+    const rest = parseFloat(dock().style.left);
+    fireEvent.pointerMove(window, { pointerType: "touch", pointerId: 5 });
+    expect(parseFloat(dock().style.left)).toBe(rest);
+    fireEvent.pointerMove(window, { pointerType: "mouse", pointerId: 1 });
+    // 확대는 커서 왼쪽으로 최대 32px 가량 자란다(아이콘 하나 반).
+    expect(parseFloat(dock().style.left)).toBeGreaterThanOrEqual(rest + 32);
+    expect(parseFloat(dock().style.left) + 608).toBeLessThanOrEqual(768);
+  });
+});
