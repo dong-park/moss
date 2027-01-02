@@ -8,7 +8,7 @@ import { awaitFirstContent, countFilledMemos, countReopenedMemo } from "./usage"
 import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
 import { noRows, useStorage, type RemovedBoardRows } from "./storage";
-import { SYSTEM_BOARD_ID, newBoardId } from "./boardIds";
+import { SYSTEM_BOARD_ID, newBoardId, normalizeBoardId } from "./boardIds";
 import {
   FolderOpError,
   canMoveBoardTo,
@@ -180,7 +180,9 @@ import {
 import { searchMemos as searchMemosImpl } from "./memoSearch";
 import { normalizeTitle, normalizeTitleTyping } from "./memoTitle";
 import { getTemplate } from "@/templates";
-import type { Translator } from "@/i18n";
+import { t, type Translator } from "@/i18n";
+import { useToasts } from "./notifications";
+import { systemBoardName } from "./systemBoardName";
 import { canEditCanvas, notifyCanvasMoveFailed, notifyCanvasViewOnly } from "./canvasEdit";
 import {
   anchorPoint,
@@ -5392,46 +5394,58 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return;
     }
     const point = at ?? { x: (sx - v.x) / v.scale, y: (sy - v.y) / v.scale };
-    const opts = { currentBoardId: boardId, toFallback: at !== undefined };
+    // spec 220: 스티커만 되살렸는데 붙었던 카드가 없거나 그 자리를 떠났으면 벽 스티커로 돌아온다.
+    const unstick = (n: Note, holder: Card | undefined): Note => {
+      const center = { x: n.x + n.width / 2, y: n.y + (n.height ?? n.width) / 2 };
+      if (holder && findStickerTarget([holder], center)) return n;
+      const loose = { ...n };
+      delete loose.stickerOn;
+      return loose;
+    };
+    let viewOnly = false;
     // n5: 휴지통 쓰기 차례에 await 없이 바로 넣는다. 살리는 도중 원격이나 되돌리기가 같은 메모를
     // 되살려도 관찰자의 휴지통 빼기가 이 살리기 뒤에 돈다. 그새 행이 빠졌으면 아무것도 안 한다.
     const restoredAll = await runTrashJob(async () => {
       // 화면 가운데 정렬 — 카드 폭 절반을 빼고 상단 여백 20px(중앙 생성과 같은 규약).
       const entry = await getDB().trash.get(id);
       if (!entry) return null;
-      const w = entry.note.width ?? 0;
-      // n5(U8·W2): 지금 보드 id를 넘겨 다른 보드로 살리면 연결선 쓰기도 기록하지 않게 한다.
-      const main = await storage.restoreNote(
-        id,
-        { boardId, x: point.x - w / 2, y: point.y - 20 },
-        opts,
-      );
-      // spec 220: 이 카드에 붙어 함께 휴지통에 간 스티커도 카드와 같은 거리로 되살린다.
-      const stickers: Note[] = [];
-      if (entry.note.kind !== "sticker") {
-        // 카드와 함께 휴지통에 간 것만 — 따로 먼저 지운 스티커는 남긴다.
-        const parked = (await getDB().trash.toArray()).filter(
-          (e) =>
-            e.note.kind === "sticker" &&
-            e.note.stickerOn === id &&
-            Math.abs(e.deletedAt - entry.deletedAt) <= STICKER_TRASH_TOGETHER_MS,
-        );
-        for (const e of parked) {
-          stickers.push(
-            await storage.restoreNote(
-              e.id,
-              {
-                boardId: main.boardId,
-                x: main.x + (e.note.x - entry.note.x),
-                y: main.y + (e.note.y - entry.note.y),
-              },
-              opts,
-            ),
-          );
-        }
+      // 쓸 수 없는 다른 보드에 쓰면 서버로 올라가지 않는다 — 휴지통에 둔다(moveCardsToCanvas와 같은 규칙).
+      const homeId = normalizeBoardId(entry.note.boardId);
+      if (!at && homeId !== boardId && !canEditCanvas(homeId) && (await getDB().boards.get(homeId))) {
+        viewOnly = true;
+        return null;
       }
-      return [main, ...stickers];
+      const w = entry.note.width ?? 0;
+      // spec 220: 이 카드에 붙어 함께 휴지통에 간 스티커도 카드와 같은 거리로 되살린다.
+      // 카드와 함께 휴지통에 간 것만 — 따로 먼저 지운 스티커는 남긴다.
+      const stickers =
+        entry.note.kind === "sticker"
+          ? []
+          : (await getDB().trash.toArray()).filter(
+              (e) =>
+                e.note.kind === "sticker" &&
+                e.note.stickerOn === id &&
+                Math.abs(e.deletedAt - entry.deletedAt) <= STICKER_TRASH_TOGETHER_MS,
+            );
+      // n5(U8·W2): 지금 보드 id를 넘겨 다른 보드로 살리면 문서 쓰기를 기록하지 않게 한다.
+      return storage.restoreNotes(
+        [id, ...stickers.map((e) => e.id)],
+        { boardId, x: point.x - w / 2, y: point.y - 20 },
+        {
+          currentBoardId: boardId,
+          toFallback: at !== undefined,
+          settle: (n, read) => {
+            if (n.id !== id || n.kind !== "sticker" || n.stickerOn === undefined) return n;
+            const holder = read(n.stickerOn);
+            return unstick(n, holder && decodeNoteToCard(holder as Note));
+          },
+        },
+      );
     });
+    if (viewOnly) {
+      notifyCanvasViewOnly();
+      return;
+    }
     if (!restoredAll) {
       void get().refreshTrashCount();
       return;
@@ -5451,17 +5465,39 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         await getDB().notes.update(n.id, { frameId, stickerOn: n.stickerOn }).catch(() => undefined);
       }
     }
-    // spec 220: 스티커만 되살렸는데 붙었던 카드가 없거나 그 자리를 떠났으면 벽 스티커로 돌아온다.
-    if (note.kind === "sticker" && note.stickerOn !== undefined) {
-      const holder = get().cards.find((c) => c.id === note.stickerOn);
-      const center = { x: note.x + note.width / 2, y: note.y + (note.height ?? note.width) / 2 };
-      if (!holder || findStickerTarget([holder], center) === undefined) {
+    const homeId = normalizeBoardId(note.boardId);
+    if (homeId !== boardId) {
+      // 문서와 미러는 이미 썼다. 그새 그 보드로 옮겨 왔으면 화면에 더하고, 아니면 어디로 갔는지 알린다.
+      if (get().currentBoardId === homeId) {
+        set((s) => {
+          const have = new Set(s.cards.map((c) => c.id));
+          return { cards: [...s.cards, ...restoredAll.filter((n) => !have.has(n.id)).map(decodeNoteToCard)] };
+        });
+      } else {
+        const boards = get().boards;
+        const name =
+          homeId === SYSTEM_BOARD_ID ? systemBoardName(boards) : boards.find((b) => b.id === homeId)?.name.trim();
+        useToasts.getState().push({
+          tone: "calm",
+          placement: "top",
+          title: t("workspace.trash.restoredTo", { name: name || t("templates.picker.defaultBoardName") }),
+        });
+      }
+    }
+    if (homeId === boardId && note.kind === "sticker" && note.stickerOn !== undefined) {
+      const loose = unstick(note, get().cards.find((c) => c.id === note.stickerOn));
+      if (loose !== note) {
         delete note.stickerOn;
         await getDB().notes.update(note.id, { stickerOn: undefined }).catch(() => undefined);
       }
     }
-    if (note.boardId === boardId && !get().cards.some((c) => c.id === id)) {
-      const back = restoredAll.filter((n) => n.boardId === boardId && !get().cards.some((c) => c.id === n.id));
+    if (homeId === boardId && get().currentBoardId !== boardId) {
+      // 되살리는 사이 다른 보드로 떠났다 — 화면과 기록 없이 원래 보드 문서에만 쓴다.
+      await writeToBoardDoc(boardId, (doc) => {
+        for (const n of restoredAll) if (!readNote(doc, n.id)) putNoteDoc(doc, n, UNTRACKED_ORIGIN);
+      });
+    } else if (homeId === boardId && !get().cards.some((c) => c.id === id)) {
+      const back = restoredAll.filter((n) => !get().cards.some((c) => c.id === n.id));
       set((s) => ({ cards: [...s.cards, ...back.map(decodeNoteToCard)] }));
       // n3: 복구한 메모를 문서에도 되돌린다.
       // n5: 단계 meta에 휴지통 뺌과 그때의 메모·연결선 내용을 적는다 — 되돌리면 휴지통으로 돌려보낸다.

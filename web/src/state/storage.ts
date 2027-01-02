@@ -24,6 +24,7 @@ import {
 } from "@/state/db/opfs";
 import {
   deleteConnectionRecord,
+  resolveSourceBoardId,
   writeConnectionRecord,
   writeToBoardDoc,
   type BoardContents,
@@ -31,10 +32,15 @@ import {
 import {
   deleteConnection as deleteConnectionDoc,
   deleteNote as deleteNoteDoc,
+  putConnection as putConnectionDoc,
+  putNote as putNoteDoc,
+  readConnection as readConnectionDoc,
   readConnections as readConnectionsDoc,
+  readNote as readNoteDoc,
   updateNoteField,
+  type SharedNote,
 } from "@/state/ydoc/model";
-import { LOCAL_ORIGIN, UNTRACKED_ORIGIN, type WriteOrigin } from "@/state/ydoc/origin";
+import { transactLocal, LOCAL_ORIGIN, UNTRACKED_ORIGIN, type WriteOrigin } from "@/state/ydoc/origin";
 import {
   cancelPersist,
   connectionMirrorSettled,
@@ -60,6 +66,86 @@ function systemBoardNoteFilter(db: MossDB) {
   return db.notes.filter(isSystemBoardNote);
 }
 
+
+/**
+ * 되살릴 보드가 지금 보드가 아닐 때, 보드 문서에 쓰기 직전 메모를 한 번 고칠 자리. 그 문서의 메모를
+ * 읽는 함수를 함께 받는다.
+ */
+type SettleRestored = (note: Note, read: (id: string) => SharedNote | undefined) => Note;
+
+interface RestoreOpts {
+  origin?: WriteOrigin;
+  currentBoardId?: string | null;
+  toFallback?: boolean;
+  settle?: SettleRestored;
+}
+
+/**
+ * 되살린 메모와 연결선을 저마다의 보드 문서에 쓰고 디스크에 남을 때까지 기다린다. 하나라도 못 남기면
+ * 더한 것을 도로 빼고 던진다 — 부르는 쪽은 휴지통 행을 그대로 둔다. 문서에 이미 있는 것은 덮지 않고
+ * 문서 값을 돌려준다.
+ */
+async function writeRestoredToDocs(
+  notes: readonly Note[],
+  lines: readonly Connection[],
+  origin: WriteOrigin,
+  settle?: SettleRestored,
+): Promise<{ notes: Note[]; undo: () => Promise<void> }> {
+  const boardOf = new Map(notes.map((n) => [n.id, normalizeBoardId(n.boardId)]));
+  const byBoard = new Map([...boardOf.values()].map((b) => [b, [] as Connection[]]));
+  for (const c of lines) {
+    const owner = boardOf.get(c.sourceNoteId) ?? (await resolveSourceBoardId(c.sourceNoteId));
+    if (owner === undefined) continue;
+    const key = normalizeBoardId(owner);
+    byBoard.set(key, [...(byBoard.get(key) ?? []), c]);
+  }
+  const written = new Map(notes.map((n) => [n.id, n]));
+  const added: { boardId: string; notes: string[]; lines: string[] }[] = [];
+  const undo = async () => {
+    for (const a of added) {
+      if (a.notes.length + a.lines.length === 0) continue;
+      await writeToBoardDoc(a.boardId, (doc) =>
+        transactLocal(doc, () => {
+          for (const id of a.lines) deleteConnectionDoc(doc, id);
+          for (const id of a.notes) deleteNoteDoc(doc, id);
+        }, origin),
+      ).catch(() => undefined);
+    }
+  };
+  try {
+    for (const [boardId, owned] of byBoard) {
+      const mine = { boardId, notes: [] as string[], lines: [] as string[] };
+      added.push(mine);
+      await writeToBoardDoc(
+        boardId,
+        (doc) =>
+          transactLocal(doc, () => {
+            for (const n of notes) {
+              if (boardOf.get(n.id) !== boardId) continue;
+              const live = readNoteDoc(doc, n.id);
+              const next = live
+                ? { ...live, lastVisitedAt: n.lastVisitedAt }
+                : (settle?.(n, (id) => readNoteDoc(doc, id)) ?? n);
+              written.set(n.id, next);
+              if (live) continue;
+              putNoteDoc(doc, next);
+              mine.notes.push(n.id);
+            }
+            for (const c of owned) {
+              if (readConnectionDoc(doc, c.id)) continue;
+              putConnectionDoc(doc, c);
+              mine.lines.push(c.id);
+            }
+          }, origin),
+        { durable: true },
+      );
+    }
+  } catch (err) {
+    await undo();
+    throw err;
+  }
+  return { notes: [...written.values()], undo };
+}
 
 interface StorageState {
   initialized: boolean;
@@ -126,15 +212,27 @@ interface StorageState {
    * boardId에 frameId를 비운다. 같은 보드에 판이 살아 있으면 frameId를 유지한다.
    * 양 끝 메모가 살아 있는 연결선만 다시 넣는다. 복구한 Note를 돌려준다.
    *
-   * cmd-z-undo n5: 되돌린 연결선의 문서 쓰기 origin. opts.origin을 주면 그 origin이다(표 보기는
-   * 기록 안 하는 origin). opts.currentBoardId를 주면 살릴 보드가 그 보드일 때만 기록하는
-   * origin이고, 다른 보드로 살리면 기록 안 하는 origin이다. 둘 다 없으면 지금 문맥 origin이다.
+   * 살릴 보드가 opts.currentBoardId면 메모의 문서 쓰기는 부르는 쪽(restoreFromTrash)이 되돌리기
+   * 단계와 함께 한다. 아니면 여기서 그 보드 문서에 먼저 쓰고, 디스크에 남은 뒤에 휴지통 행을 지운다.
+   * 못 남기면 던지고 휴지통은 그대로다.
+   *
+   * cmd-z-undo n5: 지금 보드로 살릴 때만 연결선을 기록하는 origin으로 쓴다. 다른 보드로 살리면
+   * 기록 안 하는 origin이다. opts.origin을 주면 그 origin이다(표 보기).
    */
   restoreNote: (
     id: string,
     fallback: { boardId: string | null; x: number; y: number },
-    opts?: { origin?: WriteOrigin; currentBoardId?: string | null; toFallback?: boolean },
+    opts?: RestoreOpts,
   ) => Promise<Note>;
+  /**
+   * 첫 메모와 나머지(붙은 스티커)를 한 번에 되살린다 — 모두 돌아오거나 모두 휴지통에 남는다.
+   * fallback 자리로 갈 때 나머지는 첫 메모와의 거리를 지킨다.
+   */
+  restoreNotes: (
+    ids: readonly string[],
+    fallback: { boardId: string | null; x: number; y: number },
+    opts?: RestoreOpts,
+  ) => Promise<Note[]>;
   /**
    * FEAT-trash: 영구 삭제. ids 생략 시 전체(비우기). 행을 지운 뒤 첨부 blob을 지운다.
    */
@@ -717,24 +815,27 @@ export const useStorage = create<StorageState>((set, get) => ({
     return db.trash.orderBy("deletedAt").reverse().toArray();
   },
 
-  restoreNote: async (id, fallback, opts) => {
+  restoreNote: async (id, fallback, opts) => (await get().restoreNotes([id], fallback, opts))[0],
+
+  restoreNotes: async (ids, fallback, opts) => {
     const db = getDB();
-    let back: Connection[] = [];
-    const restored = await db.transaction(
-      "rw",
-      [db.notes, db.connections, db.trash, db.trashConnections, db.boards],
-      async () => {
-        const entry = await db.trash.get(id);
-        if (!entry) throw new Error(`휴지통에 없는 메모입니다: ${id}`);
+    const batch = new Set(ids);
+    /** 되살릴 자리를 정한다. 쓰지 않는다. */
+    const place = async (): Promise<Note[]> => {
+      const entries = await db.trash.bulkGet([...ids]);
+      const placed: Note[] = [];
+      for (const [i, entry] of entries.entries()) {
+        if (!entry) throw new Error(`휴지통에 없는 메모입니다: ${ids[i]}`);
         const note = entry.note;
         // 원래 보드가 살아 있으면 원래 자리, 없거나 자리를 골랐으면(toFallback) fallback 자리로.
         let boardId = note.boardId;
         let x = note.x;
         let y = note.y;
         if (opts?.toFallback || (boardId !== null && !(await db.boards.get(boardId)))) {
-          boardId = fallback.boardId;
-          x = fallback.x;
-          y = fallback.y;
+          const main = placed[0];
+          boardId = main ? main.boardId : fallback.boardId;
+          x = main ? main.x + (note.x - entries[0]!.note.x) : fallback.x;
+          y = main ? main.y + (note.y - entries[0]!.note.y) : fallback.y;
         }
         // 판이 같은 보드에 아직 있으면 frameId 유지, 없으면 비운다(AC-7).
         let frameId = note.frameId;
@@ -744,40 +845,59 @@ export const useStorage = create<StorageState>((set, get) => ({
             frameId = undefined;
           }
         }
-        const restored: Note = { ...note, boardId, x, y, frameId };
+        placed.push({ ...note, boardId, x, y, frameId });
+      }
+      return placed;
+    };
+    /**
+     * 양 끝이 살아 있는 연결선만 되돌린다(AC-8). 반대편이 아직 휴지통이면 trashConnections에 그대로
+     * 남아 반대편 복구 때 돌아온다.
+     */
+    const linesBack = async (): Promise<Connection[]> => {
+      const parked = await db.trashConnections
+        .where("sourceNoteId")
+        .anyOf([...ids])
+        .or("targetNoteId")
+        .anyOf([...ids])
+        .toArray();
+      const out: Connection[] = [];
+      for (const c of parked) {
+        const others = [c.sourceNoteId, c.targetNoteId].filter((end) => !batch.has(end));
+        if ((await db.notes.bulkGet(others)).every((n) => n)) out.push(c);
+      }
+      return out;
+    };
+    const tables = [db.notes, db.connections, db.trash, db.trashConnections, db.boards];
+
+    const plan = await db.transaction("r", tables, async () => ({ notes: await place(), lines: await linesBack() }));
+    const here =
+      opts !== undefined &&
+      "currentBoardId" in opts &&
+      normalizeBoardId(plan.notes[0].boardId) === normalizeBoardId(opts.currentBoardId);
+    const origin = opts?.origin ?? (here ? LOCAL_ORIGIN : UNTRACKED_ORIGIN);
+    // 다른 보드로 살린다 — 문서가 원본이라 문서에 먼저 남긴다.
+    const docs = here ? null : await writeRestoredToDocs(plan.notes, plan.lines, origin, opts?.settle);
+    let restored = docs?.notes ?? [];
+    let back: Connection[] = [];
+    try {
+      await db.transaction("rw", tables, async () => {
+        if (!docs) restored = await place();
         // cmd-z-undo 웨이브 4 리뷰 2바퀴(W4-7): 휴지통 행을 먼저 지우고 미러를 쓴다.
-        await db.trash.delete(id);
-        await db.notes.put(restored);
-        // 양 끝이 살아 있는 연결선만 되돌린다(AC-8). 반대편이 아직 휴지통이면
-        // trashConnections에 그대로 남아 반대편 복구 때 돌아온다.
-        const parked = await db.trashConnections
-          .where("sourceNoteId")
-          .equals(id)
-          .or("targetNoteId")
-          .equals(id)
-          .toArray();
-        const others = await db.notes.bulkGet(
-          parked.map((c) =>
-            c.sourceNoteId === id ? c.targetNoteId : c.sourceNoteId,
-          ),
-        );
-        back = parked.filter((_, i) => others[i]);
+        await db.trash.bulkDelete([...ids]);
+        await db.notes.bulkPut(restored);
+        back = await linesBack();
         await db.connections.bulkPut(back);
         await db.trashConnections.bulkDelete(back.map((c) => c.id));
-        return restored;
-      },
-    );
-    // 되돌린 연결선을 원본 문서에도 쓴다. 소유 문서는 source 메모의 보드다.
-    // cmd-z-undo n5(U8·W2): 연결선 쓰기는 반환 전에 나가므로 origin은 여기서 정한다.
-    // 다른 보드로 살리면 지금 보드 기록에 단계를 만들지 않는다.
-    let origin = opts?.origin;
-    if (origin === undefined && opts && "currentBoardId" in opts) {
-      origin =
-        normalizeBoardId(restored.boardId) === normalizeBoardId(opts.currentBoardId)
-          ? LOCAL_ORIGIN
-          : UNTRACKED_ORIGIN;
+      });
+    } catch (err) {
+      await docs?.undo();
+      throw err;
     }
-    for (const c of back) await writeConnectionRecord(c, undefined, origin);
+    // 되돌린 연결선을 원본 문서에도 쓴다. 소유 문서는 source 메모의 보드다. 위에서 이미 쓴 선은 뺀다.
+    const done = new Set(docs ? plan.lines.map((c) => c.id) : []);
+    for (const c of back) {
+      if (!done.has(c.id)) await writeConnectionRecord(c, undefined, origin);
+    }
     return restored;
   },
 

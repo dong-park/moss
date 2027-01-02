@@ -19,6 +19,8 @@ export interface BoardDocHandle {
   persistence: IndexeddbPersistence;
   /** 로컬 업데이트 복원 완료. 쓰기 전에 기다린다. */
   whenLoaded: Promise<void>;
+  /** 지금까지의 쓰기가 IndexedDB에 남을 때까지 기다린다. 실패했으면 전체 상태로 한 번 더 쓰고, 그래도 안 되면 던진다. */
+  saved: () => Promise<void>;
   /** IndexedDB 쓰기를 기다린 뒤 닫는다. 실패한 문서는 재시도/재진입까지 메모리에 보존한다. */
   destroy: () => Promise<void>;
 }
@@ -163,6 +165,10 @@ export function openBoardDoc(boardId: string): BoardDocHandle {
     doc,
     persistence,
     whenLoaded,
+    saved: async () => {
+      await Promise.allSettled([...writes]);
+      if (failed) await retry();
+    },
     destroy: async () => {
       closeRequested = true;
       // Register synchronously, before awaiting outstanding writes: a navigation
