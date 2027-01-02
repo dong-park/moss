@@ -42,11 +42,12 @@ export { INACTIVE_DOC_TTL_MS, __setInactiveDocTtlForTest } from "./activeDoc";
  *
  * n23 재심사 2R-4: `closeNow`면 TTL 없이 쓰기 직후 닫는다 — 가져오기처럼 문서를
  * 많이 여는 경로가 동시 열기 상한(4)을 넘지 않게 한다.
+ * `durable`이면 디스크에 남을 때까지 기다리고, 못 남기면 던진다. 쓴 내용은 메모리 문서에 남는다.
  */
 export async function writeToBoardDoc(
   storageBoardId: string | null,
   write: (doc: Y.Doc) => void,
-  opts?: { closeNow?: boolean },
+  opts?: { closeNow?: boolean; durable?: boolean },
 ): Promise<void> {
   const key = docKeyForBoard(storageBoardId);
   const handle = getOrOpenBoardDoc(storageBoardId);
@@ -59,6 +60,7 @@ export async function writeToBoardDoc(
   }
   if (isActiveBoard(storageBoardId)) {
     write(handle.doc);
+    if (opts?.durable) await handle.saved();
     return;
   }
   broadcastDocWrite(key, handle.doc, () => write(handle.doc));
@@ -69,6 +71,7 @@ export async function writeToBoardDoc(
   // n23 P1-9: 연속 op(같은 보드에 브리지가 여러 번 씀)마다 문서 전체를 다시 열고
   // 닫지 않도록 짧은 TTL 동안 열어 둔다. TTL 안에 재사용되면 타이머를 리셋한다.
   scheduleInactiveClose(storageBoardId);
+  if (opts?.durable) await handle.saved();
 }
 
 /** 보드 문서에 든 메모와 연결선. */
@@ -131,7 +134,7 @@ export function writeBoardRecord(board: Board, origin?: WriteOrigin): Promise<vo
  * 힌트일 뿐, 문서에 있는 메모의 boardId가 최종 소유자다. source 메모를 못 찾으면
  * 소유자를 알 수 없으므로 undefined(문서를 쓰지 않는다).
  */
-async function resolveSourceBoardId(
+export async function resolveSourceBoardId(
   sourceNoteId: string,
 ): Promise<string | null | undefined> {
   const mirror = await getDB().notes.get(sourceNoteId);

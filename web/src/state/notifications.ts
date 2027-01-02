@@ -11,6 +11,8 @@ export interface Toast {
   body?: string;
   /** ms. 0이면 자동 dismiss 없음. 기본 3000. */
   duration?: number;
+  /** "top"이면 위 가운데에 띄운다. 독이나 독 위 창을 쓰는 중에 뜨는 안내가 그것을 가리지 않게 한다. */
+  placement?: "top";
   /**
    * 토스트 우측의 CTA. 클릭 시 onClick 실행 후 토스트는 자동 dismiss.
    * 사용 예: FEAT-home AC-3의 "이 메모는 무소속이에요" + "새 보드" 버튼.

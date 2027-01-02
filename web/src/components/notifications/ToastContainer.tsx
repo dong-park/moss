@@ -1,10 +1,25 @@
 "use client";
 
-import { useToasts } from "@/state/notifications";
+import { useToasts, type Toast } from "@/state/notifications";
 import { useT } from "@/i18n/Provider";
 
 export function ToastContainer() {
   const toasts = useToasts((s) => s.toasts);
+  return (
+    <>
+      <ToastList
+        toasts={toasts.filter((x) => x.placement !== "top")}
+        className="bottom-4 right-4"
+      />
+      <ToastList
+        toasts={toasts.filter((x) => x.placement === "top")}
+        className="left-1/2 top-[calc(64px+env(safe-area-inset-top,0px))] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 items-center"
+      />
+    </>
+  );
+}
+
+function ToastList({ toasts, className }: { toasts: Toast[]; className: string }) {
   const dismiss = useToasts((s) => s.dismiss);
   const t = useT();
 
@@ -14,7 +29,7 @@ export function ToastContainer() {
     <div
       role="region"
       aria-label="notifications"
-      className="fixed bottom-4 right-4 z-[var(--z-toast)] flex flex-col gap-2 pointer-events-none"
+      className={`fixed z-[var(--z-toast)] flex flex-col gap-2 pointer-events-none ${className}`}
     >
       {toasts.map((toast) => (
         <div
