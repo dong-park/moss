@@ -21,7 +21,7 @@ import { isExpandable } from "./cards/_shared/expandable";
 import { StickerRotateHandle } from "./StickerRotateHandle";
 import { ResizeHandles } from "./ResizeHandles";
 import { CORNER_OUTSET } from "./handleGeometry";
-import { storePhoto } from "./canvasCapture";
+import { putFrameBackground } from "./frameBackground";
 import {
   cardTilt,
   isPlainText,
@@ -163,7 +163,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   const setDropTargetFrame = useWorkspace((s) => s.setDropTargetFrame);
   const setWobbleFrame = useWorkspace((s) => s.setWobbleFrame);
   // FEAT-frame-image-template: 판 우클릭 → 배경 이미지 올리기·바꾸기·지우기.
-  const setFrameBackground = useWorkspace((s) => s.setFrameBackground);
   const clearFrameBackground = useWorkspace((s) => s.clearFrameBackground);
   const frameBgInputRef = useRef<HTMLInputElement>(null);
   const setMemoColor = useWorkspace((s) => s.setMemoColor);
@@ -1347,17 +1346,6 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
   };
 
   const hasFrameBg = isFrame && !!card.attachmentRef;
-  const onFrameBgPicked = async (file: File | undefined) => {
-    if (!file) return;
-    const photo = await storePhoto(file); // 형식·크기 거부는 토스트만 뜨고 null.
-    if (!photo) return;
-    setFrameBackground(card.id, {
-      ref: photo.ref,
-      mediaType: photo.mediaType,
-      w: photo.naturalW,
-      h: photo.naturalH,
-    });
-  };
 
   return (
     <>
@@ -1485,7 +1473,7 @@ export const DraggableCard = memo(function DraggableCard({ card }: { card: Card 
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          void onFrameBgPicked(file);
+          if (file) void putFrameBackground(card.id, file);
         }}
       />
     )}

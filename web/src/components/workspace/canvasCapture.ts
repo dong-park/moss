@@ -10,6 +10,7 @@
 import { makeAttachmentFilename } from "@/state/db/opfs";
 import { serializeBlock } from "@/state/blocks";
 import { useToasts } from "@/state/notifications";
+import { shrinkInWorker } from "@/state/frameBackground";
 import { storeAttachment } from "@/state/share/attachments";
 import { useWorkspace } from "@/state/workspace";
 // FEAT-sticky-redesign 2단계 리뷰 P1-6 — 한도·지원 형식은 attachmentLimits.ts가 유일한
@@ -66,6 +67,8 @@ export interface StoredPhoto {
   /** 원본 픽셀 크기. 0이면 못 읽음 → 호출부(addPhotoAt)가 정사각형으로 만든다. */
   naturalW: number;
   naturalH: number;
+  /** 큰 배경이라 줄여서 저장했다. naturalW·H는 줄이기 전 크기다. */
+  shrunk?: boolean;
 }
 
 /**
@@ -116,7 +119,7 @@ async function readNaturalSize(file: File): Promise<{ w: number; h: number }> {
 }
 
 /** 이미지 형식·용량 검사. 거부하면 토스트를 띄우고 false — 사진 카드와 이미지 블록이 같은 한도를 쓴다. */
-function acceptImage(file: File): boolean {
+function acceptImage(file: Blob): boolean {
   if (!SUPPORTED_IMAGE_TYPES.has(file.type)) {
     warn(t("capture.canvas.imageUnsupported", { type: file.type || t("capture.canvas.unknownType") }));
     return false;
@@ -155,9 +158,38 @@ async function withDecodeSlot<T>(job: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function storePhoto(file: File): Promise<StoredPhoto | null> {
+/** asBackground: 판 배경으로 쓸 그림이다. 크면 줄여 저장하고, 신호가 끊기면 아무것도 남기지 않고 null을 준다. */
+export async function storePhoto(
+  file: File,
+  { asBackground }: { asBackground?: AbortSignal } = {},
+): Promise<StoredPhoto | null> {
   if (!acceptImage(file)) return null;
-  return withDecodeSlot(() => storeAcceptedPhoto(file));
+  return withDecodeSlot(() => (asBackground ? storeBackground(file, asBackground) : storeAcceptedPhoto(file)));
+}
+
+async function storeBackground(file: File, signal: AbortSignal): Promise<StoredPhoto | null> {
+  const small = await shrinkInWorker(file, signal);
+  const saved = small?.blob ?? file;
+  if (signal.aborted || !acceptImage(saved)) return null;
+  const { w, h } = small ? { w: small.naturalW, h: small.naturalH } : await readNaturalSize(file);
+  if (signal.aborted) return null;
+  try {
+    const ref = await storeAttachment(
+      useWorkspace.getState().currentBoardId,
+      makeAttachmentFilename(saved.type),
+      saved,
+      signal,
+    );
+    return { ref, mediaType: saved.type, naturalW: w, naturalH: h, shrunk: !!small };
+  } catch (err) {
+    return signal.aborted ? null : saveFailed(err);
+  }
+}
+
+function saveFailed(err: unknown): null {
+  console.warn("canvasCapture: 사진 저장 실패", err);
+  warn(t("capture.canvas.saveImageFailed"));
+  return null;
 }
 
 async function storeAcceptedPhoto(file: File): Promise<StoredPhoto | null> {
@@ -170,9 +202,7 @@ async function storeAcceptedPhoto(file: File): Promise<StoredPhoto | null> {
     const { w, h } = await readNaturalSize(file);
     return { ref, mediaType: file.type, naturalW: w, naturalH: h };
   } catch (err) {
-    console.warn("canvasCapture: 사진 저장 실패", err);
-    warn(t("capture.canvas.saveImageFailed"));
-    return null;
+    return saveFailed(err);
   }
 }
 
