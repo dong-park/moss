@@ -234,6 +234,14 @@ export function openUndoStep(origin: unknown = LOCAL_ORIGIN): void {
   entry.um.stopCapturing();
 }
 
+/**
+ * 열린 묶음 안에서도 여기서 단계를 가른다 — 다음 쓰기부터 새 단계다. 편집 한 번 가운데의 큰 붙여넣기를
+ * cmd+z 한 번에 붙여넣기 직전으로 돌릴 때 쓴다.
+ */
+export function splitUndoStep(): void {
+  active()?.um.stopCapturing();
+}
+
 /** 묶음 열기·닫기 옵션. quiet면 깊이와 captureTimeout만 바꾸고 단계를 가르지 않는다(stopCapturing 없음). */
 export type UndoGroupOptions = { quiet?: boolean };
 

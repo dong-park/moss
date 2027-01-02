@@ -14,12 +14,15 @@
  * 만들 수 있게 한다 — placeholder는 편집 가능할 때만 보인다(AC-1·AC-3).
  * ───────────────────────────────────────────────────────────── */
 
-import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import styles from "./memoMobile.module.css";
 import { fitTitlePx, maxTitleCss, stepTitlePx, TITLE_LINE_HEIGHT, TITLE_SIZE_SCALE } from "./memoTitleFit";
 import type { MemoTitleAlign, TextSize } from "@/state/db/schema";
 import { t } from "@/i18n";
-import { isCommitEnter, useImeSafeBlur } from "../../ime";
+import { registerEditFlush } from "@/state/editFlush";
+import { isCommitEnter, isComposingIn, useImeSafeBlur } from "../../ime";
+import { isUndoZKey } from "../../undoKeys";
+import type { TitleSpill } from "./useTitleSpill";
 import {
   MEMO_CONTENT_WIDTH,
   MEMO_TITLE_ROW_HEIGHT,
@@ -85,6 +88,87 @@ function useFrontTitleFit(
   return px;
 }
 
+const HANGUL_END = /[\u3131-\u318e\uac00-\ud7a3]$/;
+
+/** 입력기가 아직 이 글자를 만드는 중인가. 조합 이벤트가 없는 사파리 한글은 입력 종류로 본다(ime.ts). */
+function isComposingInput(el: HTMLElement, input: InputEvent): boolean {
+  if (isComposingIn(el) || input.isComposing) return true;
+  if (input.inputType === "insertReplacementText") return true;
+  return input.inputType === "insertText" && input.data?.length === 1 && HANGUL_END.test(input.data);
+}
+
+/** 사파리처럼 조합 끝을 알리지 않는 입력에서, 이만큼 쉬면 글자가 정해진 것으로 본다. */
+const COMPOSE_IDLE_MS = 600;
+
+/**
+ * 제목 칸의 입력을 스토어로 보낸다. 넘칠 글을 한글로 조합하는 동안에는 칸에만 두고(`held`), 조합이
+ * 끝나면 보낸다. 도중에 값을 자르면 입력기가 만들던 글자가 깨진다.
+ */
+function useTitleInput(
+  ref: React.RefObject<HTMLElement | null>,
+  editable: boolean,
+  front: boolean,
+  spill: TitleSpill | undefined,
+  onCommit: ((title: string) => void) | undefined,
+) {
+  const [held, setHeld] = useState<string | null>(null);
+  const [caret, setCaret] = useState<{ at: number } | null>(null);
+  const pending = useRef<{ raw: string; caret: number; timer?: ReturnType<typeof setTimeout> } | null>(null);
+
+  // 칸의 값이 바뀌면 브라우저가 커서를 끝으로 보낸다 — 값이 그려진 뒤 제자리에 둔다.
+  useLayoutEffect(() => {
+    if (caret) (ref.current as TitleField | null)?.setSelectionRange?.(caret.at, caret.at);
+  }, [ref, caret]);
+
+  const drop = () => {
+    clearTimeout(pending.current?.timer);
+    pending.current = null;
+    setHeld(null);
+  };
+  const submit = (raw: string, at: number, bulk: boolean) => {
+    drop();
+    const next = spill?.type(raw, at, bulk) ?? null;
+    if (next !== null) setCaret({ at: next });
+    else onCommit?.(front ? raw.replace(/[\r\n]/g, "") : raw);
+  };
+  const flushHeld = () => {
+    const p = pending.current;
+    if (p) submit(p.raw, p.caret, false);
+  };
+  const latest = useRef(flushHeld);
+  useLayoutEffect(() => {
+    latest.current = flushHeld;
+  });
+  const hold = (el: TitleField, at: number) => {
+    clearTimeout(pending.current?.timer);
+    pending.current = { raw: el.value, caret: at };
+    setHeld(el.value);
+    if (!isComposingIn(el)) pending.current.timer = setTimeout(() => latest.current(), COMPOSE_IDLE_MS);
+  };
+
+  // 조합이 끝나도 바로 다음 글자 조합이 이어질 수 있다 — 한 틱 뒤에도 조합 중이 아니면 넘긴다.
+  const onCompositionEnd = useCallback(() => {
+    setTimeout(() => {
+      if (pending.current && !isComposingIn(ref.current)) latest.current();
+    }, 0);
+  }, [ref]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!editable || !el) return;
+    el.addEventListener("compositionend", onCompositionEnd);
+    return () => el.removeEventListener("compositionend", onCompositionEnd);
+  }, [ref, editable, onCompositionEnd]);
+
+  // 편집 묶음이 닫히거나 칸이 사라지기 전에 남은 글을 넘긴다.
+  useEffect(() => {
+    if (!editable) return;
+    return registerEditFlush(() => latest.current());
+  }, [editable]);
+  useLayoutEffect(() => () => latest.current(), []);
+
+  return { held, setCaret, submit, hold, flushHeld };
+}
+
 export function MemoTitleRow({
   title,
   editable = false,
@@ -96,6 +180,7 @@ export function MemoTitleRow({
   inputRef,
   autoFocus,
   onCommit,
+  spill,
   onEnter,
   onArrowDown,
   onBlur,
@@ -119,6 +204,8 @@ export function MemoTitleRow({
   /** 앞면은 편집 진입 시 이 입력에 포커스를 박는다(FEAT-memo-front-title-only). */
   inputRef?: React.Ref<TitleField>;
   onCommit?: (title: string) => void;
+  /** 80자를 넘긴 글을 본문으로 넘기는 길. 없으면 onCommit 만 부른다. */
+  spill?: TitleSpill;
   /** Enter — 커서를 본문 맨 앞으로 보낸다(AC-5). */
   onEnter?: () => void;
   /** ArrowDown — 본문 맨 앞으로 내려간다(Enter와 같은 목적지). */
@@ -126,12 +213,16 @@ export function MemoTitleRow({
   /** blur 시 새 포커스 대상(relatedTarget) 전달 — 카드 스코프 blur 가드용(AC-3). */
   onBlur?: (relatedTarget: EventTarget | null) => void;
 }) {
-  // 한글 조합 중 blur면 조합이 끝난 뒤 알린다 — 제목이 확정된 글자로 저장된다(T11).
-  const handleBlur = useImeSafeBlur<TitleField>((e) => onBlur?.(e.relatedTarget));
   const front = variant === "front";
   const frontRef = useRef<HTMLElement>(null);
+  const { held, setCaret, submit, hold, flushHeld } = useTitleInput(frontRef, editable, front, spill, onCommit);
+  // 한글 조합 중 blur면 조합이 끝난 뒤 알린다 — 제목이 확정된 글자로 저장된다(T11).
+  const handleBlur = useImeSafeBlur<TitleField>((e) => {
+    flushHeld();
+    onBlur?.(e.relatedTarget);
+  });
   const scale = TITLE_SIZE_SCALE[size] ?? 1;
-  const fitPx = useFrontTitleFit(frontRef, title, frontLines, front, scale);
+  const fitPx = useFrontTitleFit(frontRef, held ?? title, frontLines, front, scale);
   useImperativeHandle(
     inputRef,
     () =>
@@ -203,15 +294,47 @@ export function MemoTitleRow({
     autoFocus,
     "data-memo-title-input": "",
     style,
-    value: title,
+    value: held ?? title,
     // 앞면(front)은 읽기 상태와 같은 안내 글씨를 쓴다 — 고치기로 들어가도
     // 줄이 바뀌지 않고 깜빡이는 커서만 생긴다(2026-09-22 사용자 결정).
     placeholder: placeholder ?? t("workspace.memo.title.placeholder"),
     "aria-label": t("workspace.memo.title.label"),
     onBlur: handleBlur,
+    onChange: (e: React.ChangeEvent<TitleField>) => {
+      const el = e.target;
+      const input = e.nativeEvent as InputEvent;
+      const caret = el.selectionEnd ?? el.value.length;
+      if (spill && isComposingInput(el, input) && (held !== null || spill.overflows(el.value, caret))) {
+        hold(el, caret);
+        return;
+      }
+      // 줄바꿈 글쇠는 제목에 줄을 만들지 않는다. 붙여넣은 줄바꿈은 넘친 글에서 살린다.
+      const value = input.inputType === "insertLineBreak" ? el.value.replace(/[\r\n]/g, "") : el.value;
+      submit(value, caret, value.length - title.length > 1 && held === null);
+    },
+    onPaste: (e: React.ClipboardEvent<TitleField>) => {
+      // 한 줄 칸은 브라우저가 줄바꿈을 지우고 넣는다. 넘칠 글이면 원문을 직접 받는다.
+      const text = spill && e.clipboardData.getData("text/plain");
+      if (!text) return;
+      const el = e.currentTarget;
+      const from = el.selectionStart ?? el.value.length;
+      const raw = el.value.slice(0, from) + text + el.value.slice(el.selectionEnd ?? from);
+      if (!spill.overflows(raw, from + text.length)) return;
+      e.preventDefault();
+      submit(raw, from + text.length, true);
+    },
     onKeyDown: (e: React.KeyboardEvent<TitleField>) => {
-      if (isCommitEnter(e)) {
+      if (spill && (e.metaKey || e.ctrlKey) && isUndoZKey(e.nativeEvent)) {
+        flushHeld();
+        const at = spill.step(e.shiftKey);
+        if (at === null) return;
         e.preventDefault();
+        setCaret({ at });
+      } else if (e.key === "Escape") {
+        flushHeld(); // 편집을 끝내는 부모의 Esc 처리보다 먼저 넘긴다.
+      } else if (isCommitEnter(e)) {
+        e.preventDefault();
+        flushHeld();
         onEnter?.();
       } else if (e.key === "ArrowDown" && !front) {
         e.preventDefault();
@@ -222,7 +345,7 @@ export function MemoTitleRow({
 
   if (front) {
     // 앞면 고치기는 읽기와 같은 크기로 줄바꿈한다 — 한 줄 입력처럼 옆으로 밀리지 않는다.
-    // 제목은 한 줄 값이라 붙여 넣은 줄바꿈은 input 처럼 지운다.
+    // 제목은 한 줄 값이라 붙여 넣은 줄바꿈은 input 처럼 지운다(useTitleInput).
     return (
       <textarea
         {...fieldProps}
@@ -234,7 +357,6 @@ export function MemoTitleRow({
           // 카드 폭을 꽉 채운 줄 위아래로 초록 선 두 개로 보인다(2026-09-22 사용자 결정).
           "focus-visible:outline-none",
         ].join(" ")}
-        onChange={(e) => onCommit?.(e.target.value.replace(/[\r\n]/g, ""))}
       />
     );
   }
@@ -245,7 +367,6 @@ export function MemoTitleRow({
       ref={frontRef as React.Ref<HTMLInputElement>}
       type="text"
       className={`moss-md w-full border-none bg-transparent text-text outline-none placeholder:text-text-faint font-bold ${styles.title}`}
-      onChange={(e) => onCommit?.(e.target.value)}
     />
   );
 }

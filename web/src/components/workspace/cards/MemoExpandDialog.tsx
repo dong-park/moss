@@ -248,6 +248,7 @@ export function MemoExpandDialog() {
             {card && (
               <ExpandedMarkdownEditor
                 key={card.id}
+                cardId={card.id}
                 editable={editable}
                 fingerScroll={editable && drawing && penDevice}
                 initialFullSize={compact && editable && (drawing || parseHandwriting(card.overlay ?? "").paths.length > 0)}
@@ -266,6 +267,7 @@ export function MemoExpandDialog() {
                 // pointer-events:none → 클릭이 편집으로 통과.
                 titleSlot={
                   <MemoExpandTitleSlot
+                    cardId={card.id}
                     editable={editable}
                     autoFocus={compact && editable}
                     title={card.title ?? ""}

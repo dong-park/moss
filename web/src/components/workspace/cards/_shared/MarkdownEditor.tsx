@@ -33,8 +33,10 @@ import {
   defaultValueCtx,
   editorViewCtx,
   editorViewOptionsCtx,
+  parserCtx,
   serializerCtx,
 } from "@milkdown/core";
+import type { Ctx } from "@milkdown/ctx";
 import { listenerCtx } from "@milkdown/plugin-listener";
 import { nord } from "@milkdown/theme-nord";
 import { Milkdown, MilkdownProvider, useEditor } from "@milkdown/react";
@@ -50,6 +52,7 @@ import { BubbleMenuHost } from "./editor/BubbleMenuHost";
 import { EditorRegion } from "./editor/EditorRegion";
 import { registerMemoBodyFocus } from "./memoTitleFocus";
 import { registerEditFlush } from "@/state/editFlush";
+import { registerLiveBody } from "@/state/liveBody";
 
 import "@milkdown/theme-nord/style.css";
 import "prosemirror-view/style/prosemirror.css";
@@ -66,6 +69,8 @@ export type MarkdownEditorProps = {
   expanded?: boolean;
   /** 앞면 카드 id — 제목 줄 Enter가 이 카드의 본문으로 오도록 포커서를 등록한다(f4). */
   cardId?: string;
+  /** 열린 동안 바깥에서 바꾼 본문(제목에서 넘친 글)을 받을 카드 id. */
+  liveCardId?: string;
 };
 
 // 서버에선 false, client에선 true — setState-in-effect 없이 클라이언트 감지.
@@ -78,7 +83,23 @@ function useIsClient() {
   );
 }
 
-export function MilkdownInner({ value, editable, onChange, onBlur, expanded, cardId, autoFocus = true }: MarkdownEditorProps) {
+/**
+ * 편집기 문서를 `markdown`으로 맞춘다. 달라진 자리만 바꿔 커서를 지킨다. 본문의 ⌘Z 로는 되돌리지
+ * 않는다 — 제목은 그대로인데 넘겨받은 글만 사라진다. 제목 칸의 ⌘Z 가 둘을 함께 돌린다.
+ */
+function replaceBody(ctx: Ctx, markdown: string): void {
+  const view = ctx.get(editorViewCtx);
+  const from = view.state.doc.content;
+  const next = ctx.get(parserCtx)(markdown);
+  const start = from.findDiffStart(next.content);
+  const end = from.findDiffEnd(next.content);
+  if (start === null || !end) return;
+  const overlap = Math.max(0, start - Math.min(end.a, end.b));
+  const tr = view.state.tr.replace(start, end.a + overlap, next.slice(start, end.b + overlap));
+  view.dispatch(tr.setMeta("addToHistory", false));
+}
+
+export function MilkdownInner({ value, editable, onChange, onBlur, expanded, cardId, liveCardId, autoFocus = true }: MarkdownEditorProps) {
   // 콜백은 ref로 고정해 에디터 재생성 없이 최신 핸들러를 부른다.
   // ref 갱신은 render가 아닌 effect에서 (react-hooks/refs).
   const onChangeRef = useRef(onChange);
@@ -102,6 +123,8 @@ export function MilkdownInner({ value, editable, onChange, onBlur, expanded, car
   // flush는 문자열이 아니라 이 문서로 판정한다 — 직렬화가 원문을 바꿔(끝 줄바꿈, `- `→`* `,
   // 이스케이프) 치지 않고 닫아도 다른 글로 보이기 때문이다.
   const lastDocRef = useRef<ProseNode | null>(null);
+  // 편집기가 뜨기 전에 바깥에서 바꾼 본문. 뜨자마자 넣는다.
+  const pendingBodyRef = useRef<string | null>(null);
 
   const { get } = useEditor(
     (root) =>
@@ -129,6 +152,8 @@ export function MilkdownInner({ value, editable, onChange, onBlur, expanded, car
           l.destroy(() => { destroyed = true; });
           l.updated((lctx, doc) => {
             if (destroyed) return;
+            // 이미 내보냈거나 바깥에서 받은 문서다 — 다시 쓰면 직렬화가 원문을 바꾼다.
+            if (lastDocRef.current?.eq(doc)) return;
             lastDocRef.current = doc;
             emitRef.current(lctx.get(serializerCtx)(doc));
           });
@@ -137,6 +162,12 @@ export function MilkdownInner({ value, editable, onChange, onBlur, expanded, car
           l.mounted((mctx) => {
             const view = mctx.get(editorViewCtx);
             lastDocRef.current = view.state.doc;
+            if (pendingBodyRef.current !== null) {
+              replaceBody(mctx, pendingBodyRef.current);
+              lastEmittedRef.current = pendingBodyRef.current;
+              lastDocRef.current = view.state.doc;
+              pendingBodyRef.current = null;
+            }
             if (editable && autoFocus) view.focus();
           });
         })
@@ -197,6 +228,21 @@ export function MilkdownInner({ value, editable, onChange, onBlur, expanded, car
     return registerEditFlush(() => flushRef.current?.());
   }, [editable, get]);
 
+  useEffect(() => {
+    if (!editable || !liveCardId) return;
+    return registerLiveBody(liveCardId, (markdown) => {
+      if (lastDocRef.current === null) {
+        pendingBodyRef.current = markdown;
+        return;
+      }
+      get()?.action((ctx) => {
+        replaceBody(ctx, markdown);
+        lastEmittedRef.current = markdown;
+        lastDocRef.current = ctx.get(editorViewCtx).state.doc;
+      });
+    });
+  }, [editable, liveCardId, get]);
+
   return (
     <>
       <EditorRegion editable={editable} expanded={expanded}>
@@ -241,6 +287,7 @@ export default function MarkdownEditor(props: MarkdownEditorProps) {
  * 컬럼을 1:1로 덮는다 — 저장된 선과 같은 좌표공간.
  * ───────────────────────────────────────────────────────────── */
 export function ExpandedMarkdownEditor({
+  cardId,
   value,
   onChange,
   overlay,
@@ -251,6 +298,7 @@ export function ExpandedMarkdownEditor({
   editable = true,
   autoFocus = true,
 }: {
+  cardId?: string;
   value: string;
   onChange: (markdown: string) => void;
   overlay?: ReactNode;
@@ -330,7 +378,7 @@ export function ExpandedMarkdownEditor({
         <div data-memo-body-column className={`moss-md relative text-[13px] ${styles.body}`}
           style={{ width: MEMO_CONTENT_WIDTH, padding: "6px 9px" }}>
           {isClient
-            ? <MilkdownInner value={value} editable={editable} autoFocus={autoFocus} expanded onChange={onChange} />
+            ? <MilkdownInner value={value} editable={editable} autoFocus={autoFocus} expanded liveCardId={cardId} onChange={onChange} />
             : <div className="whitespace-pre-wrap">{value}</div>}
           {overlay}
         </div>

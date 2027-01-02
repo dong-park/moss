@@ -77,7 +77,10 @@ export function useCardFlowShortcuts(): void {
         const title = (card.title ?? "") + e.key;
         if (useWorkspace.getState().editingId === id) {
           lastTitleKey = null;
-          store.setTitle(id, title);
+          // 꽉 찬 제목에 친 글자는 본문으로 넘긴다. 할 일·링크 앞면은 지금처럼 둔다.
+          if (memoFace(card.content).t !== "paper" || store.spillTitle(id, title, { caret: title.length }) === null) {
+            store.setTitle(id, title);
+          }
           return;
         }
         // 사진처럼 편집 모드가 없는 카드: 같은 카드에 이어 친 글자는 앞 글자 단계에 붙인다.

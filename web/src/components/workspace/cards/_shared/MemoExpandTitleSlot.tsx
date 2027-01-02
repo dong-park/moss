@@ -7,19 +7,23 @@ import { editorViewCtx } from "@milkdown/core";
 import { TextSelection } from "@milkdown/prose/state";
 import { useInstance } from "@milkdown/react";
 import { MemoTitleRow } from "./MemoTitleRow";
+import { useTitleSpill } from "./useTitleSpill";
 
 export function MemoExpandTitleSlot({
+  cardId,
   title,
   onCommit,
   editable = true,
   autoFocus = false,
 }: {
+  cardId: string;
   title: string;
   editable?: boolean;
   autoFocus?: boolean;
   onCommit: (title: string) => void;
 }) {
   const [, getEditor] = useInstance();
+  const spill = useTitleSpill(cardId);
 
   const focusBodyStart = useCallback(() => {
     const editor = getEditor();
@@ -40,6 +44,7 @@ export function MemoExpandTitleSlot({
       autoFocus={autoFocus}
       title={title}
       onCommit={onCommit}
+      spill={spill}
       onEnter={focusBodyStart}
       onArrowDown={focusBodyStart}
     />
