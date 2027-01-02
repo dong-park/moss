@@ -104,6 +104,7 @@ export const StickyStrokeLayer = memo(function StickyStrokeLayer({
       if (s.editingId === card.id) return;
       if (isPhoneViewport()) return;
       if (drawingToolFor(null, e.pointerType, s.lastMarkerColor) === null) return;
+      s.selectOne(null);
       // 아직 레이어가 없으면 이 펜 입력이 닿은 자리에서 지금 마운트해 같은 이벤트로 그리기를 시작한다.
       if (!drawingHandleRef.current) flushSync(() => setPenEntered(true));
       drawingHandleRef.current?.onPointerDown(e);

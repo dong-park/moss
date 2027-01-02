@@ -442,6 +442,8 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
     });
     if (!added) return;
     ws.recordMarkerEdit({ kind: "wall", before: [], after: [added] });
+    // 글씨를 썼으면 고르던 것은 끝났다. 펜이 상자 위에서 시작했을 수 있어 획을 마친 뒤에 푼다.
+    if (!ws.heldTool) ws.selectOne(null);
     setRecentIds((ids) => new Set(ids).add(added.id));
   };
 
