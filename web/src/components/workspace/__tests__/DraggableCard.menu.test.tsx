@@ -161,8 +161,8 @@ describe("펜이 닿은 것으로는 길게 눌러 메뉴를 열지 않는다", 
     wait();
     expect(screen.queryByRole("menu")).toBeNull();
     // 진짜로 막으면 브라우저가 mousedown을 보내지 않아 펜으로 고르고 끌 수 없게 된다.
-    // 메모의 누름은 포스트잇 획 레이어가 이미 막는다.
-    if (name !== "메모") expect(down.defaultPrevented).toBe(false);
+    // 메모와 사진의 누름은 카드에 쓰는 획 레이어가 이미 막는다(#118).
+    if (name === "영역") expect(down.defaultPrevented).toBe(false);
   });
 
   it.each(kinds)("%s: 손가락으로 길게 누르면 지금처럼 메뉴가 열린다", (_name, over) => {
