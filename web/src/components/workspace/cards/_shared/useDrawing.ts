@@ -9,7 +9,7 @@ import {
   type MarkerColor,
   type MarkerWidth,
 } from "@/state/marker/tokens";
-import { inkPointAt, inkSegments } from "./inkCurve";
+import { InkCurve, inkPointAt } from "./inkCurve";
 
 /* ─────────────────────────────────────────────────────────────
  * FEAT-pen-drawing-engine / wall-marker n3 — 단일 드로잉 코어 엔진 (hook).
@@ -177,11 +177,6 @@ export function newPieceId(): string {
   return `piece-${rand}-${pieceSeq}`;
 }
 
-interface Sample extends HandwritingPoint {
-  /** 원래 획의 점인가. 아니면 세그먼트를 잘게 나눠 만든 판정용 점이다. */
-  orig: boolean;
-}
-
 /**
  * 선분 하나에서 만드는 판정용 표본 수의 상한. 점이 아주 성긴 직선(또는 원격이 넣은 거대 좌표)이
  * 표본을 수십만 개 만들어 탭을 멈추게 하지 못하게 한다. 보드 좌표 한계(BOARD_COORD_MAX)
@@ -201,43 +196,93 @@ interface Bounds {
 }
 
 /**
- * 획을 보이는 곡선([[inkSegments]])을 따라 radius/2 안팎의 간격으로 잘게 나눈다 — 점이 성긴 획도
- * 문지른 만큼만 잘리게 한다.
- * 유한하지 않은 좌표의 점은 버린다(원격 입력). 선분당 표본 수에는 상한이 있다.
- * `reachable`이 거짓인 상자 안의 마디는 안쪽 표본을 만들지 않는다 — 어차피 닿지 못한다.
+ * 획을 보이는 곡선([[InkCurve]])을 따라 radius/2 안팎의 간격으로 짚어 가며, 닿지 않은 구간만
+ * 점 배열로 돌려준다. 어디에도 안 닿으면 null이다. 점이 성긴 획도 문지른 만큼만 잘린다.
+ *
+ * 유한하지 않은 좌표의 점은 버린다(원격 입력). 마디당 짚는 수에는 상한이 있다. 곡선은 닿을 수
+ * 있는 마디에서만 구한다.
  */
-function densify(points: HandwritingPoint[], radius: number, reachable: Reachable): Sample[] {
-  const step = Math.max(radius / 2, 0.5);
+function cutStroke(
+  points: readonly HandwritingPoint[],
+  radius: number,
+  { touches, reachable }: ReturnType<typeof buildWipeIndex>,
+): HandwritingPoint[][] | null {
+  const curve = new InkCurve(points);
+  const p = curve.points;
+  if (p.length === 0) return null;
   const at = inkPointAt;
-  const out: Sample[] = [];
-  // 안쪽 표본이 필요 없는 마디 — 이미 촘촘하거나 닿을 수 없다. 곡선은 이은 선에서 마디 길이의 절반까지만 벌어진다.
-  const bare = (a: HandwritingPoint, b: HandwritingPoint): boolean => {
-    const dx = Math.abs(b.x - a.x);
-    const dy = Math.abs(b.y - a.y);
-    if (dx * dx + dy * dy <= step * step) return true;
-    const bulge = (dx + dy) / 2;
-    return !reachable(
-      Math.min(a.x, b.x) - bulge,
-      Math.min(a.y, b.y) - bulge,
-      Math.max(a.x, b.x) + bulge,
-      Math.max(a.y, b.y) + bulge,
-    );
+  const step = Math.max(radius / 2, 0.5);
+  const step2 = step * step;
+  const pieces: HandwritingPoint[][] = [];
+  let hit = false;
+  // 지금 구간 — 획의 점 from..to와, 그 앞뒤에서 마디 중간을 짚은 자리(조각의 끝이 된다).
+  let from = 0;
+  let to = -1;
+  let head: HandwritingPoint | null = null;
+  let tail: HandwritingPoint | null = null;
+  let count = 0;
+  const flush = () => {
+    if (count >= 2) {
+      const piece: HandwritingPoint[] = head ? [head] : [];
+      for (let k = from; k <= to; k++) piece.push({ x: p[k].x, y: p[k].y });
+      if (tail) piece.push(tail);
+      pieces.push(piece);
+    }
+    count = 0;
+    head = null;
+    tail = null;
   };
-  for (const s of inkSegments(points, bare)) {
-    const { a, b } = s;
-    if (out.length === 0) out.push({ x: a.x, y: a.y, orig: true });
-    if (s.c1 || !bare(a, b)) {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const n = Math.min(Math.ceil(Math.sqrt(dx * dx + dy * dy) / step), MAX_SAMPLES_PER_SEGMENT);
-      for (let k = 1; k < n; k++) {
-        const p = at(s, k / n);
-        out.push({ x: p.x, y: p.y, orig: false });
+  for (let i = 0; i < p.length; i++) {
+    const b = p[i];
+    if (i > 0) {
+      const a = p[i - 1];
+      const dx = Math.abs(b.x - a.x);
+      const dy = Math.abs(b.y - a.y);
+      const len2 = dx * dx + dy * dy;
+      // 곡선은 이은 선에서 옆으로 마디 길이의 절반, 앞뒤로 15%까지만 벗어난다. 그래도 못 닿으면 안쪽은
+      // 볼 필요가 없다.
+      const bx = dy * 0.5 + dx * 0.15;
+      const by = dx * 0.5 + dy * 0.15;
+      if (
+        len2 > step2 &&
+        reachable(
+          Math.min(a.x, b.x) - bx,
+          Math.min(a.y, b.y) - by,
+          Math.max(a.x, b.x) + bx,
+          Math.max(a.y, b.y) + by,
+        )
+      ) {
+        const s = curve.segment(i - 1);
+        const n = Math.min(Math.ceil(Math.sqrt(len2) / step), MAX_SAMPLES_PER_SEGMENT);
+        for (let k = 1; k < n; k++) {
+          const q = at(s, k / n);
+          if (touches(q.x, q.y)) {
+            hit = true;
+            flush();
+          } else {
+            if (count === 0) {
+              head = q;
+              from = i;
+              to = i - 1;
+            } else tail = q;
+            count++;
+          }
+        }
       }
     }
-    out.push({ x: b.x, y: b.y, orig: true });
+    if (touches(b.x, b.y)) {
+      hit = true;
+      flush();
+    } else {
+      if (count === 0) from = i;
+      to = i;
+      tail = null;
+      count++;
+    }
   }
-  return out;
+  if (!hit) return null;
+  flush();
+  return pieces;
 }
 
 /**
@@ -272,7 +317,7 @@ function thinWipe(path: readonly HandwritingPoint[], radius: number): Handwritin
 }
 
 /** 한 선분의 경계 상자가 이만큼 넘는 칸을 덮으면 격자에 넣지 않고 매번 검사한다. */
-const MAX_CELLS_PER_WIPE_SEGMENT = 64;
+const MAX_CELLS_PER_WIPE_SEGMENT = 256;
 /** 격자 칸 수 상한 — 경로가 아주 넓으면 칸을 키운다(후보가 늘 뿐 결과는 같다). */
 const MAX_GRID_CELLS = 250_000;
 
@@ -303,7 +348,7 @@ function buildWipeIndex(wipe: readonly HandwritingPoint[], radius: number) {
   const originY = minY - radius;
   const width = maxX - minX + radius * 2;
   const height = maxY - minY + radius * 2;
-  let cell = Math.max(radius * 2, 1);
+  let cell = Math.max(radius, 1);
   if ((width / cell + 1) * (height / cell + 1) > MAX_GRID_CELLS) {
     cell = Math.max(cell, Math.sqrt((width * height) / MAX_GRID_CELLS) * 1.05);
   }
@@ -387,7 +432,7 @@ export function eraseArea(
 
   const wipe = thinWipe(wipePath, radius);
   if (wipe.length === 0) return result;
-  const { touches, reachable } = buildWipeIndex(wipe, radius);
+  const index = buildWipeIndex(wipe, radius);
 
   let minX = Infinity;
   let minY = Infinity;
@@ -437,37 +482,18 @@ export function eraseArea(
       continue;
     }
 
-    const samples = densify(pts, radius, reachable);
-    const hit = samples.map((s) => touches(s.x, s.y));
-    if (!hit.includes(true)) continue;
-
+    const pieces = cutStroke(pts, radius, index);
+    if (!pieces) continue;
     result.removedIds.push(stroke.id);
-
-    let run: Sample[] = [];
-    const flush = () => {
-      if (run.length >= 2) {
-        // 판정용 표본은 조각 양 끝에만 남긴다 — 곧은 구간 한가운데 점은 없어도 모양이 같다.
-        const last = run.length - 1;
-        const points = run
-          .filter((s, i) => s.orig || i === 0 || i === last)
-          .map(({ x, y }) => ({ x, y }));
-        if (points.length >= 2) {
-          result.added.push({
-            id: newId(),
-            sourceId: stroke.id,
-            points,
-            color: stroke.color,
-            width: stroke.width,
-          });
-        }
-      }
-      run = [];
-    };
-    for (let i = 0; i < samples.length; i++) {
-      if (hit[i]) flush();
-      else run.push(samples[i]);
+    for (const points of pieces) {
+      result.added.push({
+        id: newId(),
+        sourceId: stroke.id,
+        points,
+        color: stroke.color,
+        width: stroke.width,
+      });
     }
-    flush();
   }
   return result;
 }

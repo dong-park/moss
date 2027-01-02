@@ -50,134 +50,176 @@ const HANDLE_REACH = 2.5;
 /** 곡선이 직선에서 이만큼도 안 벌어지면 직선으로 그린다. */
 const FLAT = 0.02;
 
-/**
- * 점을 곡선 마디로 바꾼다. 유한하지 않은 점과 바로 앞과 같은 점은 건너뛴다.
- * 점 1개는 길이 0인 마디다.
- * `plain`이 참인 마디는 곡선을 구하지 않고 직선으로 둔다 — 볼 필요 없는 먼 마디의 계산을 아낀다.
- */
-export function inkSegments(
-  points: readonly InkPoint[],
-  plain?: (a: InkPoint, b: InkPoint) => boolean,
-): InkSegment[] {
-  const p: InkPoint[] = [];
+/** 유한하지 않은 점과 바로 앞과 같은 점을 뺀다. 뺄 게 없으면 받은 배열을 그대로 돌려준다. */
+function cleanPoints(points: readonly InkPoint[]): readonly InkPoint[] {
+  // NaN은 어느 비교에서도 참이 아니고, 무한대는 빼면 NaN이나 무한대가 된다.
+  const ok = (q: InkPoint) => q.x - q.x === 0 && q.y - q.y === 0;
+  let clean = true;
+  for (let i = 0; i < points.length && clean; i++) {
+    const q = points[i];
+    clean = ok(q) && (i === 0 || points[i - 1].x !== q.x || points[i - 1].y !== q.y);
+  }
+  if (clean) return points;
+  const out: InkPoint[] = [];
   for (const q of points) {
-    if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
-    const last = p[p.length - 1];
-    if (!last || last.x !== q.x || last.y !== q.y) p.push(q);
+    const last = out[out.length - 1];
+    if (ok(q) && (!last || last.x !== q.x || last.y !== q.y)) out.push(q);
   }
-  if (p.length === 0) return [];
-  if (p.length === 1) return [{ a: p[0], b: p[0] }];
+  return out;
+}
 
-  const n = p.length - 1; // 마디 수
-  const len = new Float64Array(n);
-  const ux = new Float64Array(n);
-  const uy = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const dx = p[i + 1].x - p[i].x;
-    const dy = p[i + 1].y - p[i].y;
-    const l = Math.sqrt(dx * dx + dy * dy);
-    len[i] = l;
-    ux[i] = dx / l;
-    uy[i] = dy / l;
+/**
+ * 점을 지나는 곡선. 마디는 달라고 할 때 그 둘레의 점만 보고 구한다 — 지우개는 문지른 자리의
+ * 마디만 필요하다. 유한하지 않은 점과 바로 앞과 같은 점은 건너뛴다.
+ */
+export class InkCurve {
+  /** 곡선이 지나는 점. 마디 i는 점 i에서 i+1까지다. */
+  readonly points: readonly InkPoint[];
+  /** 마지막으로 구한 방향과 그 점 — 잇달아 구하는 마디가 같이 쓴다. */
+  private tangentIndex = -1;
+  private tangent: InkPoint | null = null;
+
+  /** 이미 구한 각. 마디 하나를 구할 때도 같은 각을 여러 번 본다. */
+  private turns: Float64Array | null = null;
+
+  constructor(points: readonly InkPoint[]) {
+    this.points = cleanPoints(points);
   }
-  // 점 i에서 도는 각(부호 있음). 양 끝은 0이다.
-  const turns = new Float64Array(n + 1).fill(NaN);
-  const turnAt = (i: number): number => {
-    if (i <= 0 || i >= n) return 0;
-    let v = turns[i];
-    if (v !== v) {
-      v = Math.atan2(ux[i - 1] * uy[i] - uy[i - 1] * ux[i], ux[i - 1] * ux[i] + uy[i - 1] * uy[i]);
-      turns[i] = v;
-    }
-    return v;
-  };
+
+  private len(i: number): number {
+    const a = this.points[i];
+    const b = this.points[i + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  /** 점 i에서 도는 각(부호 있음). 양 끝은 0이다. */
+  private turn(i: number): number {
+    const p = this.points;
+    if (i <= 0 || i >= p.length - 1) return 0;
+    const turns = (this.turns ??= new Float64Array(p.length).fill(NaN));
+    const known = turns[i];
+    if (known === known) return known;
+    const ax = p[i].x - p[i - 1].x;
+    const ay = p[i].y - p[i - 1].y;
+    const bx = p[i + 1].x - p[i].x;
+    const by = p[i + 1].y - p[i].y;
+    return (turns[i] = Math.atan2(ax * by - ay * bx, ax * bx + ay * by));
+  }
+
   /** i와 같은 쪽으로 j가 도는 각이 i에 비해 아주 작은가. */
-  const calm = (j: number, turn: number) => turnAt(j) * Math.sign(turn) <= Math.abs(turn) * CORNER_NEIGHBOR;
+  private calm(j: number, turn: number): boolean {
+    return this.turn(j) * Math.sign(turn) <= Math.abs(turn) * CORNER_NEIGHBOR;
+  }
+
   /** 이웃과 견주어 홀로 꺾인 점인가. */
-  const lone = (i: number): boolean => {
+  private lone(i: number): boolean {
+    const n = this.points.length - 1;
     if (i === 0 || i === n) return false;
-    const turn = turnAt(i);
+    const turn = this.turn(i);
     const size = Math.abs(turn);
     if (size >= SHARP_TURN) return true;
-    if (size < CORNER_TURN || Math.min(len[i - 1], len[i]) < CORNER_MIN_CHORD) return false;
-    const before = calm(i - 1, turn);
-    const after = calm(i + 1, turn);
+    if (size < CORNER_TURN || Math.min(this.len(i - 1), this.len(i)) < CORNER_MIN_CHORD) return false;
+    const before = this.calm(i - 1, turn);
+    const after = this.calm(i + 1, turn);
     if (before && after) return true;
     return (
       size >= SIDE_CORNER_TURN &&
       i > 1 &&
       i < n - 1 &&
       (before || after) &&
-      Math.abs(turnAt(before ? i + 1 : i - 1)) <= size
+      Math.abs(this.turn(before ? i + 1 : i - 1)) <= size
     );
-  };
+  }
+
   /** 점 i와 i+1이 잘린 모서리 하나의 양 끝인가. */
-  const cut = (i: number): boolean => {
+  private cut(i: number): boolean {
+    const n = this.points.length - 1;
     if (i < 1 || i + 1 >= n) return false;
-    const a = turnAt(i);
-    const b = turnAt(i + 1);
+    const a = this.turn(i);
+    const b = this.turn(i + 1);
     const sum = a + b;
+    if (
+      a * b <= 0 ||
+      Math.min(Math.abs(a), Math.abs(b)) < CUT_CORNER_SIDE ||
+      Math.abs(sum) < CUT_CORNER_TURN
+    ) {
+      return false;
+    }
     // 양옆 변이 마디 하나뿐이면 짧은 원호일 수 있다 — 가운데가 뚜렷이 짧을 때만 모서리로 본다.
     const ratio = i > 1 && i + 2 < n ? CUT_CORNER_CHORD : CUT_CORNER_CHORD_SHORT;
     return (
-      a * b > 0 &&
-      Math.min(Math.abs(a), Math.abs(b)) >= CUT_CORNER_SIDE &&
-      Math.abs(sum) >= CUT_CORNER_TURN &&
-      len[i] < ratio * Math.min(len[i - 1], len[i + 1]) &&
-      (calm(i - 1, sum) || lone(i - 1)) &&
-      (calm(i + 2, sum) || lone(i + 2))
+      this.len(i) < ratio * Math.min(this.len(i - 1), this.len(i + 1)) &&
+      (this.calm(i - 1, sum) || this.lone(i - 1)) &&
+      (this.calm(i + 2, sum) || this.lone(i + 2))
     );
-  };
-  const corner = (i: number): boolean => {
-    const turn = turnAt(i);
-    if (Math.abs(turn) < CUT_CORNER_SIDE) return false;
-    if (lone(i) || cut(i) || cut(i - 1)) return true;
-    if (Math.abs(turn) < CORNER_TURN || Math.min(len[i - 1], len[i]) < CORNER_MIN_CHORD) return false;
-    // 모서리에서는 곡선이 끊긴다 — 그 너머로는 같은 곡선이 이어지지 않는다.
-    return (calm(i - 1, turn) || lone(i - 1)) && (calm(i + 1, turn) || lone(i + 1));
-  };
-  /** 점 i의 진행 방향. 끝과 모서리는 null — 그 옆 마디가 스스로 정한다. */
-  const tangentAt = (i: number): InkPoint | null => {
-    if (i === 0 || i === n || corner(i)) return null;
-    // 짧은 마디의 방향을 더 따른다 — 세 점이 원 위에 있으면 그 원의 접선이다.
-    const tx = ux[i - 1] * len[i] + ux[i] * len[i - 1];
-    const ty = uy[i - 1] * len[i] + uy[i] * len[i - 1];
-    const l = Math.sqrt(tx * tx + ty * ty);
-    return { x: tx / l, y: ty / l };
-  };
-
-  const out: InkSegment[] = [];
-  /** 바로 앞 마디에서 구해 둔 시작 방향. 앞 마디를 건너뛰었으면 undefined다. */
-  let carried: InkPoint | null | undefined;
-  for (let i = 0; i < n; i++) {
-    const a = p[i];
-    const b = p[i + 1];
-    if (plain?.(a, b)) {
-      out.push({ a, b });
-      carried = undefined;
-      continue;
-    }
-    const ta = carried === undefined ? tangentAt(i) : carried;
-    const tb = tangentAt(i + 1);
-    const L = len[i];
-    const reachA = ta ? len[i - 1] * HANDLE_REACH : Infinity;
-    const reachB = tb ? len[i + 1] * HANDLE_REACH : Infinity;
-    // 한쪽만 방향이 있으면 다른 쪽은 거울처럼 맞춰 원호가 되게 한다.
-    const da = ta ?? (tb && mirror(tb, ux[i], uy[i]));
-    const db = tb ?? (ta && mirror(ta, ux[i], uy[i]));
-    carried = tb;
-    if (!da || !db) {
-      out.push({ a, b });
-      continue;
-    }
-    const ha = handle(Math.min(L, reachA, tb && reachA === Infinity ? reachB : Infinity), da, ux[i], uy[i]);
-    const hb = handle(Math.min(L, reachB, reachB === Infinity ? reachA : Infinity), db, ux[i], uy[i]);
-    const c1 = { x: a.x + da.x * ha, y: a.y + da.y * ha };
-    const c2 = { x: b.x - db.x * hb, y: b.y - db.y * hb };
-    const off1 = Math.abs(da.x * uy[i] - da.y * ux[i]) * ha;
-    const off2 = Math.abs(db.x * uy[i] - db.y * ux[i]) * hb;
-    out.push(Math.max(off1, off2) < FLAT ? { a, b } : { a, b, c1, c2 });
   }
+
+  private corner(i: number): boolean {
+    const turn = this.turn(i);
+    const size = Math.abs(turn);
+    if (size < CUT_CORNER_SIDE) return false;
+    if (this.lone(i) || this.cut(i) || this.cut(i - 1)) return true;
+    if (size < CORNER_TURN || Math.min(this.len(i - 1), this.len(i)) < CORNER_MIN_CHORD) return false;
+    // 모서리에서는 곡선이 끊긴다 — 그 너머로는 같은 곡선이 이어지지 않는다.
+    return (
+      (this.calm(i - 1, turn) || this.lone(i - 1)) && (this.calm(i + 1, turn) || this.lone(i + 1))
+    );
+  }
+
+  /** 점 i의 진행 방향. 끝과 모서리는 null — 그 옆 마디가 스스로 정한다. */
+  private tangentAt(i: number): InkPoint | null {
+    if (i === this.tangentIndex) return this.tangent;
+    this.tangentIndex = i;
+    this.tangent = null;
+    const p = this.points;
+    if (i === 0 || i === p.length - 1 || this.corner(i)) return null;
+    // 짧은 마디의 방향을 더 따른다 — 세 점이 원 위에 있으면 그 원의 접선이다.
+    const l0 = this.len(i - 1);
+    const l1 = this.len(i);
+    const tx = ((p[i].x - p[i - 1].x) / l0) * l1 + ((p[i + 1].x - p[i].x) / l1) * l0;
+    const ty = ((p[i].y - p[i - 1].y) / l0) * l1 + ((p[i + 1].y - p[i].y) / l1) * l0;
+    const l = Math.sqrt(tx * tx + ty * ty);
+    this.tangent = { x: tx / l, y: ty / l };
+    return this.tangent;
+  }
+
+  segment(i: number): InkSegment {
+    const a = this.points[i];
+    const b = this.points[i + 1];
+    const ta = this.tangentAt(i);
+    const tb = this.tangentAt(i + 1);
+    if (!ta && !tb) return { a, b };
+    const L = this.len(i);
+    const ux = (b.x - a.x) / L;
+    const uy = (b.y - a.y) / L;
+    const reachA = ta ? this.len(i - 1) * HANDLE_REACH : Infinity;
+    const reachB = tb ? this.len(i + 1) * HANDLE_REACH : Infinity;
+    // 한쪽만 방향이 있으면 다른 쪽은 거울처럼 맞춰 원호가 되게 한다.
+    const da = ta ?? mirror(tb!, ux, uy);
+    const db = tb ?? mirror(ta!, ux, uy);
+    const ha = handle(Math.min(L, ta ? reachA : reachB), da, ux, uy);
+    const hb = handle(Math.min(L, tb ? reachB : reachA), db, ux, uy);
+    const off1 = Math.abs(da.x * uy - da.y * ux) * ha;
+    const off2 = Math.abs(db.x * uy - db.y * ux) * hb;
+    if (Math.max(off1, off2) < FLAT) return { a, b };
+    return {
+      a,
+      b,
+      c1: { x: a.x + da.x * ha, y: a.y + da.y * ha },
+      c2: { x: b.x - db.x * hb, y: b.y - db.y * hb },
+    };
+  }
+}
+
+/** 곡선의 모든 마디. 점 1개는 길이 0인 마디다. */
+export function inkSegments(points: readonly InkPoint[]): InkSegment[] {
+  const curve = new InkCurve(points);
+  const p = curve.points;
+  if (p.length === 1) return [{ a: p[0], b: p[0] }];
+  const out: InkSegment[] = [];
+  for (let i = 0; i + 1 < p.length; i++) out.push(curve.segment(i));
   return out;
 }
 
