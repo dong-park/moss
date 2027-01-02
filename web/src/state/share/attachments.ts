@@ -28,7 +28,7 @@ import type * as Y from "yjs";
 import { LOCAL_REF_PREFIX, UPLOAD_FAILED_QUOTA, uploadFailedKey } from "@moss/doc-model";
 import { t } from "@/i18n";
 import { AuthRequestError, useAuth } from "@/state/auth";
-import { getBlob, getBlobUrl, putBlob } from "@/state/db/opfs";
+import { deleteBlob, getBlob, getBlobUrl, putBlob } from "@/state/db/opfs";
 import { useToasts } from "@/state/notifications";
 import { getActiveBoardDoc, getOrOpenBoardDoc } from "@/state/ydoc/activeDoc";
 import { filesMap, readDocFile, readNotes, setDocFile, type SharedNote } from "@/state/ydoc/model";
@@ -106,13 +106,19 @@ const autoDownloads = new Map<string, number>();
 /**
  * 첨부 blob을 OPFS에 두고 저장 참조(`opfs:<file>`)를 돌려준다.
  * 공유 보드면 업로드를 백그라운드로 시작한다 — 참조는 업로드를 기다리지 않는다.
+ * 저장하는 사이 signal이 끊기면 올리지 않고 저장한 파일을 지운 뒤 던진다.
  */
 export async function storeAttachment(
   boardId: string | null,
   filename: string,
   blob: Blob,
+  signal?: AbortSignal,
 ): Promise<string> {
   const ref = await putBlob(filename, blob);
+  if (signal?.aborted) {
+    await deleteBlob(ref);
+    throw signal.reason;
+  }
   if (boardId && isSharedBoard(boardId)) {
     void uploadAttachment(boardId, ref, blob, filename);
   }
