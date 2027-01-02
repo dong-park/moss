@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<!-- 버릴 시험판. 제품 코드가 아니다. -->
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>두다 메모 · 그래픽 칩 시험판</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;overflow:hidden;position:fixed;inset:0;background:#eff0f2;font:15px/1.45 -apple-system,system-ui,sans-serif;color:#222}
+#stage{position:absolute;inset:0;overflow:hidden;touch-action:none}
+#hud{position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top));margin:0;padding:8px 12px;background:#000b;color:#fff;border-radius:8px;white-space:pre;font:13px/1.5 ui-monospace,Menlo,monospace;pointer-events:none}
+#bar{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:14px;padding:8px;background:#fff;border:1px solid #bbb;border-radius:12px;max-width:96vw;overflow:auto}
+#bar span{display:flex;gap:4px;align-items:center;white-space:nowrap}
+button{font:inherit;padding:10px 14px;border:1px solid #aaa;border-radius:8px;background:#f5f5f5;color:#222;touch-action:manipulation;white-space:nowrap}
+button.on{background:#1f5fd0;border-color:#1f5fd0;color:#fff}
+.testing #bar{opacity:.4;pointer-events:none}
+#note{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top));max-width:330px;padding:8px 12px;background:#fffd;border-radius:8px;font-size:13px;pointer-events:none}
+#crash{position:absolute;left:10%;right:10%;top:90px;padding:16px;background:#b3261e;color:#fff;font-size:18px;border-radius:8px}
+#panel{position:absolute;inset:0;overflow:auto;background:#fff;padding:20px 28px calc(20px + env(safe-area-inset-bottom))}
+#panel h1{font-size:28px;margin:0 0 10px}#panel table{border-collapse:collapse;width:100%;max-width:960px}
+#panel td,#panel th{text-align:left;padding:5px 8px;border-bottom:1px solid #ddd;font-size:20px;font-weight:500}#panel .big td{font-size:38px;font-weight:700;line-height:1.2}
+#panel small{display:block;font-size:13px;color:#666;font-weight:400}#panel p{font-size:16px}[hidden]{display:none!important}
+</style></head><body>
+<div id="stage"></div><pre id="hud">여는 중…</pre>
+<div id="note">버릴 시험판 · 「지금 방식 흉내」는 실제 앱 코드가 아니라 비슷하게 만든 것입니다.<br>한 손가락 밀기 · 두 손가락 확대 · 메모는 꾹 눌렀다 끌기</div>
+<div id="bar"><span><button data-mode="gl">그래픽 칩</button><button data-mode="dom">지금 방식 흉내</button></span><span>메모 <button data-n="50">50</button><button data-n="200">200</button><button data-n="1000">1000(무거움)</button></span><span><button id="fit">전체 보기</button><button id="auto">10초 자동 시험</button></span></div>
+<div id="crash" hidden></div><div id="panel" hidden></div>
+<script id="pack" type="application/json">__PACK__</script>
+<script type="module">__JS__</script>
+</body></html>
