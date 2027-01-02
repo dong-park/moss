@@ -10,7 +10,7 @@ import { useAutoFocusOnEdit } from "../_shared/useAutoFocusOnEdit"; // ponytail:
 import { MemoFrontBadges } from "../_shared/MemoFrontBadges"; // FEAT-sticky-redesign n5
 import { MemoFrontThumb } from "../_shared/MemoFrontThumb"; // moss/090
 import { imageRefs } from "@/state/blocks";
-import { memoTint } from "../../memoVariety"; // FEAT-memo-variety 색조
+import { memoPaperUrl } from "../_shared/memoPaper"; // FEAT-memo-variety 색을 입힌 종이
 import type { CardContentProps } from "../_shared/types";
 import { memoFace } from "./face";
 import { TodoFace } from "./TodoFace";
@@ -24,9 +24,6 @@ const TITLE_ALIGN_CLASS: Record<string, string> = {
   center: "items-center justify-center",
   topRight: "items-start justify-end",
 };
-
-// 종이 사진. 색조 층 mask도 같은 파일이어야 종이 바깥 투명부에 색이 안 칠해진다.
-export const MEMO_PAPER = 'url("/cards/v2/text.png") 0 0 / 100% 100% no-repeat';
 
 /* ─────────────────────────────────────────────────────────────
  * 글(포스트잇) 카드 — Milkdown 인라인 에디터.
@@ -140,10 +137,7 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
         // 높이가 정해진 메모는 카드 높이를 따른다 — 최소 높이(60)보다 크면 글을 잴 칸이 카드보다 커져 아래가 잘렸다.
         minHeight: card.height == null ? 80 : undefined,
         borderRadius: 6,
-        // background-size 100% 100%로 카드 박스에 맞춰 늘어나게 — content가
-        // 커져 카드가 auto-grow하면 포스트잇 비주얼도 같이 늘어난다.
-        background: MEMO_PAPER,
-        // 색조 층(z-index:-1)이 이 배경 위, 모든 자식 아래에 깔리게 스택을 가둔다.
+        // 종이(z-index:-1)가 모든 자식 아래에 깔리게 스택을 가둔다.
         isolation: "isolate",
         // 메모 색 위에서는 작은 글자도 본문 색으로 써야 읽힌다(대비 4.5:1).
         ["--color-text-muted" as string]: "var(--color-text)",
@@ -161,21 +155,18 @@ export function TextCardContent({ card, editing, onCommitEdit }: CardContentProp
         }
       }}
     >
-      {/* FEAT-memo-variety: 노랑 색조 — 종이 png와 같은 mask로 잘라 바깥 투명부엔
-        * 칠하지 않고, multiply로 종이 결을 비친다. z-index:-1 + 루트 isolation이라
-        * 형제 순서·position과 무관하게 모든 내용 아래에 있다. */}
-      <div
+      {/* 색을 입힌 종이. 카드 상자에 맞춰 늘어난다. CSS 배경으로 그리면 WebKit이 색을 바꿀 때마다
+        * 그림을 늦게 풀어 종이가 0.1초 사라진다. img는 새 그림을 받을 때까지 옛 그림을 둔다. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        data-memo-paper
+        src={memoPaperUrl(card.color)}
+        alt=""
         aria-hidden="true"
-        data-memo-tint
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background: memoTint(card.color),
-          mixBlendMode: "multiply",
-          zIndex: -1,
-          borderRadius: 6,
-          WebkitMask: MEMO_PAPER,
-          mask: MEMO_PAPER,
-        }}
+        decoding="sync"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 h-full w-full max-w-none"
+        style={{ zIndex: -1, borderRadius: 6 }}
       />
       {/* 2026-12-05 사용자 결정: 메모지 앞면은 제목 하나만 왼쪽 위에 손글씨로 보여준다.
         * 본문·펜 overlay·백링크는 더블클릭으로 여는 메모 창이 맡는다. */}
