@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { TooltipProvider } from "@radix-ui/react-tooltip";
 import { I18nProvider } from "@/i18n/Provider";
 import { Canvas } from "@/components/workspace/Canvas";
-import { SYSTEM_BOARD_ID, useWorkspace } from "@/state/workspace";
+import { SYSTEM_BOARD_ID, useWorkspace, zoomTier } from "@/state/workspace";
 import { resetCollabStore } from "@/state/collab";
 
-/** 확대 손짓(휠·핀치) 동안 --zoom-inv 와 data-zoom-tier 는 그대로고, 멈추면 최종 배율로 맞는다. */
+/** 확대 손짓(휠·핀치) 동안 --zoom-inv 와 data-zoom-tier 는 배율이 1.15배 넘게 벗어날 때만 맞추고, 멈추면 최종 배율로 맞는다. */
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/b/b1" }));
 
@@ -35,6 +35,8 @@ async function mount() {
 }
 
 const scale = () => useWorkspace.getState().viewport.scale;
+/** 붙들고 있는 배율(1/--zoom-inv)이 지금 배율에서 몇 배 벗어났나. */
+const drift = (inv: number) => Math.max(scale() * inv, 1 / (scale() * inv));
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
 function pointer(el: Element | Window, type: string, id: number, x: number, y: number) {
@@ -71,21 +73,39 @@ afterEach(() => {
 });
 
 describe("확대 손짓 중의 --zoom-inv", () => {
-  it.each([["ctrlKey"], ["metaKey"]])("%s 휠: 확대하는 동안은 그대로, 멈추면 최종 값", async (mod) => {
+  it.each([["ctrlKey"], ["metaKey"]])("%s 휠: 가끔만 맞추고, 멈추면 최종 값", async (mod) => {
     vi.useFakeTimers();
     const c = await mount();
+    const seen = [c.inv()];
     for (let i = 0; i < 20; i++) {
       act(() => {
         fireEvent.wheel(c.root, { [mod]: true, deltaY: 10, clientX: 400, clientY: 300 });
       });
       wait(16);
-      expect(c.inv()).toBe(1);
-      expect(c.tier()).toBe("near");
+      expect(drift(c.inv())).toBeLessThan(1.15);
+      // 줌 단계는 --zoom-inv 와 같은 배율에서 나온다.
+      expect(c.tier()).toBe(zoomTier(1 / c.inv()));
+      if (c.inv() !== seen.at(-1)) seen.push(c.inv());
     }
     expect(scale()).toBeLessThan(0.4);
+    const most = Math.ceil(Math.log(1 / scale()) / Math.log(1.15));
+    expect(seen.length - 1).toBeLessThanOrEqual(most);
+    expect(seen.length - 1).toBeLessThan(20);
     wait(200);
     expect(c.inv()).toBeCloseTo(1 / scale(), 10);
     expect(c.tier()).toBe("far");
+  });
+
+  it("조금만 바뀌는 손짓은 멈출 때까지 그대로다", async () => {
+    vi.useFakeTimers();
+    const c = await mount();
+    act(() => {
+      fireEvent.wheel(c.root, { ctrlKey: true, deltaY: 5, clientX: 400, clientY: 300 });
+    });
+    expect(scale()).toBeLessThan(1);
+    expect(c.inv()).toBe(1);
+    wait(200);
+    expect(c.inv()).toBeCloseTo(1 / scale(), 10);
   });
 
   it("두 손가락 핀치: 확대하는 동안은 그대로, 멈추면 최종 값", async () => {
@@ -96,7 +116,7 @@ describe("확대 손짓 중의 --zoom-inv", () => {
     for (let x = 210; x <= 300; x += 10) {
       pointer(window, "pointermove", 2, x, 100);
       wait(16);
-      expect(c.inv()).toBe(1);
+      expect(drift(c.inv())).toBeLessThan(1.15);
     }
     pointer(window, "pointerup", 2, 300, 100);
     pointer(window, "pointerup", 1, 100, 100);
@@ -114,7 +134,7 @@ describe("확대 손짓 중의 --zoom-inv", () => {
     for (let x = 210; x <= 300; x += 10) {
       pointer(c.root, "pointermove", 2, x, 100);
       wait(16);
-      expect(c.inv()).toBe(1);
+      expect(drift(c.inv())).toBeLessThan(1.15);
     }
     expect(scale()).toBeCloseTo(2);
     wait(200);
