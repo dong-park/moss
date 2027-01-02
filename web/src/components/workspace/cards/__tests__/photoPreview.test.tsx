@@ -129,3 +129,12 @@ describe("다른 자리", () => {
     expect([...imgs].map((i) => i.src)).toEqual(["blob:preview1"]);
   });
 });
+
+it("사진 위에 쓴 글씨는 크게 볼 때도 보인다", async () => {
+  const overlay = JSON.stringify({ paths: [{ points: [{ x: 100, y: 100 }, { x: 900, y: 100 }], color: "red", width: "mid" }] });
+  render(<I18nProvider locale="ko"><PhotoLightbox card={{ ...card, overlay }} onClose={vi.fn()} /></I18nProvider>);
+  await flush();
+  const ink = document.querySelector("[data-photo-ink]")!;
+  expect(ink.getAttribute("viewBox")).toBe("0 0 1000 750");
+  expect(ink.querySelectorAll("path")).toHaveLength(1);
+});

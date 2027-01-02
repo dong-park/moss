@@ -2,6 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { useT } from "@/i18n/Provider";
+import { PhotoInk } from "./PhotoInk";
 import { usePhotoUrl } from "./usePhotoUrl";
 import type { Card } from "@/state/workspace";
 
@@ -36,12 +37,15 @@ export function PhotoLightbox({
             {t("cards.photo.lightboxLabel")}
           </Dialog.Title>
           {res.state === "ready" && res.url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={res.url}
-              alt={card.content || t("cards.photo.lightboxLabel")}
-              className="max-h-[90vh] max-w-[90vw] object-contain"
-            />
+            <div className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={res.url}
+                alt={card.content || t("cards.photo.lightboxLabel")}
+                className="block max-h-[90vh] max-w-[90vw] object-contain"
+              />
+              <PhotoInk card={card} />
+            </div>
           ) : (
             <div className="rounded-md bg-bg px-4 py-3 text-sm text-text-soft">
               {res.state === "missing"
