@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
+  canCreateCards,
   useWorkspace,
   SYSTEM_BOARD_ID,
   widthForKind,
@@ -317,6 +318,7 @@ export function Canvas() {
       // 입력 중(카드 편집 input·textarea·contenteditable)이면 기본 붙여넣기에 양보.
       const active = document.activeElement as HTMLElement | null;
       if (active?.matches("input, textarea, [contenteditable='true']")) return;
+      if (!canCreateCards()) return;
 
       const imageFiles = extractImageFilesFromClipboard(e);
       // 메모 1장만 고른 채(편집 아님) 이미지를 붙이면 그 메모 끝에 이미지 블록.
@@ -328,6 +330,8 @@ export function Canvas() {
       }
       if (imageFiles.length > 0) {
         e.preventDefault();
+        // 저장하는 사이 보드를 바꿔도 붙여넣은 보드에 놓는다.
+        const boardId = useWorkspace.getState().currentBoardId;
         void (async () => {
           // FEAT-photo-card: 붙여넣은 이미지는 사진 카드 1장(feat 2). 놓는 자리는
           // addCardAtViewportCenter와 같은 화면 중앙의 월드 좌표.
@@ -345,7 +349,7 @@ export function Canvas() {
               let i = 0;
               for (const photo of photos) {
                 if (!photo) continue; // 거부된 사진은 자리를 차지하지 않는다.
-                addPhotoAt(px + i * DROP_STACK_OFFSET_PX, py + i * DROP_STACK_OFFSET_PX, photo);
+                addPhotoAt(px + i * DROP_STACK_OFFSET_PX, py + i * DROP_STACK_OFFSET_PX, { ...photo, boardId });
                 i += 1;
               }
             },
@@ -398,6 +402,8 @@ export function Canvas() {
     const files = extractFilesFromDrop(e.nativeEvent);
     if (files.length === 0) return;
     e.preventDefault();
+    if (!canCreateCards()) return;
+    const boardId = useWorkspace.getState().currentBoardId;
 
     const accepted = files.slice(0, MAX_DROP_FILES);
     if (files.length > MAX_DROP_FILES) warnDropLimitExceeded(files.length);
@@ -428,7 +434,7 @@ export function Canvas() {
             i += 1;
             continue;
           }
-          const id = addPhotoAt(wx, wy, photo);
+          const id = addPhotoAt(wx, wy, { ...photo, boardId });
           if (useWorkspace.getState().currentBoardId === SYSTEM_BOARD_ID) {
             createdOnSystemBoard.push(id);
           }
@@ -675,7 +681,7 @@ export function Canvas() {
    * 색은 저장하지 않는다 — 빈 값이 기본 노랑이다. 빈 채로 떠나도 남긴다(D6). */
   const onDoubleClick = (e: React.MouseEvent) => {
     if (e.target !== e.currentTarget) return;
-    if (toolHeld || spaceDown) return;
+    if (toolHeld || spaceDown || !canCreateCards()) return;
     // 펜으로 방금 두 번 찍었다면(D5) 그건 점 두 개지 포스트잇 만들기가 아니다.
     if (Date.now() - (wallInputRef.current?.lastDrawAt() ?? 0) < WALL_DRAW_DBLCLICK_GUARD_MS) return;
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -939,6 +945,7 @@ export function Canvas() {
     if (!contextMenu) return;
     const { worldX, worldY } = contextMenu;
     setContextMenu(null);
+    if (itemId !== "marker" && !canCreateCards()) return;
     switch (itemId) {
       case "memo":
         addCardAt("text", worldX, worldY);

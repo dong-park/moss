@@ -164,22 +164,21 @@ export async function storePhoto(
   { asBackground }: { asBackground?: AbortSignal } = {},
 ): Promise<StoredPhoto | null> {
   if (!acceptImage(file)) return null;
-  return withDecodeSlot(() => (asBackground ? storeBackground(file, asBackground) : storeAcceptedPhoto(file)));
+  // 차례를 기다리는 사이 보드를 바꿔도 파일은 시작한 보드의 것이다.
+  const boardId = useWorkspace.getState().currentBoardId;
+  return withDecodeSlot(() =>
+    asBackground ? storeBackground(file, asBackground, boardId) : storeAcceptedPhoto(file, boardId),
+  );
 }
 
-async function storeBackground(file: File, signal: AbortSignal): Promise<StoredPhoto | null> {
+async function storeBackground(file: File, signal: AbortSignal, boardId: string): Promise<StoredPhoto | null> {
   const small = await shrinkInWorker(file, signal);
   const saved = small?.blob ?? file;
   if (signal.aborted || !acceptImage(saved)) return null;
   const { w, h } = small ? { w: small.naturalW, h: small.naturalH } : await readNaturalSize(file);
   if (signal.aborted) return null;
   try {
-    const ref = await storeAttachment(
-      useWorkspace.getState().currentBoardId,
-      makeAttachmentFilename(saved.type),
-      saved,
-      signal,
-    );
+    const ref = await storeAttachment(boardId, makeAttachmentFilename(saved.type), saved, signal);
     return { ref, mediaType: saved.type, naturalW: w, naturalH: h, shrunk: !!small };
   } catch (err) {
     return signal.aborted ? null : saveFailed(err);
@@ -192,13 +191,9 @@ function saveFailed(err: unknown): null {
   return null;
 }
 
-async function storeAcceptedPhoto(file: File): Promise<StoredPhoto | null> {
+async function storeAcceptedPhoto(file: File, boardId: string): Promise<StoredPhoto | null> {
   try {
-    const ref = await storeAttachment(
-      useWorkspace.getState().currentBoardId,
-      makeAttachmentFilename(file.type),
-      file,
-    );
+    const ref = await storeAttachment(boardId, makeAttachmentFilename(file.type), file);
     const { w, h } = await readNaturalSize(file);
     return { ref, mediaType: file.type, naturalW: w, naturalH: h };
   } catch (err) {

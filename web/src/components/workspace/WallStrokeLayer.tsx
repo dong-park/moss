@@ -11,7 +11,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { useWorkspace } from "@/state/workspace";
+import { canCreateCards, useWorkspace } from "@/state/workspace";
 import type { WallStroke } from "@/state/db/schema";
 import { drawingToolFor, isPhoneViewport } from "@/state/marker/heldTool";
 import { isWallInputBlocked } from "@/state/marker/inputGate";
@@ -681,7 +681,7 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
       if (!drawingNow) {
         if (suspended) return;
         // 보드 전환 중·첫 벽 공유가 내용을 옮기는 중에는 새 획을 받지 않는다(W5).
-        if (useWorkspace.getState().boardTransitioning || isWallInputBlocked()) return;
+        if (useWorkspace.getState().boardTransitioning || !canCreateCards() || isWallInputBlocked()) return;
         if (e.pointerType === "mouse" && e.button !== 0) return;
         const ws = useWorkspace.getState();
         if (!drawingToolFor(ws.heldTool, e.pointerType, ws.lastMarkerColor)) return;

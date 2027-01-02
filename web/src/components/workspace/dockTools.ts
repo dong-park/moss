@@ -7,7 +7,7 @@
  * spec 210: S 스티커 — 카드를 만들지 않고 스티커 고르기 창을 열고 닫는다.
  * moss/070: I 인덱스 메모지(스펙의 ⌘8은 ⌘1~7과 같은 까닭으로 Chrome 맥에서 페이지에 오지 않아 글자 키로 옮겼다).
  */
-import { PHOTO_DEFAULT_WIDTH, runAsUserAction, useWorkspace, type ToolId } from "@/state/workspace";
+import { canCreateCards, PHOTO_DEFAULT_WIDTH, runAsUserAction, useWorkspace, type ToolId } from "@/state/workspace";
 import { EMPTY_LINK_CONTENT } from "./linkMemo";
 import { useMobileCanvas } from "./mobileCanvas";
 import { useFinder } from "@/components/finder/finderStore";
@@ -66,6 +66,7 @@ export function createDockOnly(
   at: { x: number; y: number } | null,
   { touchControls = false }: CreateOptions = {},
 ): void {
+  if (!canCreateCards()) return;
   const ws = () => useWorkspace.getState();
   // cmd-z-undo 웨이브 3: 버튼 한 번 = 생성 1단계(앞면 본문 포함). 편집 묶음은 그 뒤 열린다.
   if (toolId === "todo") {
@@ -116,6 +117,8 @@ export function createDockOnly(
  */
 export function createToolAtCenter(toolId: DockToolId, opts: CreateOptions = {}): void {
   const ws = useWorkspace.getState();
+  // Finder와 스티커 고르기 창은 카드를 만들지 않는다 — 준비 중에도 연다.
+  if (toolId !== "board" && toolId !== "sticker" && !canCreateCards()) return;
   if (isDockOnly(toolId)) {
     createDockOnly(toolId, null, opts);
     return;

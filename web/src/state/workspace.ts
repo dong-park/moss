@@ -52,12 +52,12 @@ import {
   notifyNoteChanges,
 } from "./db/liveSync"; // W8/n3: 다중 탭 동기화
 import {
-  activateBoardDoc,
   getActiveBoardDoc,
   getOrOpenBoardDoc,
   closeBoardDoc,
   discardBoardDocByKey,
   isActiveBoard,
+  setActiveBoardDoc,
   docKeyForBoard,
   destroyBoardDocs,
   scheduleInactiveClose,
@@ -117,7 +117,7 @@ import {
   withWriteOrigin,
   type WriteOrigin,
 } from "./ydoc/origin";
-import { runEditFlush } from "./editFlush";
+import { runBoardLeave, runEditFlush } from "./editFlush";
 import {
   addFileStep,
   addTrashStep,
@@ -674,6 +674,12 @@ interface WorkspaceState {
    */
   migrationPending: boolean;
   /**
+   * 앱이 열리며 첫 보드를 아직 준비하는 중인가. 이때 만든 카드는 불러오기가 덮거나 다른 보드에
+   * 놓인다 — 화면의 만들기 입구(canCreateCards)가 받지 않는다. 부팅이 켜고, 주소의 보드를 열거나
+   * 열지 못하면 끈다.
+   */
+  firstBoardPending: boolean;
+  /**
    * n3: 부팅(마이그레이션 + loadFromStorage)이 끝났는가. `/b/[boardId]` 동기화가
    * 이전이 끝난 뒤에만 보드를 열도록 하는 신호 — 이전 중 열면 빈/낡은 문서를 읽는다.
    */
@@ -808,7 +814,14 @@ interface WorkspaceState {
     x: number,
     y: number,
     /** ref가 없으면 빈 사진 카드 — 카드를 눌러 사진을 고른다(spec/card-faces.md). */
-    opts?: { ref: string; mediaType?: string; naturalW?: number; naturalH?: number },
+    opts?: {
+      ref: string;
+      mediaType?: string;
+      naturalW?: number;
+      naturalH?: number;
+      /** 붙여넣기를 시작한 보드. 사진을 저장하는 사이 보드를 바꿨으면 그 보드에 놓는다. */
+      boardId?: string;
+    },
   ) => string;
   /**
    * 카드 복제(⌘C → ⌘V). source 카드마다 새 id로 (dx, dy)만큼 비켜 만들고 복제본을 고른다.
@@ -1413,6 +1426,10 @@ const nextId = () => `c-${Date.now().toString(36)}-${counter++}`;
 let connCounter = 1;
 /** setCurrentBoard 요청 번호 — 늦게 끝난 옛 전환이 나중 전환을 덮지 않게 한다. */
 let boardLoadSeq = 0;
+/** 마지막으로 시작한 전환의 요청 번호. 그 전환이 못 열고 끝나면 흐려진 화면을 되돌린다. */
+let lastSwitchSeq = 0;
+/** 마지막으로 가자고 한 보드. 전환이 끝나기 전에 보던 보드를 다시 누른 것을 알아본다. */
+let requestedBoardId: string | null = null;
 
 const clamp = (n: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, n));
@@ -1923,40 +1940,84 @@ let unbindDocReflection: (() => void) | null = null;
 const CONNECTION_MIRROR_DEBOUNCE_MS = 300;
 
 /**
- * n23 작업 1: 앱 읽기 경로 — 카드는 활성 보드 문서가 원본이다. 기기 로컬 필드
- * (lastVisitedAt)만 Dexie 미러에서 합친다. Dexie notes가 비어도 문서만으로 열린다.
+ * n23 작업 1: 앱 읽기 경로 — 카드는 보드 문서가 원본이다. 기기 로컬 필드(lastVisitedAt)만 Dexie
+ * 미러에서 읽은 locals를 합친다. Dexie notes가 비어도 문서만으로 열린다.
  * 정렬은 createdAt 오름차순(loadCards와 같은 규약 — 겹친 판 판정이 순서에 의존).
  */
-async function loadBoardCards(storageBid: string | null): Promise<Card[]> {
-  const doc = getActiveBoardDoc()?.doc;
-  if (!doc || !isActiveBoard(storageBid)) return [];
-  const shared = readNotes(doc)
+function readBoardCards(doc: Y.Doc, locals: Record<string, number>): Card[] {
+  return readNotes(doc)
     .filter((n) => !isLegacyBoardNote(n))
-    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
-  const storage = useStorage.getState();
-  // n23 P2-12: 본문·좌표는 문서가 원본이라 기기 로컬 필드(lastVisitedAt)만 합친다.
-  const locals = storage.initialized ? await storage.loadLastVisitedAt(storageBid) : {};
-  return shared.map((n) => {
-    const base = n as Note;
-    const local = locals[n.id];
-    return decodeNoteToCard(
-      local === undefined ? base : { ...base, lastVisitedAt: local },
-    );
-  });
+    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+    .map((n) => {
+      const local = locals[n.id];
+      return decodeNoteToCard(
+        local === undefined ? (n as Note) : ({ ...n, lastVisitedAt: local } as Note),
+      );
+    });
 }
 
 /**
- * n23 작업 6(f): 활성 보드 전환의 단일 진입점. activeKey(activeDoc)·원격 반영
- * observer·liveSync attach 세 배선을 함께 소유한다 — 보드 전환 지점은 이 함수만 부른다.
+ * 보드를 여는 유일한 길. 디스크를 기다리는 일을 다 끝낸 뒤 swap을 기다림 없이 부른다 — swap 안에서
+ * 쓰기 대상 문서와 화면을 함께 바꾸면, 그 앞의 쓰기는 모두 떠나는 보드에 남는다.
  */
-async function activateBoard(storageBid: string | null) {
+async function openBoard(
+  boardId: string,
+  swap: (doc: Y.Doc, locals: Record<string, number>) => void,
+): Promise<void> {
+  for (;;) {
+    const handle = getOrOpenBoardDoc(boardId);
+    try {
+      await handle.whenLoaded;
+    } catch (err) {
+      // n23 P1-4: 로드에 실패한 핸들은 버린다. 남겨 두면 재시도가 영영 열지 못한다.
+      discardBoardDocByKey(docKeyForBoard(boardId));
+      throw err;
+    }
+    const storage = useStorage.getState();
+    const locals = storage.initialized ? await storage.loadLastVisitedAt(boardId) : {};
+    // 기다리는 사이 다른 경로(비활성 문서 TTL)가 이 문서를 닫았으면 다시 연다.
+    if (getOrOpenBoardDoc(boardId) !== handle) continue;
+    swap(handle.doc, locals);
+    return;
+  }
+}
+
+/**
+ * 쓰기 대상 문서·원격 반영·탭 사이 방송·화면·되돌리기 기록을 기다림 없이 한 번에 바꾼다.
+ * activeKey(activeDoc)와 currentBoardId가 어긋나는 순간이 없어야 withActiveDoc이 쓰기를 버리지 않는다.
+ * @returns 불러오며 뺀 빈 글상자 id. 부르는 쪽이 문서와 미러에서 지운다.
+ */
+function swapBoard(
+  boardId: string,
+  doc: Y.Doc,
+  locals: Record<string, number>,
+  patch: Partial<WorkspaceState>,
+): string[] {
+  // 기다리는 동안 떠나는 보드에서 이어 친 글, 그리던 획, 끌던 카드를 그 보드에 먼저 쓴다.
+  runBoardLeave();
   // cmd-z-undo n3: 보드를 떠나면(같은 보드 재로드도) 그 보드 기록을 버린다(D6 B).
-  // 새 기록은 불러오기·정리·시드가 끝난 뒤 openBoardHistory가 만든다.
   disposeActiveBoardUndo();
-  const handle = await activateBoardDoc(storageBid);
-  bindActiveDocReflection(handle.doc, storageBid);
-  attachLiveDoc(handle.doc, docKeyForBoard(storageBid));
-  return handle;
+  setActiveBoardDoc(boardId);
+  bindActiveDocReflection(doc, boardId);
+  attachLiveDoc(doc, docKeyForBoard(boardId));
+  // FEAT-text-tool: 빈 textbox는 불러올 때 지운다.
+  const { cards, removedIds } = pruneEmptyTextboxes(readBoardCards(doc, locals));
+  useWorkspace.setState({
+    ...patch,
+    cards,
+    connections: activeConnectionsAmong(readConnections(doc), cards.map((c) => c.id)),
+    wallStrokes: adoptLegacyStrokes(loadBoardStrokes(boardId), cards),
+    selectedWallStrokeIds: [],
+    selectedConnectionId: null,
+  });
+  openBoardHistory(boardId);
+  return removedIds;
+}
+
+/** 불러오며 뺀 빈 글상자를 원본 문서와 미러에서 지운다. 기록 안 하는 쓰기다. */
+async function dropEmptyTextboxes(ids: string[], boardId: string): Promise<void> {
+  if (ids.length === 0) return;
+  await useStorage.getState().hardDeleteNotes(ids, boardId, { origin: UNTRACKED_ORIGIN });
 }
 
 /** cmd-z-undo n3: 펜 모드 묶음 토큰. 묶음은 스토어가 소유하고 penMode 상태를 따른다. */
@@ -2981,6 +3042,7 @@ export function setBoardNavigator(fn: BoardNavigator | null): void {
 /** 테스트 격리 — 등록된 라우터 sink를 지운다. */
 export function __resetBoardNavigatorForTest(): void {
   boardNavigator = null;
+  requestedBoardId = null;
 }
 
 /* ─────────── wall-marker n1: 벽 획 영속 ───────────
@@ -3198,17 +3260,42 @@ function applyMarkerHistory(set: WsSet, get: WsGet, dir: "undo" | "redo"): void 
 async function loadBoardConnections(cardIds: string[]): Promise<Connection[]> {
   const storage = useStorage.getState();
   if (!storage.initialized) return [];
-  const ids = new Set(cardIds);
-  if (ids.size === 0) return [];
+  if (cardIds.length === 0) return [];
   // 원본은 보드 문서다. 양 끝이 현재 보드면 source도 현재 보드라 활성 문서가 그 선을 가진다.
   const doc = getActiveBoardDoc()?.doc;
-  const all = doc ? readConnections(doc) : await storage.loadConnections(cardIds);
+  return activeConnectionsAmong(doc ? readConnections(doc) : await storage.loadConnections(cardIds), cardIds);
+}
+
+/** 양 끝이 모두 cardIds 안에 있는 살아 있는 연결선. */
+function activeConnectionsAmong(all: Connection[], cardIds: string[]): Connection[] {
+  const ids = new Set(cardIds);
   return all.filter(
     (c) =>
       c.status === "active" &&
       ids.has(c.sourceNoteId) &&
       ids.has(c.targetNoteId),
   );
+}
+
+/** 지금 보고 있지 않은 보드에 사진 카드를 놓는다. 그 보드의 ⌘Z 기록은 이미 없어 기록하지 않는다. */
+async function putPhotoOnBoard(card: Card, boardId: string): Promise<void> {
+  await writeToBoardDoc(boardId, (doc) => {
+    const cards = readBoardCards(doc, {});
+    const owner = findOwningFrame(framesIn(cards), cardCenter(card));
+    if (owner) card.frameId = owner.id;
+    card.z = topLayer(cards, card.kind);
+    writeCardToDocHandle(doc, card, boardId, UNTRACKED_ORIGIN);
+    // 문서를 여는 사이 그 보드로 돌아왔으면 화면에도 놓는다 — 이 탭의 쓰기는 관찰자가 반영하지 않는다.
+    if (useWorkspace.getState().currentBoardId === boardId) {
+      useWorkspace.setState((s) => ({ cards: [...s.cards, card] }));
+    }
+  });
+  await persistCardDexie(card, boardId);
+}
+
+/** 지금 화면에서 카드를 만들 수 있는가. 앱이 열리며 첫 보드를 준비하는 동안만 false다. */
+export function canCreateCards(): boolean {
+  return !useWorkspace.getState().firstBoardPending;
 }
 
 /** 판 이름표 높이(화면 px) — cards/frame/Content.tsx 의 글자 20 + 아래 여백 4. */
@@ -3249,6 +3336,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   viewportByBoard: {},
   boardTransitioning: false,
   migrationPending: false,
+  firstBoardPending: false,
   bootstrapComplete: false,
   bootstrapFailed: false,
   view: "canvas",
@@ -3297,28 +3385,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const boards = await storage.loadBoards();
     set({ folders: await storage.loadFolders() });
 
-    // n23 P1-6: 재로드는 지금 보고 있는 보드를 재활성화한다. activateBoard(null)로
+    // n23 P1-6: 재로드는 지금 보고 있는 보드를 재활성화한다. 시스템 보드로
     // 되돌리면 currentBoardId와 activeKey가 어긋나 이후 편집이 시스템 문서로 샌다.
     const storageBid = get().currentBoardId;
-    await activateBoard(storageBid);
-
-    // FEAT-text-tool: 빈 textbox는 불러올 때 지운다. 원본 문서와 미러 모두에서.
-    const pruned = pruneEmptyTextboxes(await loadBoardCards(storageBid));
-    if (pruned.removedIds.length > 0) {
-      await storage.hardDeleteNotes(pruned.removedIds, storageBid, { origin: UNTRACKED_ORIGIN });
-    }
-    const cards = pruned.cards;
-    const connections = await loadBoardConnections(cards.map((c) => c.id));
-    const wallStrokes = adoptLegacyStrokes(loadBoardStrokes(storageBid), cards);
-    set({
-      cards,
-      boards,
-      connections,
-      wallStrokes,
-      selectedWallStrokeIds: [],
-      selectedConnectionId: null,
+    let emptied: string[] = [];
+    await openBoard(storageBid, (doc, locals) => {
+      // 읽는 사이 다른 보드로 옮겼으면 그 전환이 이미 카드를 바꿨다 — 목록만 새로 쓴다.
+      if (get().currentBoardId !== storageBid) {
+        set({ boards });
+        scheduleInactiveClose(storageBid);
+      } else emptied = swapBoard(storageBid, doc, locals, { boards });
     });
-    openBoardHistory(storageBid);
+    await dropEmptyTextboxes(emptied, storageBid);
     void get().refreshTrashCount();
   },
 
@@ -3327,123 +3405,105 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // 완료 뒤 재로드 대상이 어긋나 편집이 유실된다. 오버레이는 이제 표시 전용이라
     // 단축키·함수 호출 모두 이 가드 하나로 막힌다.
     if (get().migrationPending) return;
-    const current = get().currentBoardId;
-    if (current === id) return;
+    requestedBoardId = id;
+    // 번호를 먼저 올린다 — 보던 보드로 되돌아온 요청도 진행 중인 전환을 취소한다.
     const seq = ++boardLoadSeq;
-
-    // n5 AC-8: 로컬에 없는 보드는 열지 않는다 — 빈 보드 행·문서를 만들지 않는다.
-    // URL 판정(RouteBoardSync)이 먼저 막지만, 직접 호출 경로도 여기서 방어한다.
-    if (id !== SYSTEM_BOARD_ID) {
-      const storage0 = useStorage.getState();
-      if (!storage0.initialized) await storage0.init();
-      const known = (await storage0.loadBoards()).some((b) => b.id === id);
-      if (!known) return;
-    }
-
-    // Keep the source editor live while the destination loads. Then flush and
-    // close it before changing the active document, including input typed during
-    // the asynchronous load. Once closed it cannot write into a departing board.
+    if (get().currentBoardId === id) return;
+    lastSwitchSeq = seq;
+    let opened = false;
     try {
-      await getOrOpenBoardDoc(id).whenLoaded;
-    } catch (error) {
-      // This preload precedes activateBoardDoc, so it owns the same failed-load
-      // cleanup. Keeping a rejected handle cached would make every retry fail.
-      discardBoardDocByKey(docKeyForBoard(id));
-      throw error;
-    }
-    if (seq !== boardLoadSeq) return;
-    runEditFlush();
-    set({ editingId: null, expandedCardId: null, expandedCardMode: null });
-
-    // 1) 현재 보드의 viewport 기억
-    const prevViewport = get().viewport;
-    const viewportByBoard = { ...get().viewportByBoard, [current]: prevViewport };
-
-    // 2) 페이드아웃 시작
-    set({ boardTransitioning: true, viewportByBoard });
-
-    // 3) 문서에서 카드 로드 (시스템 보드는 boardId=null). 문서가 원본, Dexie는 미러.
-    const storage = useStorage.getState();
-    if (!storage.initialized) await storage.init();
-    const storageBid = id;
-    const docHandle = await activateBoard(storageBid);
-    // FEAT-text-tool: 빈 textbox는 불러올 때 지운다. 원본 문서와 미러 모두에서.
-    const pruned = pruneEmptyTextboxes(await loadBoardCards(storageBid));
-    if (pruned.removedIds.length > 0) {
-      await storage.hardDeleteNotes(pruned.removedIds, storageBid, { origin: UNTRACKED_ORIGIN });
-    }
-    const cards = pruned.cards;
-    const connections = await loadBoardConnections(cards.map((c) => c.id));
-    if (seq !== boardLoadSeq) return;
-    const wallStrokes = adoptLegacyStrokes(loadBoardStrokes(storageBid), cards);
-
-    // 3-1) 보드 메타도 문서가 원본 — 목록의 이 보드 이름을 문서 값으로 맞춘다.
-    if (storageBid !== null) {
-      const meta = readBoard(docHandle.doc);
-      if (typeof meta.name === "string") {
-        set((s) => ({
-          boards: s.boards.map((b) => (b.id === id ? { ...b, name: meta.name } : b)),
-        }));
+      // n5 AC-8: 로컬에 없는 보드는 열지 않는다 — 빈 보드 행·문서를 만들지 않는다.
+      // URL 판정(RouteBoardSync)이 먼저 막지만, 직접 호출 경로도 여기서 방어한다.
+      const storage = useStorage.getState();
+      if (!storage.initialized) await storage.init();
+      if (id !== SYSTEM_BOARD_ID) {
+        const known = (await storage.loadBoards()).some((b) => b.id === id);
+        if (!known) return;
       }
-      // glass-surface: 벽 재질도 문서 값이 원본 — 첫 렌더부터 저장된 재질로 그리게 맞춘다.
-      if (typeof meta.wallMaterial === "string") {
-        set((s) => ({
-          boards: s.boards.map((b) =>
-            b.id === id ? { ...b, wallMaterial: meta.wallMaterial } : b,
-          ),
-        }));
+
+      // Keep the source editor live while the destination loads, then flush and close it.
+      try {
+        await getOrOpenBoardDoc(id).whenLoaded;
+      } catch (error) {
+        // Keeping a rejected handle cached would make every retry fail.
+        discardBoardDocByKey(docKeyForBoard(id));
+        throw error;
+      }
+      if (seq !== boardLoadSeq) return;
+      runEditFlush();
+      // 1) 편집을 닫고 페이드아웃 시작. 아직 떠나는 보드다 — 여기서 swapBoard까지의 쓰기는 그 보드에 남는다.
+      set({ editingId: null, expandedCardId: null, expandedCardMode: null, boardTransitioning: true });
+
+      // 2) 새 보드를 다 읽은 뒤 문서·화면·기록을 한 번에 바꾼다. 문서가 원본, Dexie는 미러.
+      let emptied: string[] = [];
+      await openBoard(id, (doc, locals) => {
+        if (seq !== boardLoadSeq) return;
+        opened = true;
+        // 보드 메타도 문서가 원본 — 목록의 이 보드 이름과 벽 재질을 문서 값으로 맞춘다.
+        const meta = readBoard(doc);
+        const boards = get().boards.map((b) =>
+          b.id === id
+            ? {
+                ...b,
+                ...(typeof meta.name === "string" ? { name: meta.name } : {}),
+                ...(typeof meta.wallMaterial === "string" ? { wallMaterial: meta.wallMaterial } : {}),
+              }
+            : b,
+        );
+        // 떠나는 보드의 viewport를 기억하고 새 보드 것을 복원한다(없으면 reset). AC-5: 저장된
+        // scale이 한계 밖일 수 있으므로 복원 시점에 범위로 자른다.
+        const viewportByBoard = { ...get().viewportByBoard, [get().currentBoardId]: get().viewport };
+        const saved = viewportByBoard[id] ?? { x: 0, y: 0, scale: 1 };
+        emptied = swapBoard(id, doc, locals, {
+          boards,
+          viewportByBoard,
+          selectedIds: [],
+          editingId: null,
+          expandedCardId: null,
+          expandedCardMode: null,
+          markerUndoStack: [],
+          markerRedoStack: [],
+          currentBoardId: id,
+          firstBoardPending: false,
+          lastNonSystemBoardId: id === SYSTEM_BOARD_ID ? get().lastNonSystemBoardId : id,
+          viewport: get().desktopMode
+            ? { x: 0, y: 0, scale: 1 }
+            : { ...saved, scale: clamp(saved.scale, MIN_SCALE, MAX_SCALE) },
+        });
+      });
+      if (!opened) return;
+      // 표 행 열기·표 복귀처럼 URL을 거치지 않은 전환도 주소를 따라오게 한다.
+      // URL에서 온 전환이면 경로가 이미 같아 navigator가 아무것도 안 한다.
+      boardNavigator?.(id);
+      await dropEmptyTextboxes(emptied, id);
+
+      // 3) lastOpenedAt 업데이트 — `/`(RootBoardRedirect)가 "마지막 연 보드"로 돌아가려면
+      // 시스템 보드도 평범한 행인 지금 방문 시각을 남겨야 한다(n1 이후).
+      // 표 맥락 점프는 opts로 끈다(FEAT-memo-table-view D1).
+      if (opts?.touchLastOpened !== false) {
+        await storage.saveBoard({ id, lastOpenedAt: Date.now() });
+        const fresh = await storage.loadBoards();
+        set({ boards: fresh });
+      }
+    } finally {
+      // 4) 페이드인 — BOARD_FADE_MS 후 transitioning 해제. 못 열고 끝난 마지막 전환은 바로 되돌린다.
+      if (opened) setTimeout(() => set({ boardTransitioning: false }), BOARD_FADE_MS);
+      else {
+        if (seq === lastSwitchSeq) set({ boardTransitioning: false });
+        // 읽다 만 문서를 열어 두면 다른 탭의 변경을 못 받은 채 다음에 그대로 쓰인다.
+        scheduleInactiveClose(id);
       }
     }
-
-    // 4) state 교체 — viewport 복원 (없으면 reset). AC-5: 저장된 scale이 한계 밖일 수
-    // 있으므로 복원 시점에 범위로 자른다.
-    const saved = get().viewportByBoard[id] ?? { x: 0, y: 0, scale: 1 };
-    const restored = {
-      ...saved,
-      scale: clamp(saved.scale, MIN_SCALE, MAX_SCALE),
-    };
-    const lastNonSystem = id === SYSTEM_BOARD_ID ? get().lastNonSystemBoardId : id;
-    set({
-      cards,
-      connections,
-      wallStrokes,
-      selectedWallStrokeIds: [],
-      selectedIds: [],
-      selectedConnectionId: null,
-      editingId: null,
-      expandedCardId: null,
-      markerUndoStack: [],
-      markerRedoStack: [],
-      expandedCardMode: null,
-      currentBoardId: id,
-      lastNonSystemBoardId: lastNonSystem,
-      viewport: get().desktopMode ? { x: 0, y: 0, scale: 1 } : restored,
-    });
-    // cmd-z-undo n3: 새 보드 기록은 불러오기·정리가 끝나고 스토어를 바꾼 뒤 만든다.
-    openBoardHistory(storageBid);
-    // 표 행 열기·표 복귀처럼 URL을 거치지 않은 전환도 주소를 따라오게 한다.
-    // URL에서 온 전환이면 경로가 이미 같아 navigator가 아무것도 안 한다.
-    boardNavigator?.(id);
-
-    // 5) lastOpenedAt 업데이트 — `/`(RootBoardRedirect)가 "마지막 연 보드"로 돌아가려면
-    // 시스템 보드도 평범한 행인 지금 방문 시각을 남겨야 한다(n1 이후).
-    // 표 맥락 점프는 opts로 끈다(FEAT-memo-table-view D1).
-    if (opts?.touchLastOpened !== false) {
-      await storage.saveBoard({ id, lastOpenedAt: Date.now() });
-      const fresh = await storage.loadBoards();
-      set({ boards: fresh });
-    }
-
-    // 6) 페이드인 — BOARD_FADE_MS 후 transitioning 해제
-    setTimeout(() => set({ boardTransitioning: false }), BOARD_FADE_MS);
   },
 
   navigateToBoard: async (id) => {
     // n23: 이전 중에는 이동하지 않는다(setCurrentBoard와 같은 가드). 이전이 끝나면
     // `/b/[boardId]` 동기화가 URL을 보고 다시 연다.
     if (get().migrationPending) return;
-    // 같은 보드로 push하면 history를 쌓지 않는다(spec §6).
-    if (get().currentBoardId === id) return;
+    // 같은 보드로 push하면 history를 쌓지 않는다(spec §6). 다른 보드로 가던 중이면 되돌아온 것이다 —
+    // navigator가 주소를 되돌리고, 주소가 진행 중인 전환을 취소한다.
+    if (get().currentBoardId === id && (requestedBoardId ?? id) === id) return;
+    requestedBoardId = id;
     if (boardNavigator) {
       boardNavigator(id);
       return;
@@ -3859,6 +3919,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       aiOptOut: false,
       lastVisitedAt: Date.now(),
     };
+    // 사진을 저장하는 사이 보드를 바꿨으면 시작한 보드에 놓는다.
+    if (opts?.boardId && opts.boardId !== get().currentBoardId) {
+      void putPhotoOnBoard(card, opts.boardId).catch((err: unknown) =>
+        console.warn("[moss] 떠난 보드에 사진을 놓지 못했다", err),
+      );
+      return id;
+    }
     const owner = findOwningFrame(
       get().cards.filter((c) => c.kind === "frame"),
       cardCenter(card),

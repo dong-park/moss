@@ -9,6 +9,9 @@
 
 type Flush = () => void;
 
+/** 보드를 떠나기 직전에 끝낼 손짓(그리던 획, 끌던 카드). */
+const leavers = new Set<Flush>();
+
 const flushers = new Set<Flush>();
 
 /** flush 훅 등록. 해제 함수를 돌려준다. */
@@ -28,4 +31,27 @@ export function runEditFlush(): void {
       /* 편집기가 이미 destroy됐으면 내보낼 것이 없다 */
     }
   }
+}
+
+/**
+ * 손짓이 진행 중인 동안 건다. 떼기 전에 보드가 바뀌면 여기서 손짓을 끝내 떠나는 보드에 저장한다 —
+ * 새 보드에 쓰거나 잃지 않는다. 해제 함수를 돌려준다.
+ */
+export function registerBoardLeave(fn: Flush): () => void {
+  leavers.add(fn);
+  return () => {
+    leavers.delete(fn);
+  };
+}
+
+/** 진행 중인 손짓과 편집기의 남은 글을 지금 보드에 쓴다. 보드를 바꾸기 직전에 부른다. */
+export function runBoardLeave(): void {
+  for (const fn of [...leavers]) {
+    try {
+      fn();
+    } catch (err) {
+      console.warn("[moss] 보드를 떠나며 손짓을 끝내지 못했다", err);
+    }
+  }
+  runEditFlush();
 }
