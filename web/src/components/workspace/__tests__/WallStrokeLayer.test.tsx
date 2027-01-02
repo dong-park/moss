@@ -435,6 +435,106 @@ describe("천으로 닦기 (T8)", () => {
   });
 });
 
+describe("쓰는 중인 것과 확정 획을 나눠 그린다", () => {
+  /** 확정 획 하나를 깔고, 그 획의 svg에 생기는 변화를 모은다. */
+  async function mountWithStroke() {
+    const utils = await mountCanvas();
+    act(() => {
+      useWorkspace.getState().addWallStroke({
+        points: [
+          { x: 0, y: 400 },
+          { x: 600, y: 400 },
+        ],
+        color: "black",
+        width: "thin",
+      });
+    });
+    const committed = utils.container.querySelector("[data-wall-stroke]")!.closest("svg")!;
+    const observer = new MutationObserver(() => {});
+    observer.observe(committed, { attributes: true, childList: true, subtree: true });
+    return { ...utils, committed, observer };
+  }
+
+  it("마카로 쓰고 떼는 내내 있던 획의 svg는 바뀌지 않고, 떼면 같은 모양의 획이 남는다", async () => {
+    const { root, container, committed, observer } = await mountWithStroke();
+    act(() => useWorkspace.getState().holdMarker("blue"));
+
+    pointer(root, "pointerDown", { clientX: 100, clientY: 80 });
+    pointer(root, "pointerMove", { clientX: 140, clientY: 90 });
+    pointer(root, "pointerMove", { clientX: 180, clientY: 80 });
+
+    const draft = container.querySelector('[data-wall-draft="true"]')!;
+    expect(draft.getAttribute("points")).toBe("100,80 140,90 180,80");
+    expect(draft.closest("svg")).not.toBe(committed);
+    expect(observer.takeRecords()).toHaveLength(0);
+    // 같은 월드 변환 안에서 확정 획 바로 위에 쌓인다 — 배율·색·쌓임이 달라지지 않는다.
+    expect(committed.nextElementSibling).toBe(draft.closest("svg"));
+    expect(draft.closest("svg")!.style.zIndex).toBe(committed.style.zIndex);
+    const look = ["stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill"];
+    const drafted = look.map((a) => draft.getAttribute(a));
+
+    pointer(root, "pointerUp", { clientX: 180, clientY: 80 });
+    expect(container.querySelector('[data-wall-draft="true"]')).toBeNull();
+    const done = container.querySelector(`[data-wall-stroke="${strokes()[1].id}"]`)!;
+    expect(observer.takeRecords()).toHaveLength(0);
+    expect(done.getAttribute("points")).toBe("100,80 140,90 180,80");
+    expect(look.map((a) => done.getAttribute(a))).toEqual(drafted);
+    observer.disconnect();
+  });
+
+  it("그은 순서대로 쌓이고, 사이에 남의 획이 끼거나 묶음을 골라도 순서가 그대로다", async () => {
+    const { root, container, committed, observer } = await mountWithStroke();
+    observer.disconnect();
+    const painted = () =>
+      [...container.querySelectorAll("[data-wall-stroke]")].map((el) => el.getAttribute("data-wall-stroke"));
+    const order = () => strokes().map((s) => s.id);
+    act(() => useWorkspace.getState().holdMarker("blue"));
+    drag(root, [[100, 80], [180, 80]]);
+    drag(root, [[140, 40], [140, 120]]);
+    expect(committed.querySelectorAll("[data-wall-stroke]")).toHaveLength(1);
+    expect(painted()).toEqual(order());
+
+    // 다른 길로 들어온 획이 맨 위에 오면 그 아래 획은 모두 한 svg로 모인다.
+    act(() => {
+      useWorkspace.getState().addWallStroke({
+        points: [
+          { x: 100, y: 100 },
+          { x: 200, y: 100 },
+        ],
+        color: "red",
+        width: "thin",
+      });
+    });
+    drag(root, [[160, 40], [160, 120]]);
+    expect(strokes()).toHaveLength(5);
+    expect(committed.querySelectorAll("[data-wall-stroke]")).toHaveLength(4);
+    expect(painted()).toEqual(order());
+
+    // 묶음 상자는 모든 획 위에 보인다.
+    act(() => {
+      useWorkspace.setState({ heldTool: null, selectedWallStrokeIds: [order()[0]] });
+    });
+    expect(painted()).toEqual(order());
+    const marks = [...container.querySelectorAll("[data-wall-stroke], [data-wall-selection]")];
+    expect(marks[marks.length - 1].hasAttribute("data-wall-selection")).toBe(true);
+  });
+
+  it("천으로 문지르는 동안에도 확정 획의 svg는 바뀌지 않는다", async () => {
+    const { root, container, committed, observer } = await mountWithStroke();
+    act(() => useWorkspace.getState().holdCloth());
+
+    pointer(root, "pointerDown", { clientX: 90, clientY: 400 });
+    pointer(root, "pointerMove", { clientX: 110, clientY: 400 });
+
+    const wipe = container.querySelector('[data-wall-wipe="true"]')!;
+    expect(wipe.getAttribute("points")).toBe("90,400 110,400");
+    expect(wipe.closest("svg")).not.toBe(committed);
+    expect(observer.takeRecords()).toHaveLength(0);
+    pointer(root, "pointerUp", { clientX: 110, clientY: 400 });
+    observer.disconnect();
+  });
+});
+
 describe("되돌리기 기록 (D9=A)", () => {
   it("그은 획은 ⌘Z로 사라지고 ⇧⌘Z로 돌아온다", async () => {
     const { root } = await mountCanvas();

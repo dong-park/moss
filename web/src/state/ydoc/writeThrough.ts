@@ -21,7 +21,10 @@ import {
   putBoard,
   putConnection,
   putNote,
+  readConnections,
   readNote,
+  readNotes,
+  type SharedNote,
 } from "./model";
 import { transactLocal, UNTRACKED_ORIGIN, type WriteOrigin } from "./origin";
 import { forgetSharedSnapshot } from "./sharedSnapshot";
@@ -66,6 +69,26 @@ export async function writeToBoardDoc(
   // n23 P1-9: 연속 op(같은 보드에 브리지가 여러 번 씀)마다 문서 전체를 다시 열고
   // 닫지 않도록 짧은 TTL 동안 열어 둔다. TTL 안에 재사용되면 타이머를 리셋한다.
   scheduleInactiveClose(storageBoardId);
+}
+
+/** 보드 문서에 든 메모와 연결선. */
+export interface BoardContents {
+  notes: SharedNote[];
+  connections: Connection[];
+}
+
+/** 보드 문서에서 메모와 연결선을 읽는다. 문서를 못 열면 null — 부르는 쪽은 미러만 쓴다. */
+export async function readBoardContents(storageBoardId: string): Promise<BoardContents | null> {
+  const handle = getOrOpenBoardDoc(storageBoardId);
+  try {
+    await handle.whenLoaded;
+  } catch {
+    discardBoardDocByKey(docKeyForBoard(storageBoardId));
+    return null;
+  }
+  const contents = { notes: readNotes(handle.doc), connections: readConnections(handle.doc) };
+  if (!isActiveBoard(storageBoardId)) scheduleInactiveClose(storageBoardId);
+  return contents;
 }
 
 /** 메모를 자기 보드 문서에 쓴다(없으면 생성). */

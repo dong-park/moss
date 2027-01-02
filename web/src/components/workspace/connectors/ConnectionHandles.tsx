@@ -7,6 +7,7 @@ import { useT } from "@/i18n/Provider";
 import { isConnectableCard } from "./geometry";
 import { beginConnectionDrag } from "./dragSession";
 import { dotHitBox } from "../handleGeometry";
+import { memoFace } from "@/state/memoFace";
 
 const SIDES: ConnectionSide[] = ["top", "right", "bottom", "left"];
 const DOT = 12;
@@ -24,7 +25,7 @@ function bottomOverflow(card: Card): number {
 
 /**
  * 연결점 4개 — hover 중인 카드 하나에만 렌더된다(ConnectionHandlesLayer가 고른다).
- * 동그라미는 변 가운데에서 카드 안쪽에 놓인다. 크기 조절 칸보다 안쪽이라 두 칸이 겹치지 않는다(spec 020, handleGeometry).
+ * 동그라미는 변 가운데에서 카드 안쪽에 놓인다(할 일 카드의 왼쪽만 카드 밖). 크기 조절 칸보다 안쪽이라 두 칸이 겹치지 않는다(spec 020, handleGeometry).
  * 네 칸 모두 잡을 수 있지만 눈에는 커서와 가장 가까운 하나만 보인다.
  */
 export function ConnectionHandles({ card }: { card: Card }) {
@@ -37,11 +38,13 @@ export function ConnectionHandles({ card }: { card: Card }) {
   );
   const handles = useRef<Partial<Record<ConnectionSide, HTMLDivElement | null>>>({});
   const near = useNearestSide(handles);
+  // 할 일의 체크 상자는 왼쪽 가장자리에 줄지어 있다.
+  const leftOutside = card.kind === "text" && memoFace(card.content).t === "todo";
   return (
     <>
       {SIDES.map((side) => {
         const h = (card.height ?? card.width) + (side === "bottom" ? bottomOverflow(card) : 0);
-        const box = dotHitBox(side, card.width, h);
+        const box = dotHitBox(side, card.width, h, leftOutside);
         const emphasized = draftTargetSide === side;
         const visible = emphasized || draftSourceSide === side || near === side;
         return (

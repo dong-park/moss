@@ -139,3 +139,27 @@ describe("spec 020 · 캡션 단 사진", () => {
     expect(top({ ...base, content: "제주 바다" }) - top({ ...base, content: "" })).toBe(PHOTO_CAPTION_HEIGHT);
   });
 });
+
+describe("할 일 카드는 체크 상자를 가리지 않는다", () => {
+  const todo = (items: number): Card =>
+    ({ ...memo("t", 100), content: Array.from({ length: items }, (_, i) => `- [ ] ${i}`).join("\n") }) as Card;
+
+  it.each([1, 2, 3, 4, 5, 6])("항목 %i개: 왼쪽 연결점 칸이 카드 밖에 있고 나머지 셋은 그대로다", (n) => {
+    const c = todo(n);
+    const { container } = wrap(<ConnectionHandles card={c} />);
+    const style = (side: string) => container.querySelector<HTMLElement>(`[data-connection-handle="${side}"]`)!.style;
+    expect(parseFloat(style("left").left) + parseFloat(style("left").width)).toBeLessThanOrEqual(c.x);
+    for (const side of ["top", "right", "bottom"] as const) {
+      expect(parseFloat(style(side).left)).toBe(c.x + dotHitBox(side, 200, 120).left);
+    }
+  });
+
+  it("카드 밖으로 낸 왼쪽 연결점에서도 연결선을 뽑는다", () => {
+    const a = todo(2);
+    useWorkspace.setState({ cards: [a] });
+    const { container } = wrap(<ConnectionHandles card={a} />);
+    fireEvent.mouseDown(container.querySelector('[data-connection-handle="left"]')!, { button: 0, clientX: 80, clientY: 160 });
+    expect(useWorkspace.getState().connectionDraft?.sourceSide).toBe("left");
+    fireEvent.mouseUp(window, { clientX: 80, clientY: 160 });
+  });
+});

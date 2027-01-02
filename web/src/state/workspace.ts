@@ -7,8 +7,8 @@ import { loadTextLook, saveTextLook, textLook, type TextLook } from "./textLook"
 import { awaitFirstContent, countFilledMemos, countReopenedMemo } from "./usage";
 import { create } from "zustand";
 import type { AINoteRef } from "./aiGate";
-import { useStorage } from "./storage";
-import { SYSTEM_BOARD_ID, isSystemBoardNote, newBoardId } from "./boardIds";
+import { noRows, useStorage, type RemovedBoardRows } from "./storage";
+import { SYSTEM_BOARD_ID, newBoardId } from "./boardIds";
 import {
   FolderOpError,
   canMoveBoardTo,
@@ -22,7 +22,6 @@ import {
   type Board,
   type Connection,
   type ConnectionSide,
-  type EmbeddingCacheEntry,
   type Folder,
   type Note,
   type NoteKind,
@@ -162,7 +161,7 @@ import {
   getSharedSnapshot,
   setSharedSnapshot,
 } from "./ydoc/sharedSnapshot";
-import { writeToBoardDoc } from "./ydoc/writeThrough";
+import { readBoardContents, writeToBoardDoc, type BoardContents } from "./ydoc/writeThrough";
 import type * as Y from "yjs";
 import {
   parseCode,
@@ -377,6 +376,8 @@ export interface DockDrag {
 export interface PendingBoardUndo {
   board: Board;
   affectedNoteIds: string[];
+  /** 지우며 걷어 낸 행. 메모는 이미 휴지통에 있다 — 새로고침으로 이 값이 사라져도 메모는 남는다. */
+  rows: RemovedBoardRows;
   expiresAt: number;
   /** 행 지우기가 끝났는가. false인 동안은 실행 취소·닫기를 받지 않는다(지우기가 이어서 행을 지운다). */
   ready: boolean;
@@ -386,15 +387,15 @@ export const BOARD_UNDO_MS = 5000;
 
 /**
  * finder-folders N1: 폴더 지우기를 5초간 되돌릴 스냅샷. 지운 폴더·캔버스·메모·연결선·임베딩
- * 행 전부다. 만료되면 사진 파일을 파일 규칙으로 치우고 공유 사본을 정리한다.
+ * 행 전부다. 메모는 이미 휴지통에 있다. 만료되면 아무도 안 가리키는 파일을 파일 규칙으로 치우고
+ * 공유 사본을 정리한다.
  */
-export interface PendingFolderUndo {
+export interface PendingFolderUndo extends RemovedBoardRows {
   folders: Folder[];
   boards: Board[];
-  notes: Note[];
-  connections: Connection[];
-  embeddings: EmbeddingCacheEntry[];
   expiresAt: number;
+  /** 되돌리는 중이다. 행이 돌아올 때까지 실행 취소 기간을 이어 두되 누르기와 만료는 받지 않는다. */
+  undoing?: boolean;
 }
 
 /** 새 벽 획 입력. id·보드·시각은 스토어가 채운다. */
@@ -471,6 +472,8 @@ function sweepFiles(refs: readonly (string | undefined)[]): void {
 const filesInFlight = new Set<readonly (string | undefined)[]>();
 
 setPendingFileRefs(function* () {
+  const boardPending = useWorkspace.getState().pendingBoardUndo;
+  if (boardPending) yield* boardPending.rows.notes.map((n) => n.attachmentRef);
   const folderPending = useWorkspace.getState().pendingFolderUndo;
   if (folderPending) yield* folderPending.notes.map((n) => n.attachmentRef);
   for (const refs of filesInFlight) yield* refs;
@@ -1353,6 +1356,32 @@ function visibleWorldRect(
   sy: number,
 ): { x: number; y: number; width: number; height: number } {
   return { x: -v.x / v.scale, y: -v.y / v.scale, width: (sx * 2) / v.scale, height: (sy * 2) / v.scale };
+}
+
+/**
+ * 가운데에 만든 카드가 화면에 다 보이지 않으면 배율은 두고 화면만 옮긴다.
+ * 가려지지 않는 영역의 가운데로 데려오고, 그보다 큰 축은 왼쪽·위를 맞춘다.
+ */
+function revealNewCard(id: string, viewportSize?: { width: number; height: number }): string {
+  const s = useWorkspace.getState();
+  const card = s.cards.find((c) => c.id === id);
+  if (!card || s.desktopMode) return id;
+  const { sx, sy } = viewportCenterScreenPoint(viewportSize);
+  const v = s.viewport;
+  const inset = canvasControlInsets(sx * 2, sy * 2);
+  const axis = (offset: number, pos: number, size: number, start: number, end: number) => {
+    const from = offset + pos * v.scale;
+    const len = size * v.scale;
+    if (from >= start && from + len <= end) return offset;
+    return start + Math.max(0, (end - start - len) / 2) - pos * v.scale;
+  };
+  const x = axis(v.x, card.x, card.width, inset.left, sx * 2 - inset.right);
+  const y = axis(v.y, card.y, card.height ?? card.minHeight ?? card.width, inset.top, sy * 2 - inset.bottom);
+  if (x !== v.x || y !== v.y) {
+    s.markViewSettled(s.currentBoardId);
+    useWorkspace.setState({ viewport: { ...v, x, y } });
+  }
+  return id;
 }
 
 let counter = 1;
@@ -2806,6 +2835,65 @@ function storeNewBoardOnServer(): void {
     });
 }
 
+/** 지울 보드들의 문서 내용을 읽는다. 편집 중인 글과 앞서 건 휴지통 쓰기를 먼저 끝낸다. */
+async function readDoomedBoards(ids: readonly string[]): Promise<Map<string, BoardContents>> {
+  if (ids.includes(useWorkspace.getState().currentBoardId)) runEditFlush();
+  await trashIdle();
+  const out = new Map<string, BoardContents>();
+  for (const id of ids) {
+    const contents = await readBoardContents(id);
+    out.set(id, contents ?? { notes: [], connections: [] });
+  }
+  return out;
+}
+
+/** 보드 하나를 지운다 — 메모는 휴지통으로 가고, 보고 있던 보드면 시스템 보드로 돌아간다. */
+async function removeBoardRows(id: string): Promise<RemovedBoardRows> {
+  const storage = useStorage.getState();
+  const doomed = await getDB().boards.get(id);
+  if (doomed) (await markServerDeletes([doomed], false))();
+  const contents = (await readDoomedBoards([id])).get(id);
+  const rows = (await storage.removeBoard(id, contents)) ?? noRows();
+  notifyNoteChanges();
+  const ws = useWorkspace.getState();
+  void ws.refreshTrashCount();
+  useWorkspace.setState({ boards: await storage.loadBoards() });
+  // 보드를 떠나면 기록이 놓은 파일을 청소한다. 되돌리기 스냅샷이 서기 전까지 판 배경을 쥐어 둔다.
+  const holding = rows.notes.map((n) => n.attachmentRef);
+  filesInFlight.add(holding);
+  try {
+    if (ws.currentBoardId === id) await ws.navigateToBoard(SYSTEM_BOARD_ID);
+    else if (ws.lastNonSystemBoardId === id) useWorkspace.setState({ lastNonSystemBoardId: null });
+  } finally {
+    void trashIdle().then(() => filesInFlight.delete(holding));
+  }
+  return rows;
+}
+
+/**
+ * 지운 보드들을 되돌린다. 그사이 다른 보드로 되살렸거나 영구 삭제한 메모는 보드 문서에서도 뺀다 —
+ * 안 빼면 같은 메모가 두 보드에 보이거나 버린 메모가 돌아온다.
+ */
+async function restoreBoardRows(
+  boards: readonly Board[],
+  rows: RemovedBoardRows,
+  folders?: readonly Folder[],
+): Promise<void> {
+  const missing = new Set(await useStorage.getState().restoreRemovedBoards(boards, rows, folders));
+  for (const board of missing.size > 0 ? boards : []) {
+    const notes = rows.notes.filter((n) => n.boardId === board.id && missing.has(n.id));
+    if (notes.length === 0) continue;
+    await writeToBoardDoc(board.id, (doc) => {
+      transactLocal(doc, () => {
+        for (const c of docConnectionsTouching(doc, missing)) connectionsMap(doc).delete(c.id);
+        for (const n of notes) notesMap(doc).delete(n.id);
+      }, UNTRACKED_ORIGIN);
+    });
+  }
+  notifyNoteChanges();
+  void useWorkspace.getState().refreshTrashCount();
+}
+
 /**
  * undo 만료·포기로 삭제가 확정된 보드들. 소유자로 서버에 둔 보드면 서버 행도 지운다.
  * 되살릴 수 있는 동안에는 부르지 않는다 — undo로 되살려도 서버 사본이 먼저 사라진다.
@@ -3501,21 +3589,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
-    const doomed = await getDB().boards.get(id);
-    if (doomed) (await markServerDeletes([doomed], false))();
-    await storage.removeBoard(id);
-    const boards = await storage.loadBoards();
-    const next: Partial<WorkspaceState> = { boards };
-    if (get().currentBoardId === id) {
-      // 삭제된 보드를 보고 있었으면 시스템 보드로 복귀
-      set(next as WorkspaceState);
-      await get().navigateToBoard(SYSTEM_BOARD_ID);
-      return;
-    }
-    if (get().lastNonSystemBoardId === id) {
-      next.lastNonSystemBoardId = null;
-    }
-    set(next as WorkspaceState);
+    await removeBoardRows(id);
   },
 
   removeBoardWithUndo: async (id) => {
@@ -3525,50 +3599,54 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
 
-    // 1) 영향받는 노트 id 수집 — 복원 시 boardId 재할당용
-    const db = getDB();
-    const affected = await db.notes
-      .where("boardId")
-      .equals(id)
-      .primaryKeys();
-    const board = await db.boards.get(id);
+    const board = await getDB().boards.get(id);
     if (!board) return; // 이미 삭제된 보드 — no-op
-    // 벽 획은 보드 문서에 있고 보드를 지워도 문서는 그대로다 — 되살리면 다시 열 때 같은 획이 보인다.
 
     // remote-mcp D9: 다른 멤버가 있으면 먼저 묻는다. 거절하면 지우지 않는다.
     if (!(await confirmBoardDeletion([board]))) return;
 
-    // 2) 스냅샷 저장 — 이전 undo가 있었으면 그건 영구 폐기 (스택 1개만 유지).
+    // 1) 스냅샷 저장 — 이전 undo가 있었으면 그건 영구 폐기 (스택 1개만 유지).
     //    실행 취소 기간은 행을 지우기 전에 세운다 — 지우는 도중 sync가 끼어도 서버 사본을
     //    지우지 않는다(remote-mcp n1). 지우기가 끝날 때까지는 ready:false라 실행 취소를 받지 않는다.
     set({
       pendingBoardUndo: {
         board,
-        affectedNoteIds: affected as string[],
+        affectedNoteIds: [],
+        rows: noRows(),
         expiresAt: Date.now() + BOARD_UNDO_MS,
         ready: false,
       },
     });
 
-    // 3) 실제 삭제 — removeBoard는 currentBoardId === id이면 시스템으로 복귀까지 처리.
+    // 2) 실제 삭제 — 메모는 이때 휴지통으로 간다. 보고 있던 보드면 시스템으로 복귀까지 처리.
+    //    벽 획과 메모판은 보드 문서에 남아 있어 되살리면 다시 보인다.
+    let rows: RemovedBoardRows;
     try {
-      await get().removeBoard(id);
+      rows = await removeBoardRows(id);
     } catch (err) {
       if (get().pendingBoardUndo?.board.id === id) set({ pendingBoardUndo: null });
       throw err;
     }
+    const expiresAt = Date.now() + BOARD_UNDO_MS;
     const removed = get().pendingBoardUndo;
     if (removed?.board.id === id) {
-      set({ pendingBoardUndo: { ...removed, expiresAt: Date.now() + BOARD_UNDO_MS, ready: true } });
+      set({
+        pendingBoardUndo: {
+          ...removed,
+          affectedNoteIds: rows.notes.map((n) => n.id),
+          rows,
+          expiresAt,
+          ready: true,
+        },
+      });
     }
 
-    // 4) 5초 자동 폐기
+    // 3) 5초 자동 폐기
     setTimeout(() => {
-      // 만료 시 — 다른 undo로 덮어쓰여 있지 않다면만 비운다.
+      // 만료 시 — 다른 undo로 덮어쓰여 있지 않다면만 비운다. 되돌린 뒤 같은 보드를 다시 지웠을 수도 있다.
       const cur = get().pendingBoardUndo;
-      if (cur && cur.board.id === id) {
-        unshareFinalizedBoards([cur.board]);
-        set({ pendingBoardUndo: null });
+      if (cur && cur.expiresAt === expiresAt) {
+        get().clearBoardUndo();
       }
     }, BOARD_UNDO_MS);
   },
@@ -3576,33 +3654,28 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   undoBoardRemove: async () => {
     const pending = get().pendingBoardUndo;
     if (!pending?.ready) return;
-    set({ pendingBoardUndo: null });
+    // 보드 행이 돌아올 때까지 실행 취소 기간을 이어 둔다 — 비우면 그 틈에 낀 sync가 서버 사본을 지운다.
+    const undoing = { ...pending, ready: false };
+    set({ pendingBoardUndo: undoing });
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
-    const db = getDB();
-    // 보드 row 복원
-    await db.boards.put(pending.board);
-    await cancelServerDeletes([pending.board]);
-    // P1 AC-8: 복원된 보드는 "지운 보드" 목록에서 뺀다.
-    await storage.forgetDeletedBoards([pending.board.id]);
-    // 그 보드에 있던 메모 boardId 복원 (그 사이 사용자가 이동시킨 메모는 건드리지 않음 — id 기반)
-    await db.notes
-      .where("id")
-      .anyOf(pending.affectedNoteIds)
-      .modify((n) => {
-        if (isSystemBoardNote(n)) {
-          n.boardId = pending.board.id;
-        }
-      });
+    try {
+      await restoreBoardRows([pending.board], pending.rows);
+      await cancelServerDeletes([pending.board]);
+    } finally {
+      if (get().pendingBoardUndo === undoing) set({ pendingBoardUndo: null });
+    }
     const boards = await storage.loadBoards();
     set({ boards });
   },
 
   clearBoardUndo: () => {
     const pending = get().pendingBoardUndo;
-    if (pending && !pending.ready) return;
-    if (pending) unshareFinalizedBoards([pending.board]);
+    if (!pending?.ready) return;
+    unshareFinalizedBoards([pending.board]);
     set({ pendingBoardUndo: null });
+    // 메모의 사진은 휴지통 행이 쥔다. 휴지통에 가지 않는 판 배경만 치운다.
+    sweepFiles(pending.rows.notes.map((n) => n.attachmentRef));
   },
 
   toggleSystemBoard: async () => {
@@ -3919,7 +3992,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const wx = (sx - v.x) / v.scale - INDEX_WIDTH / 2;
     const wy = (sy - v.y) / v.scale - INDEX_HEIGHT / 2;
     const { x, y } = avoidCenterOverlap(wx, wy, INDEX_WIDTH, INDEX_HEIGHT, get().cards, visibleWorldRect(v, sx, sy));
-    return get().addIndexAt(x, y);
+    return revealNewCard(get().addIndexAt(x, y), viewportSize);
   },
 
   addCardAtViewportCenter: (toolId, viewportSize) => {
@@ -3931,7 +4004,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const wx = (sx - v.x) / v.scale - cardW / 2;
     const wy = (sy - v.y) / v.scale - 20;
     const { x, y } = avoidCenterOverlap(wx, wy, cardW, cardH, get().cards, visibleWorldRect(v, sx, sy));
-    return get().addCardAt(toolId, x, y);
+    return revealNewCard(get().addCardAt(toolId, x, y), viewportSize);
   },
 
   moveCard: (id, x, y) => {
@@ -4148,7 +4221,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const wx = (sx - v.x) / v.scale - FRAME_DEFAULT_WIDTH / 2;
     const wy = (sy - v.y) / v.scale - 20;
     const { x, y } = avoidCenterOverlap(wx, wy, FRAME_DEFAULT_WIDTH, FRAME_DEFAULT_HEIGHT, get().cards, visibleWorldRect(v, sx, sy));
-    return get().addFrameAt(x, y);
+    return revealNewCard(get().addFrameAt(x, y), viewportSize);
   },
 
   resolveMembership: (cardIds, attachIds = cardIds) => {
@@ -5823,7 +5896,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const release = await markServerDeletes(doomed, true);
     filesInFlight.add(inFlight);
     try {
-      const snap = await storage.removeFolderCascade(id);
+      const snap = await storage.removeFolderCascade(id, await readDoomedBoards(doomed.map((b) => b.id)));
       const prev = get().pendingFolderUndo;
       const expiresAt = Date.now() + BOARD_UNDO_MS;
       set({
@@ -5831,8 +5904,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         folders: await storage.loadFolders(),
         boards: await storage.loadBoards(),
       });
+      notifyNoteChanges();
+      void get().refreshTrashCount();
       // 직전 되돌리기는 확정한다 — 스택은 하나만 둔다.
-      if (prev) {
+      if (prev && !prev.undoing) {
         unshareFinalizedBoards(prev.boards);
         sweepFiles(prev.notes.map((n) => n.attachmentRef));
       }
@@ -5855,31 +5930,28 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   undoFolderRemove: async () => {
     const pending = get().pendingFolderUndo;
-    if (!pending) return;
+    if (!pending || pending.undoing) return;
     // 미러 행을 다시 쓸 때까지 사진 파일을 쥐다 — 그 사이 청소가 지우지 않게.
     const holding = pending.notes.map((n) => n.attachmentRef);
     filesInFlight.add(holding);
-    set({ pendingFolderUndo: null });
+    // 보드 하나를 되돌릴 때와 같다 — 기간을 비우면 그 틈에 낀 sync가 서버 사본을 지운다.
+    const undoing = { ...pending, undoing: true };
+    set({ pendingFolderUndo: undoing });
     const storage = useStorage.getState();
     if (!storage.initialized) await storage.init();
-    const db = getDB();
     try {
-      await db.folders.bulkPut(pending.folders);
-      await db.boards.bulkPut(pending.boards);
+      await restoreBoardRows(pending.boards, pending, pending.folders);
       await cancelServerDeletes(pending.boards);
-      await storage.forgetDeletedBoards(pending.boards.map((b) => b.id));
-      await db.notes.bulkPut(pending.notes);
     } finally {
       filesInFlight.delete(holding);
+      if (get().pendingFolderUndo === undoing) set({ pendingFolderUndo: null });
     }
-    if (pending.connections.length) await db.connections.bulkPut(pending.connections);
-    if (pending.embeddings.length) await db.embeddings.bulkPut(pending.embeddings);
     set({ folders: await storage.loadFolders(), boards: await storage.loadBoards() });
   },
 
   clearFolderUndo: () => {
     const pending = get().pendingFolderUndo;
-    if (!pending) return;
+    if (!pending || pending.undoing) return;
     unshareFinalizedBoards(pending.boards);
     set({ pendingFolderUndo: null });
     sweepFiles(pending.notes.map((n) => n.attachmentRef));

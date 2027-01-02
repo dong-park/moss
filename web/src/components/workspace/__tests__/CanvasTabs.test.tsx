@@ -203,4 +203,34 @@ describe("finder-folders N7 · CanvasTabs", () => {
     expect(tabLabels()).toEqual(["이직 고민"]);
     expect(screen.queryByText("기본 보드")).toBeNull();
   });
+
+  it("탭에는 아이콘 없이 이름만 보인다", () => {
+    mount();
+    goTo("b1");
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab.querySelector("svg")).toBeNull();
+      expect(tab.textContent).toBe(tab.getAttribute("data-canvas-tab-name"));
+    }
+  });
+
+  it("이름의 좌우 여백이 고르다(닫기 버튼이 보이면 오른쪽 여백은 ✕가 채운다)", () => {
+    mount();
+    // 기본 캔버스 하나: 닫기 버튼이 없으니 좌우가 같다. 44px 로 넓어진 상자에서도 가운데다.
+    const only = screen.getByRole("tab");
+    expect(only.className).toMatch(/(^| )px-2\.5( |$)/);
+    expect(only.className).toContain("justify-center");
+
+    goTo("b1");
+    const [inactive, active] = screen.getAllByRole("tab");
+    expect(inactive.className).toMatch(/(^| )px-2\.5( |$)/);
+    // ✕: 글리프 여백 4px + mr-1.5(6px) = 왼쪽 여백 10px.
+    expect(active.className).toMatch(/(^| )pl-2\.5( |$)/);
+    expect(active.className).toMatch(/(^| )pr-1( |$)/);
+    expect(screen.getByRole("button", { name: "식전영상 닫기" }).className).toMatch(/(^| )mr-1\.5( |$)/);
+    // 터치: ✕ 상자가 44px(글리프 양옆 16px)라 이름 왼쪽도 16px(px-4)로 맞춘다.
+    expect(inactive.className).toContain("pointer-coarse:px-4");
+    expect(active.className).toContain("pointer-coarse:pl-4");
+    expect(active.className).toContain("pointer-coarse:pr-0");
+    expect(screen.getByRole("button", { name: "식전영상 닫기" }).className).toContain("pointer-coarse:mr-0");
+  });
 });

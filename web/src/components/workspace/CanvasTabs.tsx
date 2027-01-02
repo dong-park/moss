@@ -9,7 +9,6 @@ import { useCanvasTabs } from "@/state/canvasTabs";
 import { useExportStore } from "@/state/exportStore";
 import type { Board } from "@/state/db/schema";
 import { BoardPicker } from "./BoardPicker";
-import { CanvasGlyph } from "@/components/finder/glyphs";
 import { CloseIcon } from "@/components/icons";
 import { glassBar } from "@/design/canvasControls";
 import { isCommitEnter, useImeSafeBlur } from "./ime";
@@ -180,9 +179,14 @@ export function CanvasTabs({
                       onClick={() => void navigateToBoard(board.id)}
                       onDoubleClick={() => startEdit(board)}
                       title={label}
-                      className="flex min-w-0 cursor-pointer items-center gap-1.5 py-1 pl-2.5 pr-1.5"
+                      className={[
+                        "flex min-w-0 cursor-pointer items-center justify-center py-1",
+                        // 좌우 여백은 같다. ✕가 보이는 탭은 ✕의 여백이 오른쪽을 채운다.
+                        // 터치의 ✕ 상자는 44px(글리프 양옆 16px)라 왼쪽도 그만큼 준다.
+                        onlyDefault || !active ? "px-2.5 pointer-coarse:px-4" : "pl-2.5 pr-1 pointer-coarse:pl-4 pointer-coarse:pr-0",
+                        !onlyDefault && !active ? "group-hover:pr-1" : "",
+                      ].join(" ")}
                     >
-                      <CanvasGlyph small system={board.id === SYSTEM_BOARD_ID || board.isSystem} />
                       <span className="truncate">{label}</span>
                     </button>
                   )}
@@ -199,8 +203,8 @@ export function CanvasTabs({
                         "flex h-5 shrink-0 cursor-pointer items-center justify-center rounded text-text-soft transition-colors hover:bg-panel hover:text-text",
                         // 고르지 않은 탭의 ✕는 자리를 차지하지 않다가 올리거나 포커스하면 펼친다.
                         active
-                          ? "mr-1 w-5"
-                          : "mr-0 w-0 overflow-hidden group-hover:mr-1 group-hover:w-5 focus-visible:mr-1 focus-visible:w-5",
+                          ? "mr-1.5 w-5 pointer-coarse:mr-0"
+                          : "mr-0 w-0 overflow-hidden group-hover:mr-1.5 group-hover:w-5 focus-visible:mr-1.5 focus-visible:w-5",
                       ].join(" ")}
                     >
                       <CloseIcon size={12} aria-hidden="true" />

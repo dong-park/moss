@@ -189,7 +189,7 @@ describe("useStorage boards & connections & settings", () => {
     await useStorage.getState().init();
   });
 
-  it("saveBoard / loadBoards / removeBoard (orphans children to null)", async () => {
+  it("saveBoard / loadBoards / removeBoard (메모는 휴지통으로)", async () => {
     const s = useStorage.getState();
     await s.saveBoard({ id: "b1", name: "보드 1" });
     await s.saveBoard({ id: "b2", name: "보드 2" });
@@ -200,8 +200,8 @@ describe("useStorage boards & connections & settings", () => {
 
     await s.removeBoard("b1");
     expect(await s.loadBoards()).toHaveLength(1);
-    const orphaned = await s.loadCards(null);
-    expect(orphaned.map((n) => n.id)).toContain("n1");
+    expect(await s.loadAllNotes()).toEqual([]); // 기본 보드로 옮기지 않는다
+    expect((await s.listTrash()).map((e) => [e.id, e.boardName])).toEqual([["n1", "보드 1"]]);
   });
 
   it("loadConnections filters by noteIds", async () => {

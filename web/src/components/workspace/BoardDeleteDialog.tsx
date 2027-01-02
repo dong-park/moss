@@ -32,7 +32,7 @@ export function BoardDeleteDialog() {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[var(--z-overlay)] bg-black/30" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-[var(--z-modal)] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-bg p-5 shadow-card-lift focus:outline-none"
+          className="fixed left-1/2 top-1/2 z-[var(--z-modal)] w-[min(360px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-bg p-5 shadow-card-lift focus:outline-none"
           aria-describedby={undefined}
         >
           <Dialog.Title className="text-base font-semibold text-text">
@@ -55,14 +55,14 @@ export function BoardDeleteDialog() {
             <button
               type="button"
               onClick={close}
-              className="cursor-pointer rounded-md px-3 py-1.5 text-sm text-text-muted transition-colors hover:bg-panel"
+              className="cursor-pointer rounded-md px-3 py-1.5 pointer-coarse:min-h-[44px] pointer-coarse:px-4 text-sm text-text-muted transition-colors hover:bg-panel"
             >
               {t("workspace.boardPicker.deleteCancel")}
             </button>
             <button
               type="button"
               onClick={() => void confirm()}
-              className="cursor-pointer rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
+              className="cursor-pointer rounded-md bg-red-600 px-3 py-1.5 pointer-coarse:min-h-[44px] pointer-coarse:px-4 text-sm font-medium text-white transition-opacity hover:opacity-90"
               data-board-delete-confirm
             >
               {t("workspace.boardPicker.deleteConfirmAction")}

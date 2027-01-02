@@ -35,7 +35,7 @@ export function BoardUndoToast() {
     <div
       role="status"
       data-board-undo-toast
-      className="fixed bottom-6 left-1/2 z-[var(--z-toast)] -translate-x-1/2 flex items-center gap-3 rounded-lg border border-border bg-bg px-4 py-2.5 text-sm text-text shadow-card-lift"
+      className="fixed bottom-6 left-1/2 z-[var(--z-toast)] -translate-x-1/2 flex max-w-[calc(100vw-16px)] items-center gap-3 whitespace-nowrap rounded-lg border border-border bg-bg px-4 py-2.5 text-sm text-text shadow-card-lift"
     >
       <span className="text-text-muted">
         {t("workspace.boardPicker.deletedToast")} · {secondsLeft}s
@@ -44,7 +44,7 @@ export function BoardUndoToast() {
         type="button"
         onClick={() => void undo()}
         disabled={!pending.ready}
-        className="cursor-pointer rounded-md px-2 py-1 text-sm font-medium text-accent-lime transition-colors hover:bg-panel disabled:cursor-default disabled:opacity-50"
+        className="cursor-pointer rounded-md px-2 py-1 text-sm font-medium pointer-coarse:min-h-[44px] pointer-coarse:px-3 text-accent-lime transition-colors hover:bg-panel disabled:cursor-default disabled:opacity-50"
         data-board-undo-button
       >
         {t("workspace.boardPicker.undo")}
@@ -54,7 +54,7 @@ export function BoardUndoToast() {
         onClick={clear}
         disabled={!pending.ready}
         aria-label="dismiss"
-        className="cursor-pointer rounded-md px-2 py-1 text-xs text-text-soft transition-colors hover:bg-panel disabled:cursor-default disabled:opacity-50"
+        className="cursor-pointer rounded-md px-2 py-1 text-xs pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] text-text-soft transition-colors hover:bg-panel disabled:cursor-default disabled:opacity-50"
       >
         ×
       </button>

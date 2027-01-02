@@ -1,12 +1,15 @@
 import { useEffect, type RefObject } from "react";
 import { MIN_SCALE, MAX_SCALE, useWorkspace } from "@/state/workspace";
 
+import { isPenDevice, isPalmTouch } from "@/state/marker/penInput";
+import { strokeOwnerOf } from "@/state/marker/strokeOwner";
 import { activeResizePointerId, cancelActiveResize } from "./resizeSession";
 import { finishMobileConnection, useMobileCanvas } from "./mobileCanvas";
 import { markZoomGesture } from "./zoomGesture";
 
+type WorkspaceState = ReturnType<typeof useWorkspace.getState>;
 type Point = { clientX: number; clientY: number };
-export type TouchDrag = { move: (point: Point) => void; end: () => void; cancel: () => void };
+export type TouchDrag = { move: (point: Point) => void; end: () => void; /** restore면 끌기 전 자리로 되돌린다(손바닥이 끈 것). */ cancel: (restore?: boolean) => void };
 // DOM registration keeps touch on the same drag/drop implementation as mouse input.
 export const touchCardDrags = new WeakMap<HTMLElement, (point: Point) => TouchDrag | undefined>();
 const INTERACTIVE = "input, textarea, button, a, select, [contenteditable='true'], [data-textbox-toolbar], [data-canvas-control]";
@@ -20,6 +23,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
     const resizeBlocked = new Set<number>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let drag: TouchDrag | undefined;
+    let beforeDrag: Pick<WorkspaceState, "selectedIds" | "selectedWallStrokeIds" | "selectedConnectionId"> | undefined;
     let card: HTMLElement | null = null;
     let origin: Point | undefined;
     let pending = false;
@@ -29,14 +33,37 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
     let connectionClickUntil = 0;
     let pinchMin = MIN_SCALE;
     const clearTimer = () => { clearTimeout(timer); timer = undefined; };
-    const cancelDrag = () => { clearTimer(); drag?.cancel(); drag = undefined; pending = false; card = null; };
+    const cancelDrag = (restore = false) => {
+      clearTimer();
+      drag?.cancel(restore);
+      if (drag && restore && beforeDrag) useWorkspace.setState(beforeDrag);
+      drag = undefined;
+      pending = false;
+      card = null;
+    };
     const geometry = () => {
       const [a, b] = [...points.values()];
       return { x: b ? (a.clientX + b.clientX) / 2 : a.clientX, y: b ? (a.clientY + b.clientY) / 2 : a.clientY, distance: b ? Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) : 0 };
     };
+    const track = (e: PointerEvent) => {
+      points.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+      suppressUntil = Date.now() + 800;
+      e.preventDefault();
+      e.stopPropagation();
+      root.setPointerCapture?.(e.pointerId);
+    };
     const down = (e: PointerEvent) => {
-      // 마카·천을 든 터치는 벽 획 레이어가 그린다. 여기서 막으면 두 손가락 뒤에도 획이 안 남는다.
-      if (useWorkspace.getState().heldTool) return;
+      if (useWorkspace.getState().heldTool) {
+        // 펜이 닿은 적 없는 기기에서는 손가락도 그린다 — 벽 획 레이어가 받는다.
+        if (e.pointerType !== "touch" || !isPenDevice()) return;
+        // 펜을 쓰는 기기에서는 손가락이 그렸을 자리 어디서나 화면만 옮긴다. 메모는 고르지도 끌지도 않는다.
+        if (!points.size && strokeOwnerOf(e.target, root).kind === "none") return;
+        track(e);
+        cancelDrag();
+        blankTap = false;
+        if (points.size === 1) pinchMin = Math.min(useWorkspace.getState().viewport.scale, MIN_SCALE);
+        return;
+      }
       const connecting = useMobileCanvas.getState().operation.kind === "connect";
       if (e.pointerType !== "touch" && !connecting) return;
       if (!connecting) connectionClickUntil = 0;
@@ -66,11 +93,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       if (!connecting && !blankLink && target.closest(INTERACTIVE)) return;
       const host = target.closest<HTMLElement>("[data-card-id]");
       if (!host && target !== root && !points.size) return;
-      points.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
-      suppressUntil = Date.now() + 800;
-      e.preventDefault();
-      e.stopPropagation();
-      root.setPointerCapture?.(e.pointerId);
+      track(e);
       if (points.size > 1) { blankTap = false; cancelDrag(); return; }
       pinchMin = Math.min(useWorkspace.getState().viewport.scale, MIN_SCALE);
       card = host;
@@ -82,6 +105,8 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
         const start = origin;
         timer = setTimeout(() => {
           pending = false;
+          const { selectedIds, selectedWallStrokeIds, selectedConnectionId } = useWorkspace.getState();
+          beforeDrag = { selectedIds, selectedWallStrokeIds, selectedConnectionId };
           drag = touchCardDrags.get(pressedCard)?.(start);
         }, 400);
       }
@@ -146,7 +171,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
         drag?.end();
         drag = undefined;
       }
-      cancelDrag();
+      cancelDrag(isPalmTouch(e.pointerId));
       blankTap = false;
       points.delete(e.pointerId);
       if (root.hasPointerCapture?.(e.pointerId)) root.releasePointerCapture(e.pointerId);

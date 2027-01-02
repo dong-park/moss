@@ -12,6 +12,7 @@ import {
 } from "@/state/workspace";
 import { useToasts } from "@/state/notifications";
 import { useT } from "@/i18n/Provider";
+import { usePalmGuard } from "@/state/marker/penInput";
 import { useTouchCanvas } from "./touchCanvas";
 import { markZoomGesture, useSettledScale } from "./zoomGesture";
 import { DraggableCard, frameMarqueeStarts } from "./DraggableCard";
@@ -159,6 +160,7 @@ export function Canvas() {
   const cards = useWorkspace((s) => s.cards);
   const currentBoardId = useWorkspace((s) => s.currentBoardId);
   const wallStrokeCount = useWallStrokeCount();
+  usePalmGuard();
   useTouchCanvas(canvasRef, currentBoardId);
   const boardTransitioning = useWorkspace((s) => s.boardTransitioning);
   const simpleMode = useWorkspace((s) => s.simpleMode);

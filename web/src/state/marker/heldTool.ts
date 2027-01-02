@@ -8,6 +8,7 @@
 
 import type { HandwritingStroke } from "../cardContent";
 import type { WallStroke } from "../db/schema";
+import { canPointerDraw } from "./penInput";
 import type { MarkerColor } from "./tokens";
 
 export type HeldTool =
@@ -33,7 +34,7 @@ export function isToolHeld(tool: HeldTool): boolean {
 /**
  * 이 입력이 그릴 도구 — D5=A.
  *
- * 들고 있는 것이 있으면 그것이 그린다(마우스·손가락·펜 가리지 않는다).
+ * 들고 있는 것이 있으면 그것이 그린다. 펜을 쓰는 기기에서 손가락은 들고 있어도 그리지 않는다.
  * 아무것도 안 들었어도 태블릿 펜(`pointerType === "pen"`)이 닿으면 마지막에 쓴 마카로 그린다.
  * 안 들었을 때 손가락·마우스는 null — 포스트잇 이동·화면 이동·고르기 상자로 간다.
  */
@@ -42,6 +43,7 @@ export function drawingToolFor(
   pointerType: string,
   lastMarkerColor: MarkerColor,
 ): HeldMarker | { kind: "cloth" } | null {
+  if (!canPointerDraw(pointerType)) return null;
   if (heldTool) return heldTool;
   if (pointerType === "pen") return { kind: "marker", color: lastMarkerColor };
   return null;
