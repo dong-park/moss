@@ -75,7 +75,8 @@
   line-height: 14px;
 }
 
-/* 우상단 도구 모음: 모노크롬 단일 캡슐 + 기본은 아바타(동)만 보이고 hover/focus 시 왼쪽으로 펼쳐진다. */
+/* 우상단 도구 모음: 모노크롬 단일 캡슐 + 기본은 아바타(동)만 보이고 왼쪽으로 펼쳐진다.
+   마우스는 hover/focus 로 펼친다. 손가락(data-touch)은 누른 자리에 hover·focus 가 남아 안 접히므로 data-expanded 로만 펼친다. */
 .topBar {
   display: flex;
   align-items: center;
@@ -95,7 +96,7 @@
   transition: max-width 200ms ease, max-height 200ms ease, opacity 150ms ease;
 }
 
-.topBar:not([data-expanded="true"]):not(:hover):not(:focus-within):not(:has([data-share-trigger][aria-expanded="true"])) > :not([data-account-menu]) {
+.topBar:not([data-expanded="true"], :not([data-touch="true"]):is(:hover, :focus-within), :has([data-share-trigger][aria-expanded="true"])) > :not([data-account-menu]) {
   max-width: 0;
   max-height: 0;
   padding: 0;
@@ -106,19 +107,18 @@
   pointer-events: none;
 }
 
-.topBar[data-expanded="true"],
-.topBar:hover,
-.topBar:focus-within,
-.topBar:has([data-share-trigger][aria-expanded="true"]) {
+/* 손가락 화면은 누르는 자리가 44px 라, 접혔을 때 동그랗게 남도록 좌우 여백을 뺀다. */
+.topBar[data-touch="true"]:not([data-expanded="true"]) {
+  padding: 0;
+}
+
+.topBar:is([data-expanded="true"], :not([data-touch="true"]):is(:hover, :focus-within), :has([data-share-trigger][aria-expanded="true"])) {
   gap: 10px;
   padding: 4px 5px 4px 6px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.06);
 }
 
-.topBar[data-expanded="true"] > :not([data-account-menu]),
-.topBar:hover > :not([data-account-menu]),
-.topBar:focus-within > :not([data-account-menu]),
-.topBar:has([data-share-trigger][aria-expanded="true"]) > :not([data-account-menu]) {
+.topBar:is([data-expanded="true"], :not([data-touch="true"]):is(:hover, :focus-within), :has([data-share-trigger][aria-expanded="true"])) > :not([data-account-menu]) {
   max-width: 560px;
   max-height: 44px;
   opacity: 1;
@@ -172,18 +172,7 @@
   position: relative;
 }
 
-.topBar[data-expanded="true"] > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
-.topBar:hover > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
-.topBar:focus-within > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
-.topBar:has([data-share-trigger][aria-expanded="true"]) > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
-.topBar[data-expanded="true"] > [role="tablist"]::before,
-.topBar:hover > [role="tablist"]::before,
-.topBar:focus-within > [role="tablist"]::before,
-.topBar:has([data-share-trigger][aria-expanded="true"]) > [role="tablist"]::before,
-.topBar[data-expanded="true"] > [data-account-menu]::before,
-.topBar:hover > [data-account-menu]::before,
-.topBar:focus-within > [data-account-menu]::before,
-.topBar:has([data-share-trigger][aria-expanded="true"]) > [data-account-menu]::before {
+.topBar:is([data-expanded="true"], :not([data-touch="true"]):is(:hover, :focus-within), :has([data-share-trigger][aria-expanded="true"])) > :is([data-save-feedback][data-quiet="false"] ~ [data-share-root], [role="tablist"], [data-account-menu])::before {
   content: "";
   position: absolute;
   left: -5px;
@@ -195,14 +184,15 @@
   pointer-events: none;
 }
 
+/* 접을 수 없는 터치 화면(폰·로그인 전)은 늘 펼쳐 둔다. */
 @media (hover: none), (pointer: coarse) {
-  .topBar {
+  .topBar:not([data-touch="true"]) {
     gap: 10px;
     padding: 4px 5px 4px 6px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.06);
   }
 
-  .topBar > :not([data-account-menu]) {
+  .topBar:not([data-touch="true"]) > :not([data-account-menu]) {
     max-width: 560px !important;
     max-height: 44px !important;
     opacity: 1 !important;
@@ -212,9 +202,9 @@
     padding-right: revert;
   }
 
-  .topBar > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
-  .topBar > [role="tablist"]::before,
-  .topBar > [data-account-menu]::before {
+  .topBar:not([data-touch="true"]) > [data-save-feedback][data-quiet="false"] ~ [data-share-root]::before,
+  .topBar:not([data-touch="true"]) > [role="tablist"]::before,
+  .topBar:not([data-touch="true"]) > [data-account-menu]::before {
     content: "";
     position: absolute;
     left: -5px;
@@ -225,6 +215,20 @@
     background: rgba(17, 17, 17, 0.1);
     pointer-events: none;
   }
+}
+
+/* 끊긴 공유 벽은 계정 단추 위의 점으로만 알린다. 글자는 펼쳤을 때 보인다. */
+.topBar[data-offline="true"] > [data-account-menu]::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 15px);
+  right: calc(50% - 15px);
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  border: 1.5px solid #fff;
+  background: #ff9f0a;
+  pointer-events: none;
 }
 
 /* 폰 캔버스: 위 캡슐은 계정 단추만 남긴다. 공유·보기 전환은 계정 메뉴로 간다.

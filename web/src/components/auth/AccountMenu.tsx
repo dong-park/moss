@@ -27,10 +27,12 @@ const getServerFalse = () => false;
  * 우상단 계정 아이콘 → 이름 + (데스크톱 앱 설정) + 연결된 앱 + 로그아웃 메뉴 (spec/logout.md).
  * 확인 창은 없다 — 로그아웃해도 이 기기의 보드는 남고, 공유 연결은 CollabSession이 끊는다.
  * 폰 캔버스에서는 화면에서 숨긴 도구(공유·표·전체 보기·휴지통·간편모드·내보내기)를 이 메뉴에 모은다.
+ * `onReveal` 이 있으면 접힌 막대다 — 누르면 메뉴 대신 막대를 펼친다.
  */
-export function AccountMenu() {
+export function AccountMenu({ onReveal }: { onReveal?: () => void }) {
   const t = useT();
   const user = useAuth((s) => s.user);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
   const compact = useCompactControls();
   const isCanvas = useWorkspace((s) => s.view === "canvas");
@@ -44,7 +46,13 @@ export function AccountMenu() {
 
   return (
     <>
-    <DropdownMenu.Root>
+    <DropdownMenu.Root
+      open={menuOpen}
+      onOpenChange={(next) => {
+        if (next && onReveal) onReveal();
+        else setMenuOpen(next);
+      }}
+    >
       <DropdownMenu.Trigger asChild>
         <button
           type="button"
