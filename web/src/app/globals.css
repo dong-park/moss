@@ -531,6 +531,15 @@ html[data-desktop="1"] [data-canvas-root="true"] {
 [data-frame-line] {
   --frame-fill: #ffffff;
 }
+/* 판 전체를 덮는 연결선·확정 벽 획 층은 따로 합성해야 크롬이 카드가 움직일 때마다 층을 다시 나누지 않는다.
+ * WebKit 에는 주지 않는다 — 그 위의 카드마다 층이 생겨 메모리가 두 배가 넘는다(아이패드).
+ * 방금 그은 획·쓰는 중인 선 svg 에도 주지 않는다. */
+@supports not (font: -apple-system-body) {
+  [data-connector-layer],
+  [data-wall-stroke-layer] {
+    will-change: transform;
+  }
+}
 [data-zoom-tier="far"] [data-frame-label] {
   font-size: 16px;
   font-weight: 800;
