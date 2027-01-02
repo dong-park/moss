@@ -4,9 +4,10 @@ import { FinderWindow } from "@/components/finder/FinderWindow";
 import { takeFinderOpenRequest, useFinder } from "@/components/finder/finderStore";
 import { FolderUndoToast } from "@/components/finder/FolderUndoToast";
 import { MobileFinderButton } from "@/components/finder/MobileFinderButton";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { SaveFeedback } from "./SaveFeedback";
+import { useCoarsePointer } from "./useCoarsePointer";
 import { useCompactControls } from "./useCompactControls";
 import { Canvas } from "@/components/workspace/Canvas";
 import { MemoTable } from "@/components/workspace/table/MemoTable";
@@ -35,6 +36,8 @@ import { AccountMenu } from "@/components/auth/AccountMenu";
 import { DesktopSettingsControl } from "@/components/workspace/DesktopSettingsDialog";
 import { OfflineBadge } from "@/components/presence/OfflineBadge";
 import { setBoardNavigator, useWorkspace } from "@/state/workspace";
+import { useAuth } from "@/state/auth";
+import { useCollab } from "@/state/collab";
 import { useOnlineStatus } from "@/state/network";
 import { boardSavePhase, useSaveFeedback } from "@/state/saveFeedback";
 import { normalizeBoardId } from "@/state/boardIds";
@@ -217,7 +220,23 @@ export function WorkspaceShell() {
     useSaveFeedback((s) => s.boards[normalizeBoardId(currentBoardId)]),
   );
   const online = useOnlineStatus();
-  const forceExpandTopBar = savePhase === "error" || !online;
+  // 폰은 접는 막대가 없어 오프라인 글자를 그대로 띄운다. 그 밖에는 계정 단추의 점으로 알린다.
+  const forceExpandTopBar = savePhase === "error" || (compactControls && !online);
+  const offlineDot = useCollab((s) => s.boardId !== null) && !online && !compactControls;
+  // 계정 단추가 없으면(로그인 전) 펼칠 손잡이가 없으므로 접지 않는다.
+  const signedIn = useAuth((s) => s.user !== null);
+  const touchTopBar = useCoarsePointer() && signedIn && !compactControls;
+  const topBarRef = useRef<HTMLDivElement>(null);
+  const [topBarOpen, setTopBarOpen] = useState(false);
+  const topBarExpanded = forceExpandTopBar || (touchTopBar && topBarOpen);
+  useEffect(() => {
+    if (!topBarOpen) return;
+    const close = (e: PointerEvent) => {
+      if (!topBarRef.current?.contains(e.target as Node)) setTopBarOpen(false);
+    };
+    document.addEventListener("pointerdown", close, true);
+    return () => document.removeEventListener("pointerdown", close, true);
+  }, [topBarOpen]);
 
   // spec/simple-mode AC-1 + macOS desktop overlay:
   // `?desktop=1`(또는 사전 주입 플래그)은 데스크톱 모드 + 간편모드를 함께 켠다.
@@ -295,9 +314,15 @@ export function WorkspaceShell() {
             <div className={isCanvas ? "contents" : "flex min-h-0 flex-col"}>
               {!simpleMode && (
                 <div
+                  ref={topBarRef}
                   data-workspace-editor-header
                   data-testid="workspace-controls"
-                  data-expanded={isCanvas ? (forceExpandTopBar ? "true" : "false") : undefined}
+                  data-expanded={isCanvas ? (topBarExpanded ? "true" : "false") : undefined}
+                  data-touch={isCanvas && touchTopBar ? "true" : undefined}
+                  data-offline={isCanvas && offlineDot ? "true" : undefined}
+                  onKeyUp={(e) => {
+                    if (e.key === "Tab" && touchTopBar) setTopBarOpen(true);
+                  }}
                   data-compact={isCanvas && compactControls ? "true" : undefined}
                   className={
                     isCanvas
@@ -309,7 +334,11 @@ export function WorkspaceShell() {
                   <OfflineBadge />
                   <ShareControlMount />
                   <ViewToggle />
-                  <AccountMenu />
+                  <AccountMenu
+                    onReveal={
+                      isCanvas && touchTopBar && !topBarExpanded ? () => setTopBarOpen(true) : undefined
+                    }
+                  />
                 </div>
               )}
               {isCanvas ? <Canvas /> : <MemoTable />}
