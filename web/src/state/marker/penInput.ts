@@ -8,6 +8,8 @@
  *    한 번 거른 터치는 펜을 뗀 뒤에도 그 손을 뗄 때까지 거른다.
  * 3. 펜을 뗀 직후에 닿은 터치는 획 사이에 내려앉은 손바닥일 수 있다. 화면 이동만 하고 고르지 않는다.
  * 4. 획이나 3의 터치 뒤에 브라우저가 이어 보내는 마우스 이벤트는 삼킨다 — 방금 쓴 획을 고르지 않게 한다.
+ * 5. 펜이 쓰는 동안의 touchmove는 막는다. 막지 않으면 iPadOS 손글씨 입력(Scribble)이 이어 쓰는
+ *    획을 가로채 페이지에 보내지 않는다(WebKit 217430). 글 입력칸에 닿은 펜은 그대로 둔다.
  * ───────────────────────────────────────────────────────────── */
 
 import { useEffect, useSyncExternalStore } from "react";
@@ -67,6 +69,8 @@ const afterPenTouches = new Set<number>();
 let lastPenUpAt = -Infinity;
 /** 마지막 누름에 이어 오는 마우스 이벤트를 삼킬까. 다음 누름에서 풀린다. */
 let muteMouse = false;
+/** 지금 닿아 있는 펜이 획을 쓰는 중인가. */
+let penWriting = false;
 let lastDownType = "";
 let cancelling = false;
 
@@ -88,6 +92,12 @@ export function isAfterPenTouch(pointerId: number): boolean {
 /** 이번 누름은 쓰기나 이동이다 — 이어 오는 mousedown·click을 아무도 못 보게 한다. */
 export function muteFollowingMouse(): void {
   muteMouse = true;
+}
+
+/** 펜이 획을 쓰기 시작했다. */
+export function startPenWriting(): void {
+  penWriting = true;
+  muteFollowingMouse();
 }
 
 function onMouse(e: MouseEvent): void {
@@ -127,8 +137,10 @@ function onPenDown(id: number): void {
 
 function onDown(e: PointerEvent): void {
   lastDownType = e.pointerType;
-  muteMouse = false;
+  // 쓰는 중에 닿은 손바닥은 새 누름이 아니다.
+  if (e.pointerType !== "touch" || pens.size === 0) muteMouse = false;
   if (e.pointerType === "pen") {
+    penWriting = false;
     onPenDown(e.pointerId);
     return;
   }
@@ -153,7 +165,10 @@ function onEnd(e: PointerEvent): void {
   if (palms.has(e.pointerId)) swallow(e);
   // 포인터 캡처가 풀리거나 다른 요소로 옮겨 간 것은 뗀 것이 아니다.
   if (e.type === "lostpointercapture") return;
-  if (pens.delete(e.pointerId)) lastPenUpAt = Date.now();
+  if (pens.delete(e.pointerId)) {
+    lastPenUpAt = Date.now();
+    penWriting = false;
+  }
   touches.delete(e.pointerId);
   palms.delete(e.pointerId);
 }
@@ -174,6 +189,7 @@ function onTouch(e: TouchEvent): void {
       if (pens.size > 0) palmTouchIds.add(t.identifier);
     }
     if (palmTouchIds.has(t.identifier)) blocked = true;
+    if (e.type === "touchmove" && penWriting && isStylus(t)) blocked = true;
     if (e.type === "touchend" || e.type === "touchcancel") {
       touchIds.delete(t.identifier);
       palmTouchIds.delete(t.identifier);
@@ -195,6 +211,7 @@ function reset(): void {
   palmTouchIds.clear();
   afterPenTouches.clear();
   lastPenUpAt = -Infinity;
+  penWriting = false;
   muteMouse = false;
 }
 
