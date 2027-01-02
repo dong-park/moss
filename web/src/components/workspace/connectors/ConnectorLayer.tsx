@@ -197,8 +197,7 @@ export function ConnectorLayer() {
       width={1}
       height={1}
       className="absolute left-0 top-0"
-      // willChange: 판 전체를 덮는 이 층을 따로 합성해야 카드가 움직일 때 크롬이 층을 다시 나누지 않는다.
-      style={{ overflow: "visible", zIndex: 5, pointerEvents: "none", willChange: "transform" }}
+      style={{ overflow: "visible", zIndex: 5, pointerEvents: "none" }}
     >
       <defs>
         <marker

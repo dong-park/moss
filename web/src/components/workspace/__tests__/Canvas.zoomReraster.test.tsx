@@ -75,6 +75,15 @@ describe("확대 뒤 다시 래스터", () => {
     }
   });
 
+  it("WebKit 에서는 돌지 않는다", async () => {
+    vi.stubGlobal("CSS", { supports: () => true });
+    const hint = await mount();
+    zoom(2);
+    wait(200);
+    expect(hint()).toBe(RESTING);
+    vi.unstubAllGlobals();
+  });
+
   it("처음 그릴 때와 판 밀기에는 빼지 않는다", async () => {
     const hint = await mount();
     wait(300);

@@ -339,7 +339,7 @@ const NO_IDS: ReadonlySet<string> = new Set();
  * 벽 획을 그리는 svg 한 겹. 모든 겹이 같은 zIndex라 DOM 순서가 곧 쌓임 순서다.
  * 메모판(z auto)보다 위, 연결선(z 5)·카드(z 10)보다 아래.
  */
-function WallSvg({ children, style, ...rest }: React.ComponentProps<"svg">) {
+function WallSvg({ children, ...rest }: React.ComponentProps<"svg">) {
   return (
     <svg
       {...rest}
@@ -347,7 +347,7 @@ function WallSvg({ children, style, ...rest }: React.ComponentProps<"svg">) {
       width={1}
       height={1}
       className="absolute left-0 top-0"
-      style={{ overflow: "visible", zIndex: 1, pointerEvents: "none", ...style }}
+      style={{ overflow: "visible", zIndex: 1, pointerEvents: "none" }}
     >
       {children}
     </svg>
@@ -769,8 +769,7 @@ export const WallStrokeLayer = memo(function WallStrokeLayer({
 
   return (
     <>
-      {/* willChange: 확정 획 겹은 연결선 층과 같이 따로 합성한다. 방금 그은 획·쓰는 중인 선 겹에는 주지 않는다. */}
-      <WallSvg ref={svgRef} data-wall-stroke-layer="true" style={{ willChange: "transform" }}>
+      <WallSvg ref={svgRef} data-wall-stroke-layer="true">
         {erasedGhosts.map((ghost) => (
           <g
             key={ghost.key}
