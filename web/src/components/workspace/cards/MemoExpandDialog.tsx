@@ -10,12 +10,11 @@ import { ExpandedMarkdownEditor } from "./_shared/MarkdownEditor";
 import { DrawingLayer, type DrawingTool } from "./_shared/DrawingLayer";
 import { MemoExpandTitleSlot } from "./_shared/MemoExpandTitleSlot"; // FEAT-memo-title
 import { PhotoLightbox } from "./photo/PhotoLightbox"; // FEAT-photo-card
-import { MEMO_PAPER } from "./text/Content";
+import { memoPaperUrl } from "./_shared/memoPaper";
 import { memoFace } from "./text/face";
 import { parseHandwriting } from "@/state/cardContent";
 import { MEMO_CONTENT_WIDTH } from "./_shared/memoLayout";
 import styles from "./_shared/memoMobile.module.css";
-import { memoTint } from "../memoVariety";
 import { useVisualViewport } from "../useVisualViewport";
 import { useCompactControls } from "../useCompactControls";
 import { runEditFlush } from "@/state/editFlush";
@@ -33,9 +32,9 @@ import { compactControls } from "@/design/canvasControls";
  *
  * 종이 구조 (spec/memo-paper-expand):
  *  Dialog.Content가 곧 종이다 — 폭 min(792px,94vw) × 높이 PAPER_H, 모서리 6px.
- *  배경은 창을 열 때 한 번 정한다: paper 앞면이면 카드 앞면과 같은 text.png + 같은
- *  mask의 색조 층(multiply), 할 일·링크 앞면이면 흰 단색. 상자 그림자는 두지 않는다 —
- *  text.png의 투명 가장자리 밖으로 사각 틀이 비친다. paper 종이의 아래 padding은 종이
+ *  배경은 창을 열 때 한 번 정한다: paper 앞면이면 카드 앞면과 같은 색을 입힌
+ *  종이 그림, 할 일·링크 앞면이면 흰 단색. 상자 그림자는 두지 않는다 —
+ *  종이 그림의 투명 가장자리 밖으로 사각 틀이 비친다. paper 종이의 아래 padding은 종이
  *  높이의 17%로, 늘어난 text.png의 말린 모서리 위로 글자가 올라가지 않게 한다. 말린
  *  모서리가 없는 흰 종이는 아래 40px다. 높이 상한 100vh−88px는 종이 위·아래를 44px 이상
  *  비운다 — 위는 서식 버블, 아래는 버튼 줄 자리다.
@@ -96,12 +95,12 @@ export function MemoExpandDialog() {
   // 바뀌어도 종이가 갑자기 다른 색이 되지 않게.
   // id는 있는데 카드가 사라진 경우(삭제 등) — store 정리가 처리하지만 방어적으로 닫힘(open=false).
   const open = expandedCardId !== null && card !== null;
-  const [paper, setPaper] = useState<{ id: string; isPaper: boolean; tint: string; mode: "read" | "edit" } | null>(null);
+  const [paper, setPaper] = useState<{ id: string; isPaper: boolean; background: string; mode: "read" | "edit" } | null>(null);
   if (open && card && paper?.id !== card.id) {
     setPaper({
       id: card.id,
       isPaper: memoFace(card.content).t === "paper",
-      tint: memoTint(card.color),
+      background: `url("${memoPaperUrl(card.color)}") 0 0 / 100% 100% no-repeat`,
       // Keep the entry intent through rotation/resizing; switching layout must
       // not replace a live editor or unexpectedly open the keyboard.
       mode: compactControls(window.innerWidth, window.innerHeight) ? "read" : "edit",
@@ -189,7 +188,7 @@ export function MemoExpandDialog() {
             height: PAPER_H,
             padding: paperPadding(isPaper),
             borderRadius: 6,
-            background: isPaper ? MEMO_PAPER : "var(--color-card-base)",
+            background: isPaper ? paper?.background : "var(--color-card-base)",
             isolation: "isolate",
             ...(viewport ? { "--memo-viewport-height": `${viewport.height}px`, "--memo-viewport-top": `${viewport.top}px` } : {}),
           } as CSSProperties}
@@ -211,21 +210,6 @@ export function MemoExpandDialog() {
             </div>
           )}
           <div className="shrink-0 pb-2 empty:hidden"><SaveFeedback problemsOnly /></div>
-          {isPaper && (
-            <div
-              aria-hidden="true"
-              data-memo-tint
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background: paper?.tint,
-                mixBlendMode: "multiply",
-                zIndex: -1,
-                borderRadius: 6,
-                WebkitMask: MEMO_PAPER,
-                mask: MEMO_PAPER,
-              }}
-            />
-          )}
           {/* 펜·지우개·✕: 종이 박스 밖 오른쪽 아래(버블과 자리를 나눈다). Content의 자식이라
            * Radix의 body pointer-events:none 영향을 받지 않고 눌린다. */}
           {editable && <div

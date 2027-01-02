@@ -72,7 +72,7 @@ describe("moss/090 · 메모 앞면 썸네일", () => {
     renderCard("text", { content: "그냥 본문", editing: false, card: { title: "제목" } });
     await flush();
     expect(document.querySelector("[data-memo-thumb]")).toBeNull();
-    expect(document.querySelector("img")).toBeNull();
+    expect(document.querySelector("img:not([data-memo-paper])")).toBeNull();
     expect(resolveAttachment).not.toHaveBeenCalled();
   });
 
