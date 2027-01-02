@@ -179,9 +179,6 @@ export function Dock({
   const controlsBlocked = useWorkspace((s) => s.penMode || !!s.expandedCardId || (!!s.editingId && (!selected || linkUrl(selected) === null)));
   useEffect(() => { if (!touchControls) useMobileCanvas.getState().close(); }, [touchControls]);
   const [moreOpen, setMoreOpen] = useState(false);
-  // 폰: 평상시에는 + 하나만 보이고, 누르면 만들기 도구가 그 위로 펼쳐진다.
-  const [fanOpen, setFanOpen] = useState(false);
-  const fabRef = useRef<HTMLButtonElement>(null);
   const createdFromMenu = useRef(false);
   const dockRef = useRef<HTMLDivElement>(null);
   const attachDock = useCallback((el: HTMLDivElement | null) => {
@@ -419,25 +416,10 @@ export function Dock({
    */
   const createAtCenter = useCallback(
     (toolId: DockToolId) => {
-      if (compact) setFanOpen(false);
       createToolAtCenter(toolId, { compact, touchControls });
     },
     [compact, touchControls],
   );
-
-  // 펼친 도구 밖을 누르면 접는다. 더 보기 메뉴는 포털이라 따로 본다.
-  useEffect(() => {
-    if (!compact || !fanOpen) return;
-    const onDown = (e: PointerEvent) => {
-      const target = e.target as Element | null;
-      if (!target) return;
-      if (dockRef.current?.contains(target) || fabRef.current?.contains(target)) return;
-      if (target.closest("[data-radix-popper-content-wrapper]")) return;
-      setFanOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
-  }, [compact, fanOpen]);
 
   const LABELS: Record<string, string> = {
     "workspace.tool.frame": t("workspace.tool.frame"),
@@ -467,42 +449,10 @@ export function Dock({
   centerX = Math.max(dockWidth / 2 + EDGE_MARGIN, centerX);
   const dockLeft = centerX - dockWidth / 2;
 
-  const fab = compact && (
-    <button
-      ref={fabRef}
-      type="button"
-      data-canvas-control="dock"
-      data-dock-fab=""
-      aria-label={fanOpen ? t("workspace.dock.close") : t("workspace.dock.open")}
-      aria-expanded={fanOpen}
-      onClick={() => setFanOpen((v) => !v)}
-      // 데스크톱 독을 한 칸으로 접은 모양 — 같은 유리·둥글기.
-      className="fixed left-1/2 z-[var(--z-panel)] flex -translate-x-1/2 cursor-pointer items-center justify-center rounded-[22px] text-[30px] font-light leading-none text-[#111111] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-blue"
-      style={{
-        bottom: `calc(${layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`,
-        width: layout.dock.height,
-        height: layout.dock.height,
-        ...glassDock,
-      }}
-    >
-      <span aria-hidden className="transition-transform duration-150" style={{ transform: fanOpen ? "rotate(45deg)" : undefined }}>+</span>
-    </button>
-  );
-
-  if (compact && !fanOpen) {
-    return (
-      <>
-        <StickerPicker />
-        {fab}
-      </>
-    );
-  }
-
   return (
     <>
     {/* moss/240: 폰에서는 아래에서 올라오는 시트로 뜬다. */}
     <StickerPicker />
-    {fab}
     <motion.div
       ref={attachDock}
       data-canvas-control="dock"
@@ -524,8 +474,7 @@ export function Dock({
       style={{
         left: compact ? "50%" : dockLeft,
         translate: compact ? "-50% 0" : undefined,
-        // 폰에서는 + 단추 위로 펼쳐진다.
-        bottom: `calc(${compact ? layout.dock.bottomMargin + layout.dock.height + 12 : layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`,
+        bottom: `calc(${layout.dock.bottomMargin}px + env(safe-area-inset-bottom, 0px))`,
         height: layout.dock.height,
         // macOS 독 오마주 — 반투명 유리.
         ...glassDock,

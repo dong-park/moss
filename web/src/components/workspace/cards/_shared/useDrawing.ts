@@ -38,7 +38,7 @@ export const PEN_MAX_WIDTH = 12;
 export const PEN_DEFAULT_WIDTH = 1.5;
 
 /** 지우개 근접 판정 임계 (px). */
-const ERASER_THRESHOLD = 8;
+export const ERASER_THRESHOLD = 8;
 
 /**
  * 확정할 때 이전 점과 이 거리(저장 좌표 단위) 미만인 점은 건너뛴다 — 보이는 모양은 같고

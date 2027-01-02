@@ -95,6 +95,8 @@ export type DrawingLayerProps = {
   /** 레이어 커서. 기본은 도구에 따른 십자/셀. `inherit`이면 벽의 마카·천 포인터를 물려받는다. */
   cursor?: string;
   coordinateWidth?: number;
+  /** 저장 좌표 1이 이 레이어에서 몇 px인가. 점만 늘고 선 굵기는 그대로다. `toLocal`과 함께 쓴다. */
+  unitPx?: number;
 };
 
 function inkColor(color: MarkerColor, ink: string): string {
@@ -138,6 +140,7 @@ export function DrawingLayer({
   handleRef,
   clip,
   cursor: cursorProp,
+  unitPx = 1,
 }: DrawingLayerProps) {
   const strokes = useMemo(() => identifyStrokes(parseStrokes(value)), [value]);
   const drawable = useMemo<DrawingStroke[]>(
@@ -209,28 +212,30 @@ export function DrawingLayer({
         overflow: clip ? "hidden" : "visible",
       }}
     >
-      {strokes.map((s, i) => (
-        <path
-          key={i}
-          d={savedInkPath(s.points)}
-          fill="none"
-          stroke={inkColor(s.color, stroke)}
-          strokeWidth={strokeWidth(s.width, penWidth)}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      ))}
-      {draftPoints && (
-        <path
-          data-drawing-draft
-          d={inkPath(draftPoints)}
-          fill="none"
-          stroke={inkColor(color, stroke)}
-          strokeWidth={strokeWidth(width, penWidth)}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )}
+      <g transform={unitPx === 1 ? undefined : `scale(${unitPx})`}>
+        {strokes.map((s, i) => (
+          <path
+            key={i}
+            d={savedInkPath(s.points)}
+            fill="none"
+            stroke={inkColor(s.color, stroke)}
+            strokeWidth={strokeWidth(s.width, penWidth) / unitPx}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ))}
+        {draftPoints && (
+          <path
+            data-drawing-draft
+            d={inkPath(draftPoints)}
+            fill="none"
+            stroke={inkColor(color, stroke)}
+            strokeWidth={strokeWidth(width, penWidth) / unitPx}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+      </g>
     </svg>
   );
 }
