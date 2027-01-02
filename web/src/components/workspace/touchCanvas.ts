@@ -21,13 +21,13 @@ const PINCH_SLOP_PX = 10;
 
 /**
  * 두 손가락이 함께 짚으면 크기를 바꿀 카드인가. 판은 바탕처럼 넓고 폰에서는 카드가 화면을 채우므로,
- * 고르지 않았으면 화면 확대로 남긴다.
+ * 고르지 않았으면 화면 확대로 남긴다. 도구를 든 동안도 같다 — 쓰던 사진을 키워 보려다 사진 크기가 바뀌면 안 된다.
  */
 function pinchTarget(el: HTMLElement | null): Card | undefined {
   const ws = useWorkspace.getState();
   const card = el ? ws.cards.find((c) => c.id === el.dataset.cardId) : undefined;
   if (!card || ws.editingId === card.id) return;
-  return ws.selectedIds.includes(card.id) || (card.kind !== "frame" && !isPhoneViewport()) ? card : undefined;
+  return ws.selectedIds.includes(card.id) || (card.kind !== "frame" && !isPhoneViewport() && !ws.heldTool) ? card : undefined;
 }
 
 type CardPinch = { origin: Card; height: number; start: { x: number; y: number; distance: number }; token?: ReturnType<typeof beginUndoGroup> };
@@ -62,9 +62,15 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       finally { endUndoGroup(p.token); }
     };
     const clearTimer = () => { clearTimeout(timer); timer = undefined; };
+    // 도구를 든 채 옮겼으면 고르기를 푼다. 아래 막대 대신 독이 돌아와 든 도구가 보이고 바로 바꿔 집는다.
+    const settleDrag = (settle: () => void) => {
+      const { heldTool, draggingId, selectOne } = useWorkspace.getState();
+      settle();
+      if (drag && heldTool && draggingId) selectOne(null);
+    };
     const cancelDrag = (restore = false) => {
       clearTimer();
-      drag?.cancel(restore);
+      settleDrag(() => drag?.cancel(restore));
       if (drag && restore && beforeDrag) useWorkspace.setState(beforeDrag);
       drag = undefined;
       pending = false;
@@ -82,18 +88,13 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
       root.setPointerCapture?.(e.pointerId);
     };
     const down = (e: PointerEvent) => {
-      if (useWorkspace.getState().heldTool) {
-        // 펜이 닿은 적 없는 기기에서는 손가락도 그린다 — 벽 획 레이어가 받는다.
-        if (e.pointerType !== "touch" || !isPenDevice()) return;
-        // 펜을 쓰는 기기에서는 손가락이 그렸을 자리 어디서나 화면만 옮긴다. 메모는 고르지도 끌지도 않는다.
-        if (!points.size && strokeOwnerOf(e.target, root).kind === "none") return;
-        track(e);
-        cancelDrag();
-        blankTap = false;
-        pinchSpent = false;
-        if (points.size === 1) pinchMin = Math.min(useWorkspace.getState().viewport.scale, MIN_SCALE);
-        return;
-      }
+      const { heldTool, selectedIds: picked, selectOne } = useWorkspace.getState();
+      // 도구를 든 채 톡 쳐서 고른 카드는 펜이 쓰기 시작하면 푼다. 그래야 독이 돌아와 든 도구가 보인다.
+      const writes = strokeOwnerOf(e.target, root).kind !== "none" && !(e.target as Element).closest("[data-resize-handle]");
+      if (heldTool && e.pointerType === "pen" && picked.length > 0 && writes) selectOne(null);
+      // 든 도구로는 펜과 마우스가 그린다. 펜이 닿은 적 없는 기기에서는 손가락도 그린다 — 획 레이어가 받는다.
+      // 펜을 쓰는 기기의 손가락은 무엇을 들었든 안 들었을 때와 같다: 고르고, 옮기고, 화면을 민다.
+      if (heldTool && (e.pointerType !== "touch" || !isPenDevice())) return;
       const connecting = useMobileCanvas.getState().operation.kind === "connect";
       if (e.pointerType !== "touch" && !connecting) return;
       if (!connecting) connectionClickUntil = 0;
@@ -223,7 +224,7 @@ export function useTouchCanvas(ref: RefObject<HTMLDivElement | null>, boardId: s
           useWorkspace.getState().clearSelection();
           useWorkspace.getState().selectWallStrokes([]);
         }
-        drag?.end();
+        settleDrag(() => drag?.end());
         drag = undefined;
       }
       endCardPinch();

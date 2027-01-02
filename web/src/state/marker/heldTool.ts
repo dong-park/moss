@@ -25,7 +25,7 @@ export function isClothHeld(tool: HeldTool): boolean {
   return tool !== null && tool.kind === "cloth";
 }
 
-/** 마카든 천이든 무언가 들고 있다. 포스트잇 끌기·편집을 막는 기준. */
+/** 마카든 천이든 무언가 들고 있다. 포스트잇 편집과 마우스 끌기를 막는 기준. */
 export function isToolHeld(tool: HeldTool): boolean {
   return tool !== null;
 }

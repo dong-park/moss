@@ -98,7 +98,7 @@ describe("1. 펜을 쓴 기기를 기억한다", () => {
   });
 });
 
-describe("2. 펜을 쓴 기기의 손가락은 도구를 들고도 이동만 한다", () => {
+describe("2. 펜을 쓴 기기의 손가락은 도구를 들고도 그리지 않는다", () => {
   it.each(["marker", "cloth"] as const)("%s: 빈 곳과 메모 위에서 한 손가락은 화면을 옮긴다", (tool) => {
     const { root, ink } = mount();
     usedPen(root);
@@ -112,23 +112,6 @@ describe("2. 펜을 쓴 기기의 손가락은 도구를 들고도 이동만 한
     expect(ws().viewport).toEqual({ x: 80, y: 70, scale: 1 });
     expect(ws().wallStrokes).toHaveLength(1);
     expect(inkOf()).toBe(0);
-    expect(ws().selectedIds).toEqual([]);
-  });
-
-  it("메모를 톡 치거나 오래 눌러 밀어도 고르거나 끌지 않는다", () => {
-    const { root, ink } = mount();
-    usedPen(root);
-    hold("marker");
-    point("touch", ink(), "down", 1, 150, 150);
-    point("touch", ink(), "up", 1, 150, 150);
-    expect(ws().selectedIds).toEqual([]);
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    point("touch", ink(), "down", 2, 150, 150);
-    act(() => vi.advanceTimersByTime(600));
-    point("touch", window, "move", 2, 200, 150);
-    point("touch", window, "up", 2, 200, 150);
-    expect(memoCard()).toMatchObject({ x: 100, y: 100 });
-    expect(ws().viewport).toEqual({ x: 50, y: 0, scale: 1 });
     expect(ws().selectedIds).toEqual([]);
   });
 
@@ -170,6 +153,192 @@ describe("2. 펜을 쓴 기기의 손가락은 도구를 들고도 이동만 한
     expect(point("touch", button, "down", 1, 10, 10).defaultPrevented).toBe(false);
     point("touch", button, "move", 1, 60, 10);
     expect(ws().viewport).toEqual(START);
+  });
+});
+
+describe("3. 펜을 쓴 기기의 손가락은 도구를 든 채로 카드를 고르고 옮긴다", () => {
+  const TOOLS = ["검정", "빨강", "지우개"] as const;
+  const take = (tool: (typeof TOOLS)[number]) =>
+    act(() => (tool === "지우개" ? ws().holdCloth() : ws().holdMarker(tool === "검정" ? "black" : "red")));
+  const cardOf = (id: string) => ws().cards.find((c) => c.id === id)!;
+  const hostOf = (root: Element, id: string) => root.querySelector<HTMLElement>(`[data-card-id="${id}"]`)!;
+  const inkLayer = (root: Element, id: string) => hostOf(root, id).querySelector<Element>("[data-drawing-layer]") ?? hostOf(root, id);
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const tap = (target: Element) => {
+    point("touch", target, "down", 1, 150, 150);
+    point("touch", window, "up", 1, 150, 150);
+  };
+  /** 길게 눌러 (50, 20) 만큼 끈다. */
+  const holdDrag = (target: Element, id = 1) => {
+    point("touch", target, "down", id, 150, 150);
+    wait(450);
+    point("touch", window, "move", id, 180, 160);
+    point("touch", window, "move", id, 200, 170);
+    expect(ws().selectedIds).toHaveLength(1); // 끄는 동안의 표시는 그대로다.
+    point("touch", window, "up", id, 200, 170);
+  };
+  /** 펜을 이미 써 본 기기로 연다. 방금 뗀 펜은 없다. */
+  const mountPenDevice = () => {
+    localStorage.setItem(PEN_DEVICE_KEY, "1");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    return mount();
+  };
+  const addCard = (kind: "메모" | "사진" | "영역 이름표"): string => {
+    if (kind === "메모") return memo;
+    let id = "";
+    act(() => {
+      id = kind === "사진" ? ws().addPhotoAt(100, 100, { ref: "blob:x", naturalW: 4, naturalH: 3 }) : ws().addFrameAt(100, 100);
+      useWorkspace.setState({ editingId: null, selectedIds: [] });
+    });
+    return id;
+  };
+
+  it.each(TOOLS.flatMap((tool) => (["메모", "사진", "영역 이름표"] as const).map((kind) => [tool, kind] as const)))(
+    "도구 %s, 카드 %s: 든 채 길게 눌러 끌면 카드만 옮겨지고, 펜을 대면 이어서 쓰거나 지운다",
+    (tool, kind) => {
+      const { root } = mountPenDevice();
+      const id = addCard(kind);
+      act(() => { ws().addWallStroke({ points: [{ x: 700, y: 500 }, { x: 760, y: 500 }], color: "black", width: "thin" }); });
+      take(tool);
+      const held = ws().heldTool;
+      const before = cardOf(id);
+      holdDrag(kind === "영역 이름표" ? hostOf(root, id).querySelector("[data-frame-label]")! : inkLayer(root, id));
+      expect(cardOf(id)).toMatchObject({ x: before.x + 50, y: before.y + 20 });
+      expect(ws().viewport).toEqual(START);
+      expect(ws().heldTool).toEqual(held);
+      expect(ws().selectedIds).toEqual([]);
+
+      point("pen", root, "down", 9, 730, 490);
+      point("pen", root, "move", 9, 730, 510);
+      point("pen", root, "up", 9, 730, 510);
+      expect(ws().heldTool).toEqual(held);
+      if (tool === "지우개") expect(ws().wallStrokes.some((s) => s.points.some((p) => Math.abs(p.x - 730) < 5))).toBe(false);
+      else {
+        expect(ws().wallStrokes).toHaveLength(2);
+        expect(ws().wallStrokes[1].color).toBe(tool === "검정" ? "black" : "red");
+      }
+    },
+  );
+
+  it("든 채 톡 쳐서 고른 메모에 펜을 대면 고른 것이 풀리고 그 메모에 써진다", () => {
+    const { root } = mountPenDevice();
+    take("빨강");
+    tap(inkLayer(root, memo));
+    expect(ws().selectedIds).toEqual([memo]);
+    drag("pen", inkLayer(root, memo), 9, [120, 120], [160, 160]);
+    expect(ws().selectedIds).toEqual([]);
+    expect(inkOf()).toBe(1);
+    expect(ws().heldTool).toEqual({ kind: "marker", color: "red" });
+  });
+
+  it("톡 치면 고르고 빈 곳을 톡 치면 푼다. 도구는 그대로 든다", () => {
+    const { root } = mountPenDevice();
+    take("검정");
+    point("touch", inkLayer(root, memo), "down", 1, 150, 150);
+    point("touch", window, "up", 1, 150, 150);
+    expect(ws().selectedIds).toEqual([memo]);
+    point("touch", root, "down", 2, 800, 600);
+    point("touch", window, "up", 2, 800, 600);
+    expect(ws().selectedIds).toEqual([]);
+    expect(ws().heldTool).toEqual({ kind: "marker", color: "black" });
+    expect(inkOf()).toBe(0);
+  });
+
+  it("이미 화면을 밀기 시작한 손짓은 메모 위에서 오래 멈춰도 메모를 끌지 않는다", () => {
+    const { root } = mountPenDevice();
+    take("검정");
+    point("touch", inkLayer(root, memo), "down", 1, 150, 150);
+    point("touch", window, "move", 1, 170, 150);
+    wait(1000);
+    point("touch", window, "move", 1, 220, 150);
+    point("touch", window, "up", 1, 220, 150);
+    expect(memoCard()).toMatchObject({ x: 100, y: 100 });
+    expect(ws().viewport.x).toBe(70);
+    expect(ws().selectedIds).toEqual([]);
+  });
+
+  it("펜을 뗀 직후의 손가락은 도구를 들었어도 고르거나 끌지 않는다", () => {
+    const { root } = mountPenDevice();
+    take("검정");
+    drag("pen", root, 9, [700, 500], [740, 540]);
+    wait(AFTER_PEN_MS - 100);
+    point("touch", inkLayer(root, memo), "down", 1, 150, 150);
+    wait(450);
+    point("touch", window, "move", 1, 200, 170);
+    point("touch", window, "up", 1, 200, 170);
+    expect(memoCard()).toMatchObject({ x: 100, y: 100 });
+    expect(ws().selectedIds).toEqual([]);
+  });
+
+  it("든 채로 끌던 손바닥은 펜이 닿으면 메모를 제자리로 돌려놓는다", () => {
+    const { root } = mountPenDevice();
+    take("검정");
+    point("touch", inkLayer(root, memo), "down", 1, 150, 150);
+    wait(450);
+    point("touch", window, "move", 1, 220, 180);
+    drag("pen", root, 9, [700, 500], [740, 540]);
+    point("touch", window, "up", 1, 300, 300);
+    expect(memoCard()).toMatchObject({ x: 100, y: 100 });
+    expect(ws().selectedIds).toEqual([]);
+    expect(ws().wallStrokes).toHaveLength(1);
+  });
+
+  it("고르지 않은 메모를 두 손가락으로 벌리면 메모 크기가 아니라 화면이 커진다", () => {
+    const { root } = mountPenDevice();
+    take("검정");
+    const width = memoCard().width;
+    point("touch", inkLayer(root, memo), "down", 1, 150, 150);
+    point("touch", inkLayer(root, memo), "down", 2, 250, 150);
+    point("touch", window, "move", 2, 300, 150);
+    expect(ws().viewport.scale).toBeCloseTo(1.5);
+    expect(memoCard().width).toBe(width);
+  });
+
+  it("펜을 쓰는 기기라도 마우스는 도구를 든 채 메모를 끌지 않는다", () => {
+    const { root } = mountPenDevice();
+    take("검정");
+    fireEvent.mouseDown(hostOf(root, memo), { button: 0, clientX: 150, clientY: 150 });
+    fireEvent.mouseMove(window, { clientX: 220, clientY: 150 });
+    fireEvent.mouseUp(window, { clientX: 220, clientY: 150 });
+    expect(memoCard()).toMatchObject({ x: 100, y: 100 });
+    drag("mouse", inkLayer(root, memo), 5, [120, 120], [160, 160]);
+    expect(inkOf()).toBe(1);
+  });
+
+  it("든 채 옮긴 일은 보드 기록에 한 단계로 남는다", () => {
+    const { root } = mountPenDevice();
+    take("검정");
+    const steps = um().undoStack.length;
+    holdDrag(inkLayer(root, memo));
+    expect(um().undoStack).toHaveLength(steps + 1);
+    act(() => { um().undo(); });
+    expect(memoCard()).toMatchObject({ x: 100, y: 100 });
+  });
+
+  it("옮기기 전에 고른 메모도 든 채 옮기고 나면 선택이 풀린다", () => {
+    const { root } = mountPenDevice();
+    take("지우개");
+    tap(inkLayer(root, memo));
+    expect(ws().selectedIds).toEqual([memo]);
+    holdDrag(inkLayer(root, memo), 2);
+    expect(memoCard()).toMatchObject({ x: 150, y: 120 });
+    expect(ws().selectedIds).toEqual([]);
+  });
+
+  it("길게 누르기만 하고 옮기지 않으면 고른 채로 둔다", () => {
+    const { root } = mountPenDevice();
+    take("검정");
+    point("touch", inkLayer(root, memo), "down", 1, 150, 150);
+    wait(450);
+    point("touch", window, "up", 1, 150, 150);
+    expect(ws().selectedIds).toEqual([memo]);
+  });
+
+  it("도구를 안 들고 옮긴 메모는 지금처럼 고른 채로 남는다", () => {
+    const { root } = mountPenDevice();
+    holdDrag(hostOf(root, memo));
+    expect(memoCard()).toMatchObject({ x: 150, y: 120 });
+    expect(ws().selectedIds).toEqual([memo]);
   });
 });
 
