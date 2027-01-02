@@ -14,6 +14,8 @@ export interface QuotaInfo {
 }
 
 const DIR_NAME = "moss-attachments";
+/** 사진 미리보기 캐시. 첨부 목록·내보내기·이사가 사용자 파일로 읽지 않게 따로 둔다. */
+const PREVIEW_DIR_NAME = "moss-photo-previews";
 
 /**
  * FEAT-sticky-redesign n3: v5 upgrade가 DB를 비운 뒤 OPFS 첨부도 한 번 비워야 한다.
@@ -59,11 +61,12 @@ export function clearOpfsPurgePending(): void {
   }
 }
 
-/** moss-attachments 디렉터리 전체 삭제(재귀). 없으면 no-op. */
+/** 첨부와 미리보기 디렉터리 전체 삭제(재귀). 없으면 no-op. */
 export async function clearAttachmentsDir(): Promise<void> {
   const storage = getStorage();
   if (typeof storage.getDirectory !== "function") return;
   const root = await storage.getDirectory();
+  await root.removeEntry(PREVIEW_DIR_NAME, { recursive: true }).catch(() => {});
   try {
     await root.removeEntry(DIR_NAME, { recursive: true });
   } catch (err) {
@@ -96,7 +99,13 @@ export async function putBlob(filename: string, blob: Blob): Promise<string> {
   if (!filename || filename.includes("/") || filename.includes("\\")) {
     throw new Error(`invalid OPFS filename: ${filename}`);
   }
-  const dir = await getDir();
+  await writeFile(await getDir(), filename, blob);
+  // 같은 이름에 다른 원본이 올 수 있다(가져오기·이사).
+  await deletePreviewFile(`opfs:${filename}`);
+  return `opfs:${filename}`;
+}
+
+async function writeFile(dir: FileSystemDirectoryHandle, filename: string, blob: Blob): Promise<void> {
   const handle = await dir.getFileHandle(filename, { create: true });
   const writable = await handle.createWritable();
   try {
@@ -104,7 +113,6 @@ export async function putBlob(filename: string, blob: Blob): Promise<string> {
   } finally {
     await writable.close();
   }
-  return `opfs:${filename}`;
 }
 
 function parseRef(ref: string): string {
@@ -144,8 +152,39 @@ export async function deleteBlob(ref: string): Promise<void> {
   try {
     await dir.removeEntry(filename);
   } catch (err) {
-    if ((err as DOMException)?.name === "NotFoundError") return;
-    throw err;
+    if ((err as DOMException)?.name !== "NotFoundError") throw err;
+  }
+  // 원본 다음에 지운다. 마침 만들던 미리보기는 원본이 없는 것을 보고 스스로 지운다.
+  await deletePreviewFile(ref);
+}
+
+/* ── 사진 미리보기 (state/photoPreview만 쓴다) ─────────────────── */
+
+async function previewDir(create: boolean): Promise<FileSystemDirectoryHandle> {
+  const root = await getStorage().getDirectory();
+  return root.getDirectoryHandle(PREVIEW_DIR_NAME, { create });
+}
+
+/** 원본 ref의 미리보기 파일. 없으면 null. */
+export async function getPreviewFile(ref: string): Promise<Blob | null> {
+  try {
+    const handle = await (await previewDir(false)).getFileHandle(parseRef(ref), { create: false });
+    return await handle.getFile();
+  } catch {
+    return null;
+  }
+}
+
+export async function putPreviewFile(ref: string, blob: Blob): Promise<void> {
+  await writeFile(await previewDir(true), parseRef(ref), blob);
+}
+
+/** 캐시라 실패해도 던지지 않는다 — 원본 저장과 삭제를 막으면 안 된다. */
+export async function deletePreviewFile(ref: string): Promise<void> {
+  try {
+    await (await previewDir(false)).removeEntry(parseRef(ref));
+  } catch {
+    /* 없거나 못 지움 */
   }
 }
 

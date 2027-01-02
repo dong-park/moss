@@ -317,7 +317,7 @@ export type AttachmentState = "ready" | "pending" | "failed" | "missing";
 
 export type AttachmentResolution =
   /** OPFS에서 꺼내 쓸 수 있다(또는 방금 내려받아 캐시했다). */
-  | { state: "ready"; url: string }
+  | { state: "ready"; url: string; /** 실제로 읽은 저장 이름. 미리보기의 열쇠다. */ storedRef?: string }
   /** 공유 보드인데 아직 못 쓴다 — 업로드 전·진행 중·실패. '올리는 중' 자리표시자. */
   | { state: "pending"; url: null }
   /** 업로더가 저장 용량 상한에 막혀 서버에 올리지 못했다. '올리지 못함' 자리표시자. */
@@ -416,12 +416,11 @@ export async function resolveAttachment(
 
   const handle = getActiveBoardDoc();
   const boardId = handle?.boardId ?? null;
-  let url: string | null = null;
-  if (boardId) {
-    url = await getBlobUrl(attachmentCacheRef(boardId, ref)).catch(() => null);
+  for (const storedRef of boardId ? [attachmentCacheRef(boardId, ref), ref] : [ref]) {
+    const url = await getBlobUrl(storedRef).catch(() => null);
+    if (url) return { state: "ready", url, storedRef };
   }
-  if (!url) url = await getBlobUrl(ref).catch(() => null);
-  return url ? { state: "ready", url } : { state: "pending", url: null };
+  return { state: "pending", url: null };
 }
 
 /** 테스트 격리용 — 진행 중 맵·예산·observer·deps를 비운다. */

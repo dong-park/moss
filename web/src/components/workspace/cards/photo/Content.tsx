@@ -10,6 +10,7 @@ import {
 } from "@/state/workspace";
 import { IMAGE_ACCEPT, IMAGE_FORMAT_LABELS, MAX_IMAGE_BYTES } from "@/state/attachmentLimits";
 import { storePhoto } from "../../canvasCapture";
+import { BoardPhoto } from "./BoardPhoto";
 import { usePhotoUrl } from "./usePhotoUrl";
 import { useT } from "@/i18n/Provider";
 import { useAutoFocusOnEdit } from "../_shared/useAutoFocusOnEdit";
@@ -60,12 +61,13 @@ export function PhotoCardContent({
     <div className="relative h-full w-full" data-photo-root>
       <div className="h-full w-full overflow-hidden rounded-[6px] bg-panel" data-photo-image>
         {res.state === "ready" && res.url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={res.url}
+          <BoardPhoto
+            key={res.url}
+            url={res.url}
+            storedRef={res.storedRef}
+            width={card.width}
+            height={card.height ?? card.width}
             alt={caption || t("cards.photo.lightboxLabel")}
-            draggable={false}
-            className="h-full w-full select-none object-cover"
           />
         ) : (
           <div
