@@ -34,11 +34,12 @@ afterEach(() => {
 });
 
 describe("strokeOwnerOfCard", () => {
-  it("포스트잇(text)만 자기 획을 갖는다", () => {
+  it("포스트잇(text)과 사진이 든 사진 카드만 자기 획을 갖는다", () => {
     expect(strokeOwnerOfCard({ id: "m", kind: "text" })).toEqual({ kind: "sticky", cardId: "m" });
     expect(strokeOwnerOfCard({ id: "b", kind: "textbox" })).toEqual({ kind: "wall" });
     expect(strokeOwnerOfCard({ id: "f", kind: "frame" })).toEqual({ kind: "wall" });
-    expect(strokeOwnerOfCard({ id: "p", kind: "photo" })).toEqual({ kind: "wall" });
+    expect(strokeOwnerOfCard({ id: "p", kind: "photo" })).toEqual({ kind: "wall" }); // 빈 사진 카드
+    expect(strokeOwnerOfCard({ id: "p", kind: "photo", attachmentRef: "opfs:x.jpg" })).toEqual({ kind: "sticky", cardId: "p" });
   });
 });
 

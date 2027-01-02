@@ -547,3 +547,81 @@ describe("기록·유실", () => {
     expect(saved[0].color).toBe("red");
   });
 });
+
+describe("사진 위 획", () => {
+  // 폭 300 사진 — 저장 좌표는 폭을 1000으로 본다.
+  const photo = (over: Partial<Card> = {}) =>
+    textCard({ kind: "photo", content: "", height: W, attachmentRef: "opfs:x.jpg", ...over });
+  const line = [
+    [440, 400],
+    [560, 400],
+  ] as Array<[number, number]>;
+
+  it("아무것도 안 든 펜으로 그으면 벽이 아니라 사진의 획이 된다", () => {
+    useWorkspace.setState({ cards: [photo()], wallStrokes: [] });
+    mockBox(0);
+    const { container } = wrap(<Bound id="t1" />);
+    const root = rootOf(container);
+    fire(root, "pointerDown", { x: 440, y: 400, pointerType: "pen" });
+    fire(layerOf(container), "pointerMove", { x: 560, y: 400, pointerType: "pen" });
+    fire(layerOf(container), "pointerUp", { x: 560, y: 400, pointerType: "pen" });
+    expect(parseStrokes(overlayOf())[0].points).toEqual([
+      { x: 300, y: 500 },
+      { x: 700, y: 500 },
+    ]);
+    expect(useWorkspace.getState().wallStrokes).toEqual([]);
+  });
+
+  it("크기를 바꿔도 저장된 획은 그대로고, 보이는 자리만 늘고 굵기는 같다", () => {
+    useWorkspace.setState({ cards: [photo()], heldTool: { kind: "marker", color: "red" } });
+    mockBox(0);
+    const { container } = wrap(<Bound id="t1" />);
+    stroke(layerOf(container), line);
+    const before = overlayOf();
+    const seen = () => {
+      const g = container.querySelector("[data-drawing-layer] g")!;
+      const k = Number(/scale\((.+)\)/.exec(g.getAttribute("transform")!)![1]);
+      return { k, width: Number(g.querySelector("path")!.getAttribute("stroke-width")) * k };
+    };
+    expect(seen().k).toBeCloseTo(0.3);
+    expect(seen().width).toBeCloseTo(MARKER_WIDTH_UNITS.thin);
+    act(() => useWorkspace.getState().resizeCard("t1", { width: 600, height: 600 }));
+    expect(overlayOf()).toBe(before);
+    expect(seen().k).toBeCloseTo(0.6);
+    expect(seen().width).toBeCloseTo(MARKER_WIDTH_UNITS.thin);
+  });
+
+  it("돌린 사진에서도 그은 자리에 저장된다", () => {
+    useWorkspace.setState({
+      cards: [photo({ rotation: 30 })],
+      heldTool: { kind: "marker", color: "black" },
+    });
+    mockBox(30);
+    const { container } = wrap(<Bound id="t1" />);
+    stroke(layerOf(container), line);
+    const [a, b] = parseStrokes(overlayOf())[0].points;
+    // 화면 수평 120px = 저장 좌표 400, 사진 기준으로는 -30도.
+    expect(b.x - a.x).toBeCloseTo(400 * Math.cos(Math.PI / 6), 0);
+    expect(b.y - a.y).toBeCloseTo(-400 * Math.sin(Math.PI / 6), 0);
+  });
+
+  it("되돌리면 사진의 획이 사라진다", () => {
+    useWorkspace.setState({ cards: [photo()], heldTool: { kind: "marker", color: "red" } });
+    mockBox(0);
+    const { container } = wrap(<Bound id="t1" />);
+    stroke(layerOf(container), line);
+    expect(parseStrokes(overlayOf())).toHaveLength(1);
+    act(() => void useWorkspace.getState().markerUndo());
+    expect(parseStrokes(overlayOf())).toHaveLength(0);
+  });
+
+  it("고른 사진의 크기 손잡이를 펜으로 누르면 그리지 않는다", () => {
+    useWorkspace.setState({ cards: [photo()], selectedIds: ["t1"] });
+    mockBox(0);
+    const { container } = wrap(<Bound id="t1" />);
+    const handle = container.querySelector("[data-resize-handle]")!;
+    fire(handle, "pointerDown", { x: 640, y: 400, pointerType: "pen" });
+    expect(layerOf(container)).toBeNull();
+    expect(useWorkspace.getState().selectedIds).toEqual(["t1"]);
+  });
+});
