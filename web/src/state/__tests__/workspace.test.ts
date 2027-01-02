@@ -4,7 +4,7 @@ import {
   BOARD_FADE_MS,
   CAPTURE_TOOLS,
   CARD_MAX_HEIGHT,
-  CARD_MIN_HEIGHT,
+  CARD_MAX_WIDTH,
   FIT_MIN_SCALE,
   MAX_SCALE,
   MIN_SCALE,
@@ -13,6 +13,7 @@ import {
   useWorkspace,
   type CaptureToolId,
 } from "@/state/workspace";
+import { resizeCardDimensions } from "@/components/workspace/cardSizing";
 import { useStorage } from "@/state/storage";
 import { getDB, resetDB } from "@/state/db/schema";
 import { runBootstrap } from "@/components/notifications/StorageBootstrap";
@@ -927,7 +928,38 @@ describe("FEAT-photo-card — addPhotoAt", () => {
     expect(card?.height).toBe(240);
   });
 
-  it("높이는 CARD_MIN_HEIGHT~CARD_MAX_HEIGHT로 클램프", async () => {
+  it.each([[2610, 363], [363, 2610], [4000, 200], [300, 6000]])(
+    "길쭉한 사진(%i×%i)도 비율을 지켜 잘리지 않고, 크기를 바꿔도 그대로다",
+    async (naturalW, naturalH) => {
+      await setup();
+      const id = useWorkspace.getState().addPhotoAt(0, 0, { ref: "opfs:long.png", naturalW, naturalH });
+      const ratio = () => cardById(id)!.width / cardById(id)!.height!;
+      expect(ratio()).toBeCloseTo(naturalW / naturalH, 5);
+      for (const width of [30, 500, 5000]) {
+        resizeCardDimensions(id, { width });
+        expect(ratio()).toBeCloseTo(naturalW / naturalH, 5);
+        expect(Math.max(cardById(id)!.width, cardById(id)!.height!)).toBeLessThanOrEqual(1200.001);
+        expect(Math.min(cardById(id)!.width, cardById(id)!.height!)).toBeGreaterThanOrEqual(23.999);
+      }
+    },
+  );
+
+  it("잘려 저장된 사진은 상자 안에 통째로 줄이고, 위에 쓴 획도 같은 곳을 짚는다", async () => {
+    await setup();
+    const id = useWorkspace.getState().addPhotoAt(100, 100, { ref: "opfs:old.png", naturalW: 400, naturalH: 100 });
+    const overlay = JSON.stringify({ paths: [[{ x: 500, y: 125 }, { x: 0, y: 0 }]] });
+    useWorkspace.setState((s) => ({ cards: s.cards.map((c) => (c.id === id ? { ...c, overlay } : c)) }));
+    useWorkspace.getState().fitPhoto(id, 800, 100);
+    expect(cardById(id)).toMatchObject({ x: 100, y: 115, width: 240, height: 30 });
+    // 가운데는 가운데에, 잘린 사진의 왼쪽 위 끝은 전체 사진의 1/4 자리에 온다.
+    expect(JSON.parse(cardById(id)!.overlay!).paths[0]).toEqual([{ x: 500, y: 62.5 }, { x: 250, y: 0 }]);
+    const fitted = cardById(id);
+    useWorkspace.getState().fitPhoto(id, 640, 80);
+    useWorkspace.getState().fitPhoto(id, 0, 0);
+    expect(cardById(id)).toBe(fitted);
+  });
+
+  it("아주 길쭉한 사진은 짧은 변 24px와 긴 변 CARD_MAX_HEIGHT에서 멈춘다", async () => {
     await setup();
     const tall = useWorkspace.getState().addPhotoAt(0, 0, {
       ref: "opfs:tall.png",
@@ -940,7 +972,7 @@ describe("FEAT-photo-card — addPhotoAt", () => {
       naturalH: 10,
     });
     expect(cardById(tall)?.height).toBe(CARD_MAX_HEIGHT);
-    expect(cardById(flat)?.height).toBe(CARD_MIN_HEIGHT);
+    expect(cardById(flat)).toMatchObject({ width: CARD_MAX_WIDTH, height: 24 });
   });
 
   it("영속 — 새로고침 뒤에도 attachmentRef·mediaType·비율 유지", async () => {

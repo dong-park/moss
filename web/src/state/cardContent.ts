@@ -21,6 +21,9 @@ import {
   type MarkerWidth,
 } from "./marker/tokens";
 
+/** 사진 위 획의 저장 좌표에서 사진의 폭. 사진 크기를 바꿔도 저장된 획은 그대로다. */
+export const PHOTO_INK_WIDTH = 1000;
+
 export interface ChecklistItem {
   id: string;
   text: string;

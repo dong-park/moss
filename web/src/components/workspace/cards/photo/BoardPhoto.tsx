@@ -20,6 +20,7 @@ export function BoardPhoto({
   width,
   height,
   alt,
+  onNatural,
   onBroken,
 }: {
   /** 원본 주소. */
@@ -30,6 +31,8 @@ export function BoardPhoto({
   width: number;
   height: number;
   alt: string;
+  /** 그린 그림(미리보기나 원본)의 실제 크기를 알았다. */
+  onNatural?: (w: number, h: number) => void;
   /** 원본도 그리지 못했다. */
   onBroken?: () => void;
 }) {
@@ -89,7 +92,9 @@ export function BoardPhoto({
           style={{ visibility: preview.alpha && showOriginal && originalPainted ? "hidden" : undefined }}
           onLoad={(e) => {
             const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-            if (w && h) setNatural({ w, h });
+            if (!w || !h) return;
+            setNatural({ w, h });
+            onNatural?.(w, h);
           }}
           onError={() => {
             setPreview(null);
@@ -106,6 +111,7 @@ export function BoardPhoto({
           draggable={false}
           className={LAYER}
           onLoad={(e) => {
+            if (!preview) onNatural?.(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight);
             if (!preview?.alpha) return;
             void e.currentTarget.decode().then(() => setOriginalPainted(true), () => {});
           }}

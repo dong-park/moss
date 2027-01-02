@@ -166,7 +166,10 @@ import type * as Y from "yjs";
 import {
   parseCode,
   parseHandwriting,
+  parseStrokes,
+  PHOTO_INK_WIDTH,
   serializeBlocks,
+  serializeStrokes,
   type CardBlock,
 } from "./cardContent";
 import {
@@ -551,6 +554,20 @@ export const TEXTBOX_PADDING_X = 14;
 /** FEAT-photo-card: 새 사진 카드의 폭(px). 높이는 원본 비율로 계산한다(spec 성공 기준 3). */
 export const PHOTO_DEFAULT_WIDTH = 240;
 
+/** 사진의 짧은 변 하한(px) — 가로로 긴 화면 캡처도 잡을 수 있는 높이. */
+const PHOTO_MIN_SIDE = 24;
+/** 이보다 길쭉한 사진만 끝이 잘린다 — 긴 변 1200에서 짧은 변이 하한에 닿는다. */
+const PHOTO_MAX_RATIO = CARD_MAX_WIDTH / PHOTO_MIN_SIDE;
+const photoRatio = (ratio: number) => clamp(ratio, 1 / PHOTO_MAX_RATIO, PHOTO_MAX_RATIO);
+
+/** 폭을 한계 안으로 맞추되 비율(가로÷세로)은 지킨다. 높이만 따로 자르면 사진 양옆이 잘린다. */
+export function photoSize(width: number, ratio: number): { width: number; height: number } {
+  const r = photoRatio(ratio);
+  const max = Math.min(CARD_MAX_WIDTH, CARD_MAX_HEIGHT * r);
+  const w = clamp(width, Math.min(max, Math.max(CARD_MIN_WIDTH, PHOTO_MIN_SIDE * r)), max);
+  return { width: w, height: w / r };
+}
+
 /** FEAT-photo-card: 캡션 최대 길이(자). 한 줄만 저장한다(spec 경계 조건). */
 export const PHOTO_CAPTION_MAX = 200;
 
@@ -782,7 +799,7 @@ interface WorkspaceState {
   /**
    * FEAT-photo-card: 지정 좌표에 사진 카드를 만든다(기존 addCardAt과 분리한 이유는
    * 첨부 참조·원본 비율이 필요하고 인라인 편집 모드로 들어가면 안 되기 때문).
-   * 폭은 [[PHOTO_DEFAULT_WIDTH]], 높이는 `240 × naturalH ÷ naturalW`로 저장한다.
+   * 폭은 [[PHOTO_DEFAULT_WIDTH]], 높이는 `240 × naturalH ÷ naturalW`로 저장한다. 한계를 넘으면 [[photoSize]]를 따른다.
    * 원본 크기를 못 읽으면 정사각형.
    */
   addPhotoAt: (
@@ -920,6 +937,11 @@ interface WorkspaceState {
    * 연결선·선택 상자 계산용이고 저장하지 않는다(로드 뒤 다시 잰다).
    */
   setFaceHeight: (id: string, height: number) => void;
+  /**
+   * 카드 비율이 사진과 달라 잘려 보이던 사진을 지금 상자 안에 통째로 들어오게 줄인다. 가운데는 제자리다.
+   * 화면이 사진의 실제 크기를 알 때마다 부른다. 이미 맞으면 아무것도 하지 않는다.
+   */
+  fitPhoto: (id: string, naturalW: number, naturalH: number) => void;
   /**
    * 메모판 위에 새로 만들어져 바로 판에 속한 카드 — 그 카드가 화면에 뜨면 "착" 모션을 한 번 튼다
    * (끌어 넣을 때와 같은 효과). DraggableCard가 재생하고 비운다. 저장하지 않는다.
@@ -3821,16 +3843,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   addPhotoAt: (x, y, opts) => {
     const naturalW = opts?.naturalW ?? 0;
     const naturalH = opts?.naturalH ?? 0;
-    const ratio = naturalW > 0 && naturalH > 0 ? naturalH / naturalW : 1;
-    const height = clamp(PHOTO_DEFAULT_WIDTH * ratio, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT);
+    const size = photoSize(PHOTO_DEFAULT_WIDTH, naturalW > 0 && naturalH > 0 ? naturalW / naturalH : 1);
     const id = nextId();
     const card: Card = {
       id,
       kind: "photo",
       x,
       y,
-      width: PHOTO_DEFAULT_WIDTH,
-      height,
+      ...size,
       content: "",
       attachmentRef: opts?.ref,
       mediaType: opts?.mediaType,
@@ -4152,8 +4172,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           };
           return updated;
         }
-        const w = clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH);
-        const clamped = clamp(next.height, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT);
+        const photo = c.kind === "photo" && next.width > 0 && next.height > 0
+          ? photoSize(next.width, next.width / next.height)
+          : undefined;
+        const w = photo?.width ?? clamp(next.width, CARD_MIN_WIDTH, CARD_MAX_WIDTH);
+        const clamped = photo?.height ?? clamp(next.height, CARD_MIN_HEIGHT, CARD_MAX_HEIGHT);
         // 손잡이로 높이를 정하면(fixHeight) 메모·텍스트도 폭과 높이를 따로 갖는다.
         const fix = (next.fixHeight || c.fixedHeight) && (c.kind === "text" || c.kind === "textbox");
         // 종이 메모만 정사각형이다. 링크·할 일 앞면은 폭만 바꾸고 실측 높이를 유지한다.
@@ -4820,6 +4843,31 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       get().resolveMembership([id]);
       if (get().cards.find((c) => c.id === id)?.frameId) set({ snapCardId: id });
     }
+  },
+
+  fitPhoto: (id, naturalW, naturalH) => {
+    const c = get().cards.find((x) => x.id === id);
+    if (c?.kind !== "photo" || !c.height || !(naturalW > 0 && naturalH > 0)) return;
+    const ratio = photoRatio(naturalW / naturalH);
+    const off = Math.abs(c.width / c.height / ratio - 1);
+    // 미리보기는 짧은 변이 1px 안쪽으로 반올림된다 — 원본을 보는 기기와 번갈아 고쳐 쓰지 않게 봐준다.
+    if (off * Math.min(naturalW, naturalH) <= 1 || off <= 0.02) return;
+    const width = Math.min(c.width, c.height * ratio);
+    const height = width / ratio;
+    const updated: Card = { ...c, x: c.x + (c.width - width) / 2, y: c.y + (c.height - height) / 2, width, height };
+    const strokes = parseStrokes(c.overlay ?? "");
+    if (strokes.length > 0) {
+      // 획은 폭을 PHOTO_INK_WIDTH 로 본 좌표다. 잘린 사진에서 짚던 곳을 그대로 짚게 옮긴다.
+      const drawnW = Math.max(c.width, c.height * ratio);
+      const k = c.width / drawnW;
+      const left = (PHOTO_INK_WIDTH * (drawnW / c.width - 1)) / 2;
+      const top = (PHOTO_INK_WIDTH * (drawnW / ratio - c.height)) / c.width / 2;
+      updated.overlay = serializeStrokes(strokes.map((s) => ({
+        ...s, points: s.points.map((pt) => ({ ...pt, x: (pt.x + left) * k, y: (pt.y + top) * k })),
+      })));
+    }
+    set((s) => ({ cards: s.cards.map((x) => (x.id === id ? updated : x)) }));
+    persistCardDebounced(updated, get().currentBoardId);
   },
 
   snapCardId: null,
@@ -6142,6 +6190,7 @@ const RECORDED_ACTIONS = [
 /* 기록 안 하는 동작과 그 자기 칸. 자기 칸이 있으면 문서에는 그 칸만 쓴다(웨이브 3). */
 const UNTRACKED_ACTIONS = {
   setFaceHeight: ["height", "frameId"],
+  fitPhoto: ["x", "y", "width", "height", "overlay"],
   setTextMeasuredWidth: ["width"],
 } as const satisfies Partial<Record<keyof WorkspaceState, readonly string[] | undefined>>;
 

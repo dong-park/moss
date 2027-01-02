@@ -1,10 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  CARD_MAX_HEIGHT,
-  CARD_MIN_HEIGHT,
   PHOTO_CAPTION_MAX,
+  photoSize,
   runAsUserAction,
   useWorkspace,
 } from "@/state/workspace";
@@ -44,6 +43,11 @@ export function PhotoCardContent({
 
   useAutoFocusOnEdit(inputRef, editing);
 
+  const fitPhoto = useWorkspace((s) => s.fitPhoto);
+  const [natural, setNatural] = useState<{ url: string; w: number; h: number } | null>(null);
+  useEffect(() => {
+    if (natural && natural.url === res.url) fitPhoto(card.id, natural.w, natural.h);
+  }, [natural, res.url, fitPhoto, card.id, card.width, card.height]);
 
   const caption = card.content;
 
@@ -68,6 +72,7 @@ export function PhotoCardContent({
             width={card.width}
             height={card.height ?? card.width}
             alt={caption || t("cards.photo.lightboxLabel")}
+            onNatural={(w, h) => setNatural({ url: res.url!, w, h })}
           />
         ) : (
           <div
@@ -152,8 +157,7 @@ function EmptyPhoto({ cardId, width }: { cardId: string; width: number }) {
       runAsUserAction(() => {
         setAttachment(cardId, photo.ref, { mediaType: photo.mediaType });
         if (photo.naturalW && photo.naturalH) {
-          const h = Math.min(CARD_MAX_HEIGHT, Math.max(CARD_MIN_HEIGHT, (width * photo.naturalH) / photo.naturalW));
-          resizeCard(cardId, { width, height: h });
+          resizeCard(cardId, photoSize(width, photo.naturalW / photo.naturalH));
         }
       });
     } catch { setFailed(true); }
