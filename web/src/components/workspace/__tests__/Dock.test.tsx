@@ -619,17 +619,19 @@ describe("마카는 독 버튼 하나", () => {
     expect(useWorkspace.getState().heldTool).toBeNull();
   });
 
-  it("터치에서는 독 안에 마카 버튼만 있고, 색과 천은 메뉴를 열어야 보인다", () => {
+  it("아이패드에서는 독에 마카와 지우개 버튼이 있고, 색은 메뉴를 열어야 보인다", () => {
     coarsePointer();
     renderDock();
     const dock = screen.getByRole("toolbar", { name: "독" });
     expect(dock.contains(screen.getByLabelText("펜"))).toBe(true);
     // 옛 펜 도구는 없고, 긋는 도구는 이 버튼 하나다.
     expect(screen.getAllByLabelText("펜")).toHaveLength(1);
-    expect(screen.queryByLabelText("지우개")).toBeNull();
+    expect(screen.queryByLabelText("빨강")).toBeNull();
+    expect(dock.contains(screen.getByLabelText("지우개"))).toBe(true);
     fireEvent.click(screen.getByLabelText("펜"));
     expect(screen.getByLabelText("빨강")).toBeTruthy();
-    expect(screen.getByLabelText("지우개")).toBeTruthy();
+    // 지우개는 독에 하나뿐이고 메뉴에는 없다.
+    expect(screen.getAllByLabelText("지우개")).toHaveLength(1);
   });
 
   it("터치 메뉴에서 색을 고르면 실제 스토어의 heldTool이 바뀐다", () => {

@@ -15,12 +15,12 @@ import { useT } from "@/i18n/Provider";
 const WIDTH_DOT_PX: Record<MarkerWidth, number> = { thin: 6, mid: 10, thick: 15 };
 
 /**
- * wall-marker n2: 마카 패널 — 색 4개, 굵기 점 3개, 지우기 안내 한 줄.
+ * wall-marker n2: 마카 패널 — 색 4개, 굵기 점 3개. `showEraser`면 천과 안내 한 줄(아이패드는 독에 따로 있다).
  *
  * 들고 있는 마카의 색과 지금 굵기에 테두리를 둔다. 색을 고르면 트레이에서 그 마카가
  * 들린다(`holdMarker`) — 패널에는 따로 색 상태가 없다. 굵기는 다음 획부터 적용된다.
  */
-export function MarkerPanel() {
+export function MarkerPanel({ showEraser = true }: { showEraser?: boolean }) {
   const t = useT();
   const heldTool = useWorkspace((s) => s.heldTool);
   const markerWidth = useWorkspace((s) => s.markerWidth);
@@ -115,20 +115,24 @@ export function MarkerPanel() {
         })}
       </div>
 
-      <button
-        type="button"
-        aria-label={t("workspace.marker.cloth")}
-        aria-pressed={clothHeld}
-        onClick={() => (clothHeld ? releaseTool() : holdCloth())}
-        className="mt-3 w-full cursor-pointer rounded-lg border border-border px-2 py-1.5 text-left text-[12px] text-text"
-        style={{ boxShadow: clothHeld ? "inset 0 0 0 1.5px var(--color-text, #1f2430)" : "none" }}
-      >
-        {t("workspace.marker.cloth")}
-      </button>
+      {showEraser && (
+        <>
+          <button
+            type="button"
+            aria-label={t("workspace.marker.cloth")}
+            aria-pressed={clothHeld}
+            onClick={() => (clothHeld ? releaseTool() : holdCloth())}
+            className="mt-3 w-full cursor-pointer rounded-lg border border-border px-2 py-1.5 text-left text-[12px] text-text"
+            style={{ boxShadow: clothHeld ? "inset 0 0 0 1.5px var(--color-text, #1f2430)" : "none" }}
+          >
+            {t("workspace.marker.cloth")}
+          </button>
 
-      <div className="mt-2 text-[11px] leading-snug text-text-muted">
-        {t("workspace.marker.panel.erase")}
-      </div>
+          <div className="mt-2 text-[11px] leading-snug text-text-muted">
+            {t("workspace.marker.panel.erase")}
+          </div>
+        </>
+      )}
     </div>
   );
 }

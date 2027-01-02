@@ -55,6 +55,12 @@
 
 .dock[data-compact="true"] { max-width: calc(100vw - 16px); }
 
+/* 아이패드 지우개는 감싼 칸 안에 있다 — 누르는 영역을 다른 독 단추와 같게 한다. */
+.dock[data-compact="true"] > [data-dock-eraser] > button {
+  min-width: 44px;
+  height: 48px !important;
+}
+
 /* Compact labels share the icon touch target; desktop keeps its hover tooltip. */
 .dock[data-compact="true"] > button[data-dock-id] {
   height: 48px !important;

@@ -36,7 +36,7 @@ import {
   shortcutLetterOf,
   type DockToolId,
 } from "./dockTools";
-import { MarkerTray } from "./MarkerTray";
+import { EraserButton, MarkerTray, useEraserOnDock } from "./MarkerTray";
 import { dockSlotRef } from "./dockSlot";
 import { useFinder } from "@/components/finder/finderStore";
 import { StickerPicker } from "./StickerPicker";
@@ -61,6 +61,8 @@ const MIN_MAGNIFY_CANVAS_WIDTH = 360;
  */
 const RIGHT_TOOLBAR_RESERVED = 210;
 const EDGE_MARGIN = 12;
+/** 아이패드 독은 지우개만큼 넓다 — 세로 화면에서도 왼쪽 아래 접기 단추(16+44px) 자리를 남긴다. */
+const SIMPLE_TOGGLE_RESERVED = 68;
 
 /**
  * SSR 폴백 뷰포트 폭. 서버에는 window가 없으므로 클라이언트 첫 렌더도 이 값을 써야
@@ -136,7 +138,7 @@ function shortcutText(id: DockToolId): string | undefined {
 }
 
 /** 확대에 끼는 독 버튼 id. 마카는 도구가 아니라 트레이라 따로 더한다. */
-type MagnifyId = DockToolId | "marker";
+type MagnifyId = DockToolId | "marker" | "eraser";
 type Centers = Partial<Record<MagnifyId, number>>;
 
 /**
@@ -176,6 +178,7 @@ export function Dock({
 
   const compact = useCompactControls();
   const touchControls = useTouchControls();
+  const eraserOnDock = useEraserOnDock();
   const selected = useWorkspace((s) => s.selectedIds.length === 1 ? s.cards.find((c) => c.id === s.selectedIds[0]) : undefined);
   const controlsBlocked = useWorkspace((s) => s.penMode || !!s.expandedCardId || (!!s.editingId && (!selected || linkUrl(selected) === null)));
   useEffect(() => { if (!touchControls) useMobileCanvas.getState().close(); }, [touchControls]);
@@ -447,7 +450,8 @@ export function Dock({
   if (centerX + dockWidth / 2 > rightEdge) {
     centerX = rightEdge - dockWidth / 2;
   }
-  centerX = Math.max(dockWidth / 2 + EDGE_MARGIN, centerX);
+  // dockWidth 는 안쪽 폭이라 바깥 상자는 양옆 패딩(px-3)만큼 오른쪽으로 더 나간다.
+  centerX = Math.max(dockWidth / 2 + (eraserOnDock ? SIMPLE_TOGGLE_RESERVED : EDGE_MARGIN), centerX);
   const dockLeft = centerX - dockWidth / 2;
 
   return (
@@ -489,6 +493,15 @@ export function Dock({
         reducedMotion={reducedMotion}
         showLabel={hoveredId === "marker"}
       />
+      {eraserOnDock && (
+        <MagnifiedEraser
+          mouseX={mouseX}
+          centers={centers}
+          registerSize={registerSize}
+          reducedMotion={reducedMotion}
+          showLabel={hoveredId === "eraser"}
+        />
+      )}
 
       {DOCK_ITEMS.filter((item) => (item.draggable || item.toolId === "sticker") && (!compact || ["text", "todo", "photo", "sticker"].includes(item.toolId))).map((item) => (
         <Fragment key={item.toolId}>
@@ -634,6 +647,17 @@ function MagnifiedMarker({
 }) {
   const size = useMagnifiedSize("marker", mouseX, centers, registerSize, reducedMotion);
   return <MarkerTray size={size} showLabel={showLabel} />;
+}
+
+function MagnifiedEraser({
+  mouseX,
+  centers,
+  registerSize,
+  reducedMotion,
+  showLabel,
+}: Parameters<typeof MagnifiedMarker>[0]) {
+  const size = useMagnifiedSize("eraser", mouseX, centers, registerSize, reducedMotion);
+  return <EraserButton size={size} showLabel={showLabel} />;
 }
 
 function DockButton({

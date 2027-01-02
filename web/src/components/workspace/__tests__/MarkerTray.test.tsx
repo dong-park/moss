@@ -3,9 +3,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { I18nProvider } from "@/i18n/Provider";
 import { useWorkspace } from "@/state/workspace";
 import { MarkerTray } from "@/components/workspace/MarkerTray";
+import { MarkerPanel } from "@/components/workspace/MarkerPanel";
 
 /**
- * 마카는 독 버튼 하나다. 터치 기기에서는 색·굵기·천이 그 메뉴 안에 있다.
+ * 마카는 독 버튼 하나다. 터치 기기에서는 색·굵기가 그 메뉴 안에 있다(천은 아이패드면 독에, 폰이면 메뉴에).
  * 마우스에서는 버튼이 마카를 들고 내려놓기만 한다. 색·굵기는 캔버스 오른쪽 클릭 팔레트에 있다.
  */
 
@@ -82,12 +83,12 @@ describe("터치: 마카 버튼 하나가 메뉴를 연다", () => {
     expect(useWorkspace.getState().heldTool).toBeNull();
   });
 
-  it("버튼을 누르면 색 4개, 굵기 3개, 천이 한 메뉴에 있다", () => {
+  it("아이패드 메뉴에는 색 4개와 굵기 3개만 있다. 지우개는 독에 따로 있다", () => {
     mount();
     openMenu();
     expect(screen.getAllByRole("radio", { name: /검정|파랑|빨강|초록/ })).toHaveLength(4);
     expect(screen.getAllByRole("radio", { name: /가늘게|보통|굵게/ })).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "지우개" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "지우개" })).toBeNull();
   });
 
   it("색을 고르면 그 마카를 집고, 같은 색을 다시 고르면 내려놓는다", () => {
@@ -109,9 +110,12 @@ describe("터치: 마카 버튼 하나가 메뉴를 연다", () => {
     expect(useWorkspace.getState().heldTool).toEqual({ kind: "marker", color: "red" });
   });
 
-  it("천을 고르면 마카를 내려놓고 천만 집는다. 다시 고르면 내려놓는다", () => {
-    mount();
-    openMenu();
+  it("천 줄이 있는 메뉴(폰): 천을 고르면 마카를 내려놓고 천만 집는다. 다시 고르면 내려놓는다", () => {
+    render(
+      <I18nProvider locale="ko">
+        <MarkerPanel />
+      </I18nProvider>,
+    );
     fireEvent.click(screen.getByRole("radio", { name: "초록" }));
     fireEvent.click(screen.getByRole("button", { name: "지우개" }));
     expect(useWorkspace.getState().heldTool).toEqual({ kind: "cloth" });
