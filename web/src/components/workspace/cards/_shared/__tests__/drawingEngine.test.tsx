@@ -173,7 +173,7 @@ describe("DrawingLayer · 획별 색·굵기 렌더", () => {
     const { container } = render(
       <DrawingLayer value={value} active={false} tool="pen" onChange={() => {}} />,
     );
-    const lines = container.querySelectorAll("polyline");
+    const lines = container.querySelectorAll("path");
     expect(lines).toHaveLength(2);
     expect(lines[0].getAttribute("stroke")).toBe(MARKER_COLOR_VALUE.red);
     expect(lines[1].getAttribute("stroke")).toBe(MARKER_COLOR_VALUE.blue);
@@ -188,7 +188,7 @@ describe("DrawingLayer · 획별 색·굵기 렌더", () => {
     const { container } = render(
       <DrawingLayer value={value} active={false} tool="pen" onChange={() => {}} />,
     );
-    const lines = container.querySelectorAll("polyline");
+    const lines = container.querySelectorAll("path");
     expect(lines[0].getAttribute("stroke-width")).toBe(String(MARKER_WIDTH_UNITS.mid));
     expect(lines[1].getAttribute("stroke-width")).toBe(String(MARKER_WIDTH_UNITS.thick));
   });
@@ -204,7 +204,7 @@ describe("DrawingLayer · 획별 색·굵기 렌더", () => {
         onChange={() => {}}
       />,
     );
-    const line = container.querySelector("polyline") as SVGPolylineElement;
+    const line = container.querySelector("path") as SVGPathElement;
     expect(line.getAttribute("stroke")).toBe("var(--color-text)");
     expect(line.getAttribute("stroke-width")).toBe("3");
   });

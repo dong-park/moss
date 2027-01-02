@@ -161,7 +161,7 @@ describe("포스트잇 위 마카 획", () => {
     expect(strokes[0].points[0]).toEqual({ x: 100, y: 150 });
     expect(strokes[0].points[2]).toEqual({ x: 200, y: 150 });
     // 그린 직후 앞면에 보인다 — 빨강, 가는 선
-    const line = container.querySelector("polyline")!;
+    const line = container.querySelector("[data-drawing-layer] path")!;
     expect(line.getAttribute("stroke")).toBe(MARKER_COLOR_VALUE.red);
     expect(line.getAttribute("stroke-width")).toBe(String(MARKER_WIDTH_UNITS.thin));
   });
@@ -343,10 +343,10 @@ describe("천으로 문지르기 · 옛 펜 획", () => {
     mockBox(0);
     const { container } = wrap(<Bound id="t1" />);
 
-    const line = container.querySelector("polyline")!;
+    const line = container.querySelector("[data-drawing-layer] path")!;
     expect(line.getAttribute("stroke")).toBe(MARKER_COLOR_VALUE.black);
     expect(line.getAttribute("stroke-width")).toBe(String(MARKER_WIDTH_UNITS.thin));
-    expect(line.getAttribute("points")).toBe("20,30 80,90");
+    expect(line.getAttribute("d")).toBe("M20 30L80 90");
   });
 });
 
@@ -435,7 +435,7 @@ describe("그리기 레이어는 필요할 때만 마운트한다 (W11)", () => 
     });
     const { container } = wrap(<Bound id="t1" />);
     expect(layerOf(container)).not.toBeNull();
-    expect(container.querySelectorAll("polyline")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-drawing-layer] path")).toHaveLength(1);
   });
 
   it("안 들고 펜을 대면 그때 마운트되어 그 획이 그려진다", () => {

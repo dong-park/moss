@@ -9,6 +9,7 @@ import {
   type MarkerColor,
   type MarkerWidth,
 } from "@/state/marker/tokens";
+import { InkCurve, inkPointAt } from "./inkCurve";
 
 /* ─────────────────────────────────────────────────────────────
  * FEAT-pen-drawing-engine / wall-marker n3 — 단일 드로잉 코어 엔진 (hook).
@@ -67,6 +68,60 @@ export function dropNearPoints(
   return out;
 }
 
+/** 확정할 때 점을 빼도 되는 어긋남 — 그은 화면의 px. 저장 좌표로는 배율에 따라 달라진다. */
+const SHAPE_TOLERANCE_PX = 0.35;
+/** 좌표를 정수로만 주는 기기의 기준 — 반올림으로 생긴 계단을 모양으로 남기지 않는다. */
+const COARSE_TOLERANCE_PX = 0.8;
+/** 저장 좌표는 0.1 단위로 반올림된다 — 어긋남 기준을 이보다 작게 잡아도 얻는 게 없다. */
+const MIN_SHAPE_TOLERANCE = 0.15;
+/** 점을 빼더라도 남은 점 사이는 이보다 벌어지지 않는다 — 곧은 획을 잘라도 모양이 남게 한다. */
+const MAX_THIN_GAP = 10;
+/** 정수 좌표는 점이 가까울수록 반올림에 흔들린다 — 더 성기게 남긴다. */
+const MAX_COARSE_GAP = 16;
+
+function distToSegmentSq(p: HandwritingPoint, a: HandwritingPoint, b: HandwritingPoint): number {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const len2 = abx * abx + aby * aby;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2));
+  const dx = p.x - (a.x + abx * t);
+  const dy = p.y - (a.y + aby * t);
+  return dx * dx + dy * dy;
+}
+
+/**
+ * 저장할 점을 고른다. 가까운 점을 뺀 뒤([[dropNearPoints]]), 앞뒤로 남은 점을 잇는 선에서 거의
+ * 벗어나지 않는 점을 더 뺀다. 이미 `MAX_THIN_GAP`보다 성긴 점은 그대로 둔다. 쓰는 중인 선도
+ * 이 점으로 그리므로 펜을 떼는 순간 모양이 바뀌지 않는다.
+ *
+ * @param unitsPerPx 그리는 화면의 1px이 저장 좌표로 얼마인가(줌 50%면 2).
+ * @param coarse 화면 좌표가 모두 정수로 왔는가.
+ */
+export function thinStroke(
+  points: readonly HandwritingPoint[],
+  unitsPerPx = 1,
+  coarse = false,
+): HandwritingPoint[] {
+  const src = dropNearPoints(points);
+  if (src.length <= 2) return src;
+  const tol = Math.max(MIN_SHAPE_TOLERANCE, (coarse ? COARSE_TOLERANCE_PX : SHAPE_TOLERANCE_PX) * unitsPerPx);
+  const tol2 = tol * tol;
+  const gap = (coarse ? MAX_COARSE_GAP : MAX_THIN_GAP) * Math.max(1, unitsPerPx);
+  const out: HandwritingPoint[] = [src[0]];
+  let anchor = 0;
+  for (let i = 2; i < src.length; i++) {
+    const a = src[anchor];
+    let keep = Math.hypot(src[i].x - a.x, src[i].y - a.y) > gap;
+    for (let j = anchor + 1; j < i && !keep; j++) keep = distToSegmentSq(src[j], a, src[i]) > tol2;
+    if (keep) {
+      anchor = i - 1;
+      out.push(src[anchor]);
+    }
+  }
+  out.push(src[src.length - 1]);
+  return out;
+}
+
 /** 엔진이 다루는 확정 획. 벽 획(WallStroke)·포스트잇 획 모두 이 모양으로 맞춰 넘긴다. */
 export interface DrawingStroke {
   id: string;
@@ -122,17 +177,15 @@ export function newPieceId(): string {
   return `piece-${rand}-${pieceSeq}`;
 }
 
-interface Sample extends HandwritingPoint {
-  /** 원래 획의 점인가. 아니면 세그먼트를 잘게 나눠 만든 판정용 점이다. */
-  orig: boolean;
-}
-
 /**
  * 선분 하나에서 만드는 판정용 표본 수의 상한. 점이 아주 성긴 직선(또는 원격이 넣은 거대 좌표)이
  * 표본을 수십만 개 만들어 탭을 멈추게 하지 못하게 한다. 보드 좌표 한계(BOARD_COORD_MAX)
  * 안의 정상 획은 이 상한에 걸리지 않는다.
  */
 const MAX_SAMPLES_PER_SEGMENT = 2048;
+
+/** 이 상자 안의 점이 닦은 경로에 닿을 수도 있나. */
+type Reachable = (minX: number, minY: number, maxX: number, maxY: number) => boolean;
 
 /** 경계 상자(닦은 경로 + 반경). 이 상자와 겹치지 않는 선분은 닿을 수 없다. */
 interface Bounds {
@@ -143,40 +196,93 @@ interface Bounds {
 }
 
 /**
- * 획을 radius/2 간격 이하로 잘게 나눈다 — 점이 성긴 직선도 문지른 만큼만 잘리게 한다.
- * 유한하지 않은 좌표의 점은 버린다(원격 입력). 선분당 표본 수에는 상한이 있다.
- * `near`를 주면 그 상자와 겹치지 않는 선분은 안쪽 표본을 만들지 않는다 — 어차피 닿지 못한다.
+ * 획을 보이는 곡선([[InkCurve]])을 따라 radius/2 안팎의 간격으로 짚어 가며, 닿지 않은 구간만
+ * 점 배열로 돌려준다. 어디에도 안 닿으면 null이다. 점이 성긴 획도 문지른 만큼만 잘린다.
+ *
+ * 유한하지 않은 좌표의 점은 버린다(원격 입력). 마디당 짚는 수에는 상한이 있다. 곡선은 닿을 수
+ * 있는 마디에서만 구한다.
  */
-function densify(points: HandwritingPoint[], radius: number, near?: Bounds): Sample[] {
+function cutStroke(
+  points: readonly HandwritingPoint[],
+  radius: number,
+  { touches, reachable }: ReturnType<typeof buildWipeIndex>,
+): HandwritingPoint[][] | null {
+  const curve = new InkCurve(points);
+  const p = curve.points;
+  if (p.length === 0) return null;
+  const at = inkPointAt;
   const step = Math.max(radius / 2, 0.5);
-  const out: Sample[] = [];
-  let prev: HandwritingPoint | null = null;
-  for (const cur of points) {
-    if (!Number.isFinite(cur.x) || !Number.isFinite(cur.y)) continue;
-    if (prev) {
-      const outside =
-        near !== undefined &&
-        (Math.max(prev.x, cur.x) < near.minX ||
-          Math.min(prev.x, cur.x) > near.maxX ||
-          Math.max(prev.y, cur.y) < near.minY ||
-          Math.min(prev.y, cur.y) > near.maxY);
-      const len = Math.hypot(cur.x - prev.x, cur.y - prev.y);
-      if (!outside && Number.isFinite(len)) {
-        const n = Math.min(Math.ceil(len / step), MAX_SAMPLES_PER_SEGMENT);
+  const step2 = step * step;
+  const pieces: HandwritingPoint[][] = [];
+  let hit = false;
+  // 지금 구간 — 획의 점 from..to와, 그 앞뒤에서 마디 중간을 짚은 자리(조각의 끝이 된다).
+  let from = 0;
+  let to = -1;
+  let head: HandwritingPoint | null = null;
+  let tail: HandwritingPoint | null = null;
+  let count = 0;
+  const flush = () => {
+    if (count >= 2) {
+      const piece: HandwritingPoint[] = head ? [head] : [];
+      for (let k = from; k <= to; k++) piece.push({ x: p[k].x, y: p[k].y });
+      if (tail) piece.push(tail);
+      pieces.push(piece);
+    }
+    count = 0;
+    head = null;
+    tail = null;
+  };
+  for (let i = 0; i < p.length; i++) {
+    const b = p[i];
+    if (i > 0) {
+      const a = p[i - 1];
+      const dx = Math.abs(b.x - a.x);
+      const dy = Math.abs(b.y - a.y);
+      const len2 = dx * dx + dy * dy;
+      // 곡선은 이은 선에서 옆으로 마디 길이의 절반, 앞뒤로 15%까지만 벗어난다. 그래도 못 닿으면 안쪽은
+      // 볼 필요가 없다.
+      const bx = dy * 0.5 + dx * 0.15;
+      const by = dx * 0.5 + dy * 0.15;
+      if (
+        len2 > step2 &&
+        reachable(
+          Math.min(a.x, b.x) - bx,
+          Math.min(a.y, b.y) - by,
+          Math.max(a.x, b.x) + bx,
+          Math.max(a.y, b.y) + by,
+        )
+      ) {
+        const s = curve.segment(i - 1);
+        const n = Math.min(Math.ceil(Math.sqrt(len2) / step), MAX_SAMPLES_PER_SEGMENT);
         for (let k = 1; k < n; k++) {
-          const t = k / n;
-          out.push({
-            x: prev.x + (cur.x - prev.x) * t,
-            y: prev.y + (cur.y - prev.y) * t,
-            orig: false,
-          });
+          const q = at(s, k / n);
+          if (touches(q.x, q.y)) {
+            hit = true;
+            flush();
+          } else {
+            if (count === 0) {
+              head = q;
+              from = i;
+              to = i - 1;
+            } else tail = q;
+            count++;
+          }
         }
       }
     }
-    out.push({ x: cur.x, y: cur.y, orig: true });
-    prev = cur;
+    if (touches(b.x, b.y)) {
+      hit = true;
+      flush();
+    } else {
+      if (count === 0) from = i;
+      to = i;
+      tail = null;
+      count++;
+    }
   }
-  return out;
+  if (!hit) return null;
+  flush();
+  return pieces;
 }
 
 /**
@@ -211,7 +317,7 @@ function thinWipe(path: readonly HandwritingPoint[], radius: number): Handwritin
 }
 
 /** 한 선분의 경계 상자가 이만큼 넘는 칸을 덮으면 격자에 넣지 않고 매번 검사한다. */
-const MAX_CELLS_PER_WIPE_SEGMENT = 64;
+const MAX_CELLS_PER_WIPE_SEGMENT = 256;
 /** 격자 칸 수 상한 — 경로가 아주 넓으면 칸을 키운다(후보가 늘 뿐 결과는 같다). */
 const MAX_GRID_CELLS = 250_000;
 
@@ -242,7 +348,7 @@ function buildWipeIndex(wipe: readonly HandwritingPoint[], radius: number) {
   const originY = minY - radius;
   const width = maxX - minX + radius * 2;
   const height = maxY - minY + radius * 2;
-  let cell = Math.max(radius * 2, 1);
+  let cell = Math.max(radius, 1);
   if ((width / cell + 1) * (height / cell + 1) > MAX_GRID_CELLS) {
     cell = Math.max(cell, Math.sqrt((width * height) / MAX_GRID_CELLS) * 1.05);
   }
@@ -281,7 +387,19 @@ function buildWipeIndex(wipe: readonly HandwritingPoint[], radius: number) {
     const dy = py - (ay + aby * t);
     return dx * dx + dy * dy <= r2;
   };
-  return (px: number, py: number): boolean => {
+  // 상자가 덮는 칸에 선분이 하나라도 있으면 닿을 수도 있다.
+  const reachable: Reachable = (minX, minY, maxX, maxY) => {
+    if (wide.length > 0) return true;
+    const cx0 = Math.max(0, Math.floor((minX - originX) / cell));
+    const cx1 = Math.min(cols - 1, Math.floor((maxX - originX) / cell));
+    const cy0 = Math.max(0, Math.floor((minY - originY) / cell));
+    const cy1 = Math.min(rows - 1, Math.floor((maxY - originY) / cell));
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) if (cells[cy * cols + cx]) return true;
+    }
+    return false;
+  };
+  const touches = (px: number, py: number): boolean => {
     const cx = Math.floor((px - originX) / cell);
     const cy = Math.floor((py - originY) / cell);
     if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return false;
@@ -290,6 +408,7 @@ function buildWipeIndex(wipe: readonly HandwritingPoint[], radius: number) {
     for (const i of wide) if (segHit(i, px, py)) return true;
     return false;
   };
+  return { touches, reachable };
 }
 
 /**
@@ -313,7 +432,7 @@ export function eraseArea(
 
   const wipe = thinWipe(wipePath, radius);
   if (wipe.length === 0) return result;
-  const touches = buildWipeIndex(wipe, radius);
+  const index = buildWipeIndex(wipe, radius);
 
   let minX = Infinity;
   let minY = Infinity;
@@ -341,52 +460,61 @@ export function eraseArea(
     let sMinY = Infinity;
     let sMaxX = -Infinity;
     let sMaxY = -Infinity;
+    let longest = 0;
+    let prev = pts[0];
     for (const p of pts) {
+      const chord = Math.max(Math.abs(p.x - prev.x), Math.abs(p.y - prev.y)) * Math.SQRT2;
+      if (chord > longest) longest = chord;
+      prev = p;
       if (p.x < sMinX) sMinX = p.x;
       if (p.y < sMinY) sMinY = p.y;
       if (p.x > sMaxX) sMaxX = p.x;
       if (p.y > sMaxY) sMaxY = p.y;
     }
-    if (sMaxX < near.minX || sMinX > near.maxX || sMaxY < near.minY || sMinY > near.maxY) continue;
-
-    const samples = densify(pts, radius, near);
-    const hit = samples.map((s) => touches(s.x, s.y));
-    if (!hit.includes(true)) continue;
-
-    result.removedIds.push(stroke.id);
-
-    let run: Sample[] = [];
-    const flush = () => {
-      if (run.length >= 2) {
-        // 판정용 표본은 조각 양 끝에만 남긴다 — 곧은 구간 한가운데 점은 없어도 모양이 같다.
-        const last = run.length - 1;
-        const points = run
-          .filter((s, i) => s.orig || i === 0 || i === last)
-          .map(({ x, y }) => ({ x, y }));
-        if (points.length >= 2) {
-          result.added.push({
-            id: newId(),
-            sourceId: stroke.id,
-            points,
-            color: stroke.color,
-            width: stroke.width,
-          });
-        }
-      }
-      run = [];
-    };
-    for (let i = 0; i < samples.length; i++) {
-      if (hit[i]) flush();
-      else run.push(samples[i]);
+    // 곡선은 점 상자 밖으로 마디 길이의 절반까지만 나갈 수 있다.
+    const bulge = longest / 2;
+    if (
+      sMaxX + bulge < near.minX ||
+      sMinX - bulge > near.maxX ||
+      sMaxY + bulge < near.minY ||
+      sMinY - bulge > near.maxY
+    ) {
+      continue;
     }
-    flush();
+
+    const pieces = cutStroke(pts, radius, index);
+    if (!pieces) continue;
+    result.removedIds.push(stroke.id);
+    for (const points of pieces) {
+      result.added.push({
+        id: newId(),
+        sourceId: stroke.id,
+        points,
+        color: stroke.color,
+        width: stroke.width,
+      });
+    }
   }
   return result;
 }
 
+/**
+ * 이 이동 이벤트에 담긴 지점들 — 한 프레임에 합쳐진 중간 점까지 순서대로. 중간 점을 안 주는
+ * 브라우저(구형 사파리)나 빈 목록이면 이벤트 자신이다.
+ */
+function movePositions(e: React.PointerEvent<SVGSVGElement>): readonly { clientX: number; clientY: number }[] {
+  const merged = e.nativeEvent?.getCoalescedEvents?.();
+  return merged && merged.length > 0 ? merged : [e];
+}
+
+/** 저장 좌표는 0.1로 반올림되므로 넓게 재야 배율이 정확하다. */
+const UNIT_PROBE_PX = 1000;
+
 export interface UseDrawing {
   /** 그리는 중 획의 점(펜·천 공통). 렌더 쪽이 도구에 맞게 그린다. 그리는 중이 아니면 빈 배열. */
   draft: HandwritingPoint[];
+  /** 지금 떼면 저장될 점 — 펜 미리보기는 이걸 그린다. */
+  inkDraft: () => HandwritingPoint[];
   onPointerDown: (e: React.PointerEvent<SVGSVGElement>) => void;
   onPointerMove: (e: React.PointerEvent<SVGSVGElement>) => void;
   onPointerUp: (e: React.PointerEvent<SVGSVGElement>) => void;
@@ -451,9 +579,15 @@ export function useDrawing({
   const [, setTick] = useState(0);
   // draft의 최신 값 — 마지막 move와 up이 같은 렌더에 몰려도 점을 잃지 않는다.
   const draftRef = useRef<HandwritingPoint[]>([]);
+  // 화면 1px이 저장 좌표로 얼마인가 — 획을 시작할 때 잰다.
+  const [unitsPerPx, setUnitsPerPx] = useState(1);
+  // 이 획의 화면 좌표가 지금까지 모두 정수인가.
+  const [coarse, setCoarse] = useState(false);
   const drawingPointerRef = useRef<number | null>(null);
   // 이 획이 "안 들고 펜으로" 시작됐는가 — 그리는 동안 active가 아니어도 끝까지 간다.
   const penStrokeRef = useRef(false);
+  // 마지막으로 넣은 화면 지점 — 같은 지점이 잇달아 오면 넣지 않는다.
+  const lastAtRef = useRef({ x: 0, y: 0 });
   const downPointersRef = useRef<Set<number>>(new Set());
 
   const toLocal = (clientX: number, clientY: number): HandwritingPoint => {
@@ -503,6 +637,12 @@ export function useDrawing({
     svgRef.current?.setPointerCapture?.(e.pointerId);
     draftRef.current = [toLocal(e.clientX, e.clientY)];
     setDraft(draftRef.current);
+    lastAtRef.current = { x: e.clientX, y: e.clientY };
+    setCoarse(Number.isInteger(e.clientX) && Number.isInteger(e.clientY));
+    const a = toLocal(e.clientX, e.clientY);
+    const b = toLocal(e.clientX + UNIT_PROBE_PX, e.clientY);
+    const unit = Math.hypot(b.x - a.x, b.y - a.y) / UNIT_PROBE_PX;
+    setUnitsPerPx(Number.isFinite(unit) && unit > 0 ? unit : 1);
   };
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -512,7 +652,12 @@ export function useDrawing({
       reset();
       return;
     }
-    draftRef.current.push(toLocal(e.clientX, e.clientY));
+    for (const { clientX: x, clientY: y } of movePositions(e)) {
+      if (x === lastAtRef.current.x && y === lastAtRef.current.y) continue;
+      lastAtRef.current = { x, y };
+      if (!Number.isInteger(x) || !Number.isInteger(y)) setCoarse(false);
+      draftRef.current.push(toLocal(x, y));
+    }
     setTick((n) => n + 1);
   };
 
@@ -525,7 +670,7 @@ export function useDrawing({
         const next = paths.filter((path) => !pathsIntersect(path, points));
         if (next.length !== paths.length) onPathsChange(next);
       } else {
-        const kept = dropNearPoints(points);
+        const kept = thinStroke(points, unitsPerPx, coarse);
         const stroke = kept.length === 1 ? [kept[0], kept[0]] : kept;
         onPathsChange([...paths, stroke]);
       }
@@ -535,8 +680,8 @@ export function useDrawing({
       const result = eraseArea(strokes, points, eraserRadius);
       if (result.removedIds.length > 0) onErase?.(result);
     } else if (onCommit) {
-      // 가까운 점은 건너뛴다(W11). D2: 점 1개(탭)는 0-길이 세그먼트로 저장 → round linecap이 dot로 렌더.
-      const kept = dropNearPoints(points);
+      // 모양에 보탬이 없는 점은 건너뛴다(W11). D2: 점 1개(탭)는 0-길이 세그먼트로 저장 → round linecap이 dot로 렌더.
+      const kept = thinStroke(points, unitsPerPx, coarse);
       onCommit({
         points: kept.length === 1 ? [kept[0], kept[0]] : kept,
         color,
@@ -564,6 +709,7 @@ export function useDrawing({
 
   return {
     draft,
+    inkDraft: () => thinStroke(draft, unitsPerPx, coarse),
     onPointerDown,
     onPointerMove,
     onPointerUp: release,

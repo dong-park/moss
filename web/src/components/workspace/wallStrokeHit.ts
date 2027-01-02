@@ -1,11 +1,13 @@
 import type { WallStroke } from "@/state/db/schema";
 import { markerWidthUnits } from "@/state/marker/tokens";
+import { INK_FLATTEN, inkBounds, inkPointAt, inkSegments } from "./cards/_shared/inkCurve";
 
 /* ─────────────────────────────────────────────────────────────
  * wall-marker n6 — 고르기 상자가 벽 획에 "닿았나"의 판정.
  *
  * 규칙: 상자에 조금이라도 닿은 획이 잡힌다(spec 경계 조건 「고르기」). 보이는 획 두께까지가
- * 획이므로 판정 여백은 굵기의 절반이다. 순서는 경계 상자로 싸게 거른 뒤 점·선분으로 확인한다.
+ * 획이므로 판정 여백은 굵기의 절반이다. 순서는 경계 상자로 싸게 거른 뒤 보이는 곡선을 잘게
+ * 나눈 선분으로 확인한다.
  * 전부 보드 좌표다.
  * ───────────────────────────────────────────────────────────── */
 
@@ -62,21 +64,23 @@ function segmentTouchesRect(a: Pt, b: Pt, r: BoardRect): boolean {
   );
 }
 
+/** 고르기 상자를 끄는 동안 획마다 곡선을 다시 풀지 않게 한다. 확정 획의 점 배열은 바뀌지 않는다. */
+const inkBoundsCache = new WeakMap<readonly Pt[], BoardRect | null>();
+function savedInkBounds(points: readonly Pt[]): BoardRect | null {
+  let b = inkBoundsCache.get(points);
+  if (b === undefined) {
+    b = inkBounds(points);
+    inkBoundsCache.set(points, b);
+  }
+  return b;
+}
+
 /** 획 하나가 지나는 자리의 경계 상자(굵기 절반을 더한다). 점이 없으면 null. */
 export function strokeBounds(stroke: Pick<WallStroke, "points" | "width">): BoardRect | null {
-  if (stroke.points.length === 0) return null;
+  const b = savedInkBounds(stroke.points);
+  if (!b) return null;
   const pad = markerWidthUnits(stroke.width) / 2;
-  let left = Infinity;
-  let top = Infinity;
-  let right = -Infinity;
-  let bottom = -Infinity;
-  for (const p of stroke.points) {
-    if (p.x < left) left = p.x;
-    if (p.x > right) right = p.x;
-    if (p.y < top) top = p.y;
-    if (p.y > bottom) bottom = p.y;
-  }
-  return { left: left - pad, top: top - pad, right: right + pad, bottom: bottom + pad };
+  return { left: b.left - pad, top: b.top - pad, right: b.right + pad, bottom: b.bottom + pad };
 }
 
 function rectsOverlap(a: BoardRect, b: BoardRect): boolean {
@@ -98,10 +102,14 @@ export function strokeTouchesRect(
     right: box.right + pad,
     bottom: box.bottom + pad,
   };
-  const pts = stroke.points;
-  if (pts.length === 1) return inside(pts[0], grown);
-  for (let i = 0; i < pts.length - 1; i += 1) {
-    if (segmentTouchesRect(pts[i], pts[i + 1], grown)) return true;
+  for (const s of inkSegments(stroke.points)) {
+    const parts = s.c1 ? INK_FLATTEN : 1;
+    let from = s.a;
+    for (let k = 1; k <= parts; k += 1) {
+      const to = k === parts ? s.b : inkPointAt(s, k / parts);
+      if (segmentTouchesRect(from, to, grown)) return true;
+      from = to;
+    }
   }
   return false;
 }

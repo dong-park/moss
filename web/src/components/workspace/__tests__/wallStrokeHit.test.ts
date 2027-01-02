@@ -57,6 +57,13 @@ describe("strokeTouchesRect", () => {
     expect(strokeTouchesRect(stroke("a", [[400, 400]]), box)).toBe(false);
   });
 
+  it("점 사이를 잇는 보이는 곡선으로 판정한다", () => {
+    // 반지름 100 원의 네 점 — 점을 이은 직선은 (150, 150) 근처를, 보이는 원호는 (171, 171) 근처를 지난다.
+    const arc = stroke("a", [[200, 100], [100, 200], [0, 100], [100, 0], [200, 100]]);
+    expect(strokeTouchesRect(arc, { left: 168, top: 168, right: 174, bottom: 174 })).toBe(true);
+    expect(strokeTouchesRect(arc, { left: 145, top: 145, right: 155, bottom: 155 })).toBe(false);
+  });
+
   it("점이 없는 획은 어디에도 닿지 않는다", () => {
     expect(strokeBounds(stroke("a", []))).toBeNull();
     expect(strokeTouchesRect(stroke("a", []), box)).toBe(false);

@@ -211,8 +211,8 @@ describe("FEAT-memo-expand · 펜 overlay 1:1 좌표 (고정 폭 컬럼)", () =>
   // 모달 안 요소는 document 전역에서 찾아야 한다.
   const findDrawingSvg = () =>
     document.body.querySelector("[data-drawing-layer]") as SVGSVGElement | null;
-  const allPolylines = () =>
-    document.body.querySelectorAll("polyline");
+  const allInk = () =>
+    document.body.querySelectorAll("[data-drawing-layer] path");
 
   it("SC-3: 초기엔 drawing=off → DrawingLayer가 pointer-events:none", () => {
     seed([textCard()]);
@@ -233,7 +233,7 @@ describe("FEAT-memo-expand · 펜 overlay 1:1 좌표 (고정 폭 컬럼)", () =>
     expect(screen.getByLabelText("펜으로 그리기").getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("SC-5: 카드에 미리 그려둔 overlay 경로가 모달에 polyline으로 렌더된다", () => {
+  it("SC-5: 카드에 미리 그려둔 overlay 경로가 모달에 선으로 렌더된다", () => {
     seed([
       textCard({
         overlay: JSON.stringify({
@@ -248,7 +248,7 @@ describe("FEAT-memo-expand · 펜 overlay 1:1 좌표 (고정 폭 컬럼)", () =>
     ]);
     useWorkspace.getState().setExpandedCard("c1");
     wrap(<MemoExpandDialog />);
-    expect(allPolylines()).toHaveLength(1);
+    expect(allInk()).toHaveLength(1);
   });
 
   it("SC-6: 펼친 메모도 카드 앞면과 같은 색·굵기로 그린다 — 고른 굵기가 옛 획을 키우지 않는다", () => {
@@ -277,7 +277,7 @@ describe("FEAT-memo-expand · 펜 overlay 1:1 좌표 (고정 폭 컬럼)", () =>
     useWorkspace.getState().setExpandedCard("c1");
     wrap(<MemoExpandDialog />);
 
-    const [old, red] = Array.from(allPolylines());
+    const [old, red] = Array.from(allInk());
     expect(old.getAttribute("stroke-width")).toBe(String(MARKER_WIDTH_UNITS.thin));
     expect(red.getAttribute("stroke")).toBe(MARKER_COLOR_VALUE.red);
     expect(red.getAttribute("stroke-width")).toBe(String(MARKER_WIDTH_UNITS.thick));
